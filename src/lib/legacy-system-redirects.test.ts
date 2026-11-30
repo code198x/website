@@ -34,7 +34,7 @@ describe('legacySystemRedirects', () => {
   });
 
   it('sends a planned game with no page to its track', () => {
-    expect(redirects['/systems/sinclair-zx-spectrum/assembly/lamplight']).toBe('/systems/sinclair-zx-spectrum/assembly');
+    expect(redirects['/systems/commodore-amiga/assembly/exodus']).toBe('/systems/commodore-amiga/assembly');
     expect(redirects['/commodore-64/assembly/platform-panic']).toBe('/systems/commodore-64/assembly');
   });
 });
