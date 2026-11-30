@@ -52,6 +52,15 @@ export function getSection(slug: string): Section | undefined {
   return SECTIONS[slug];
 }
 
+/**
+ * The URL path of a content page from its content-collection id. Systems live
+ * under /systems/; sections (Foundations, The Craft) do not. The catch-all route
+ * and every link to a lesson use this, so a link can't name a URL no page has.
+ */
+export function contentPath(id: string): string {
+  return getSection(id.split('/')[0]) ? `/${id}` : `/systems/${id}`;
+}
+
 export function isSection(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(SECTIONS, slug);
 }

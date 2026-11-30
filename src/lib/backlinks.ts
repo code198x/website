@@ -7,6 +7,7 @@
  * memoised at module scope so each page render reuses the same index.
  */
 import { getCollection } from 'astro:content';
+import { contentPath } from './sections';
 
 export interface Backlink { title: string; url: string }
 
@@ -23,7 +24,7 @@ async function buildIndex(): Promise<Map<string, Backlink[]>> {
   const units = await getCollection('unit-pages');
 
   for (const unit of units) {
-    const url = `/${unit.id}`; // e.g. /sinclair-zx-spectrum/assembly/game-01-shadowkeep/unit-06
+    const url = contentPath(unit.id); // e.g. /systems/sinclair-zx-spectrum/basic/meet-basic/unit-08-…
     const parts = unit.id.split('/');
     const gameName = parts[2] ? titleCaseGame(parts[2]) : '';
     const unitNum = parts[3]?.match(/unit-(\d+)/)?.[1];
