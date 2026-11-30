@@ -17,7 +17,7 @@ export async function GET(context: APIContext) {
     unitPages
       .filter(entry => entry.data.pubDate && entry.data.pubDate <= new Date())
       .map(async (entry) => {
-        // ID: "sinclair-zx-spectrum/assembly/game-01-shadowkeep/unit-06"
+        // ID: "sinclair-zx-spectrum/assembly/meteor-storm/unit-06"
         const parts = entry.id.split('/');
         const platformSlug = parts[0];
         const moduleSlug = parts[2] ?? '';

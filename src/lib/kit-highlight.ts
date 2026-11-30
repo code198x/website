@@ -17,8 +17,8 @@
  *
  * The output is static spans. It replaces the CSS Custom Highlight API path
  * (shiki-highlight-api), whose per-block registration scripts pinned WebKit's
- * main thread on the longest lessons: Gloaming unit 19 carries four of them,
- * about 480 KB, and never reached DOMContentLoaded in WebKit. Spans cost more
+ * main thread on longer lessons containing several large examples.
+ * The affected pages never reached DOMContentLoaded. Spans cost more
  * elements and no script, and they print.
  */
 import { createHighlighter, bundledLanguages, type Highlighter, type ThemeRegistration } from 'shiki';

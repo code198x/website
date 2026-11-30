@@ -27,6 +27,7 @@ import { touchdownRedirects } from './src/lib/touchdown-redirects.mjs';
 import { brightSparkRedirects } from './src/lib/bright-spark-redirects.mjs';
 import { meetBasicRedirects } from './src/lib/meet-basic-redirects.mjs';
 import { crashLiveRedirects } from './src/lib/crash-live-redirects.mjs';
+import { spectrumAssemblyRetirementRedirects } from './src/lib/spectrum-assembly-retirement-redirects.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -44,9 +45,7 @@ export default defineConfig({
   },
   // Redirects from the pre-modules `game-NN-slug` landing URLs to the bare module
   // slugs. Base pages only (Astro can't validate a spread destination against our
-  // statically-generated routes); focused on the shipped Spectrum BASIC games plus
-  // the Shadowkeep flagship. Cheap insurance, not exhaustive — see
-  // decisions/modules-not-games.md.
+  // statically-generated routes). See decisions/modules-not-games.md.
   redirects: {
     "/systems/sinclair-zx-spectrum/basic/volley/review": "/systems/sinclair-zx-spectrum/basic/volley/",
     "/systems/sinclair-zx-spectrum/basic/volley/review/overview": "/systems/sinclair-zx-spectrum/basic/volley/",
@@ -73,6 +72,7 @@ export default defineConfig({
     ...cipherRedirects,
     ...diceRollerRedirects,
     ...basicRetirementRedirects,
+    ...spectrumAssemblyRetirementRedirects,
     ...crashLiveRedirects,
     // Renamed 2026-09-03: the nav said "START HERE" while the page and its URL
     // said "Who this is for". The nav was the better of the two.
@@ -153,7 +153,6 @@ export default defineConfig({
     '/sinclair-zx-spectrum/basic/game-06-bright-spark': '/sinclair-zx-spectrum/basic/bright-spark',
     '/sinclair-zx-spectrum/basic/game-07-hi-lo': '/systems/sinclair-zx-spectrum/basic/',
     '/sinclair-zx-spectrum/basic/game-08-touchdown': '/sinclair-zx-spectrum/basic/touchdown',
-    '/sinclair-zx-spectrum/assembly/game-01-shadowkeep': '/sinclair-zx-spectrum/assembly/shadowkeep',
     // Machines filed under hardware/ moved to systems/, where whole machines
     // belong. hardware/ keeps components, peripherals and add-ons. Old slugs
     // redirect so existing links and bookmarks still resolve.
@@ -332,7 +331,7 @@ export default defineConfig({
     // Unreviewed Vault entries carry a robots noindex tag; leave them out of
     // the sitemap too, so search engines are not invited to the same pages.
     sitemap({
-      filter: (page) => !new URL(page).pathname.startsWith('/catalogue/pattern-library/') && !unreviewedVault.has(new URL(page).pathname) && !unreviewedStudyPaths.has(new URL(page).pathname),
+      filter: (page) => !new URL(page).pathname.startsWith('/catalogue/pattern-library/') && !unreviewedVault.has(new URL(page).pathname) && !unreviewedStudyPaths.has(new URL(page).pathname) && !Object.hasOwn(spectrumAssemblyRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')),
     }),
   ],
   markdown: {

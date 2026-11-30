@@ -3,7 +3,7 @@ import { renderNativeImage } from '../src/lib/native-image.ts';
 
 test('a browser decodes our PNG to the pixels the core produced', async ({ page }) => {
   const image = await renderNativeImage({
-    src: 'sinclair-zx-spectrum/assembly/gloaming/loading-screen/gloaming.scr',
+    src: 'sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/loading-screen/meteor-storm.scr',
     codeSamplesPath: process.env.CODE_SAMPLES_PATH!,
     format: 'scr',
   });
