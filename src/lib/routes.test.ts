@@ -56,16 +56,16 @@ describe('normaliseRef', () => {
 describe('derivedRequires', () => {
   it('makes a revisit require the previous pass of the same game', () => {
     const scope: Scope = { id: 't', modules: [
-      { slug: 'gloaming', name: 'Gloaming', game: 'gloaming', pass: 1 },
-      { slug: 'the-long-night', name: 'The Long Night', game: 'gloaming', pass: 2 },
+      { slug: 'sample-game', name: 'Sample game', game: 'sample-game', pass: 1 },
+      { slug: 'sample-game-revisit', name: 'Sample game revisit', game: 'sample-game', pass: 2 },
     ] };
     const derived = derivedRequires(scope, scope.modules[1]);
-    expect(derived).toEqual(['gloaming']);
+    expect(derived).toEqual(['sample-game']);
   });
 
   it('derives nothing for a first pass', () => {
     const scope: Scope = { id: 't', modules: [
-      { slug: 'gloaming', name: 'Gloaming', game: 'gloaming', pass: 1 },
+      { slug: 'sample-game', name: 'Sample game', game: 'sample-game', pass: 1 },
     ] };
     expect(derivedRequires(scope, scope.modules[0])).toEqual([]);
   });

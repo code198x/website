@@ -34,8 +34,8 @@ test('a double-wide pixel displays twice as wide', () => {
 
 test('a source resolves under the code-samples checkout', () => {
   assert.equal(
-    resolveSource('sinclair-zx-spectrum/assembly/gloaming/loading-screen/gloaming.scr', '/tmp/cs'),
-    '/tmp/cs/sinclair-zx-spectrum/assembly/gloaming/loading-screen/gloaming.scr',
+    resolveSource('sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/loading-screen/meteor-storm.scr', '/tmp/cs'),
+    '/tmp/cs/sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/loading-screen/meteor-storm.scr',
   );
 });
 

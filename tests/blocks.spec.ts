@@ -102,7 +102,7 @@ const CARD_HEADINGS: Record<string, string> = {
   '/systems/sinclair-zx-spectrum/assembly/': '.heading-h3',
   '/crash-live/': '.heading-h3',
   '/craft/game-feel/unit-01/': '.unit-content > h2',
-  '/systems/sinclair-zx-spectrum/assembly/gloaming/': '.prose h2',
+  '/systems/sinclair-zx-spectrum/assembly/meteor-storm/': '.prose h2',
   '/try/': '.guide-prose h2',
 };
 
