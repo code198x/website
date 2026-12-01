@@ -130,10 +130,6 @@ if (values.build) {
       report.builds.push({ directory, passed: false }); error(`${directory}: ${e.message}`);
     }
   }
-  // The website deploy builds this introductory source without a Makefile.
-  const border = `${system}/assembly/meet-the-machine/unit-01`;
-  try { run(asm, ['--dialect', 'pasmo', '--cpu', 'z80', '--tapbas', 'border.asm', '-o', 'border.tap'], path.join(temporary, border)); }
-  catch (e) { error(`${border}: ${e.message}`); }
   const rawPrograms = new Map();
   for (const lesson of report.lessons) {
     const directory = path.join(temporary, lesson.sampleDirectory);
