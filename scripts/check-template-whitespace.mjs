@@ -35,8 +35,8 @@ import { globSync, readFileSync } from 'node:fs';
 
 const INLINE = 'a|b|i|em|strong|code|span|abbr|small|sub|sup';
 
-/** Prose, a line break, then an inline tag: "wants⏎<a>Numbers" */
-const BEFORE_TAG = new RegExp(String.raw`[A-Za-z0-9,;:)]\n\s*<(?:${INLINE})\b`, 'g');
+/** Prose or the end of a sentence, a line break, then an inline tag: "wants⏎<a>Numbers", "do?⏎<a>Meet" */
+const BEFORE_TAG = new RegExp(String.raw`[A-Za-z0-9,;:).?!'’"”]\n\s*<(?:${INLINE})\b`, 'g');
 /** An inline tag, a line break, then prose: "decades</span>⏎of context" */
 const AFTER_TAG = new RegExp(String.raw`</(?:${INLINE})>\n\s*[A-Za-z0-9(]`, 'g');
 
