@@ -47,6 +47,6 @@ try {
   }
  }
  checks.push('Entry pages and endpoint lessons fit narrow, desktop and wide layouts');
- await page.goto(base+'/systems/sinclair-zx-spectrum/assembly/meet-the-machine/unit-01/');assert(await page.locator('h1').count()===1,'Old lesson inaccessible');
+ await page.goto(base+'/systems/sinclair-zx-spectrum/assembly/meet-the-machine/unit-01/');await page.waitForURL(/\/systems\/sinclair-zx-spectrum\/assembly\/?$/);checks.push('The retired Meet the Machine lessons redirect to the assembly track');
  assert(!errors.length,errors.join('\n'));await fs.writeFile(out+'/results.json',JSON.stringify({base,checks,errors},null,2)+'\n');console.log(checks);
 }finally{await browser.close();}
