@@ -29,6 +29,7 @@ import { meetBasicRedirects } from './src/lib/meet-basic-redirects.mjs';
 import { crashLiveRedirects } from './src/lib/crash-live-redirects.mjs';
 import { spectrumAssemblyRetirementRedirects } from './src/lib/spectrum-assembly-retirement-redirects.mjs';
 import { spectrumSlotRetirementRedirects } from './src/lib/spectrum-slot-retirement-redirects.mjs';
+import { commodoreSlotRetirementRedirects } from './src/lib/commodore-slot-retirement-redirects.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -75,6 +76,7 @@ export default defineConfig({
     ...basicRetirementRedirects,
     ...spectrumAssemblyRetirementRedirects,
     ...spectrumSlotRetirementRedirects,
+    ...commodoreSlotRetirementRedirects,
     ...crashLiveRedirects,
     // Renamed 2026-09-03: the nav said "START HERE" while the page and its URL
     // said "Who this is for". The nav was the better of the two.
@@ -333,7 +335,7 @@ export default defineConfig({
     // Unreviewed Vault entries carry a robots noindex tag; leave them out of
     // the sitemap too, so search engines are not invited to the same pages.
     sitemap({
-      filter: (page) => !new URL(page).pathname.startsWith('/catalogue/pattern-library/') && !unreviewedVault.has(new URL(page).pathname) && !unreviewedStudyPaths.has(new URL(page).pathname) && !Object.hasOwn(spectrumAssemblyRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')) && !Object.hasOwn(spectrumSlotRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')),
+      filter: (page) => !new URL(page).pathname.startsWith('/catalogue/pattern-library/') && !unreviewedVault.has(new URL(page).pathname) && !unreviewedStudyPaths.has(new URL(page).pathname) && !Object.hasOwn(spectrumAssemblyRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')) && !Object.hasOwn(spectrumSlotRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')) && !Object.hasOwn(commodoreSlotRetirementRedirects, new URL(page).pathname.replace(/\/$/, '')),
     }),
   ],
   markdown: {
