@@ -111,7 +111,8 @@ if (values.build) {
   const buildVersion = spawnSync(values.build198x, ['--version'], { encoding: 'utf8' });
   if (buildVersion.error || buildVersion.status !== 0) throw new Error('build198x is unavailable');
   report.build198x = (buildVersion.stdout + buildVersion.stderr).trim();
-  const tracked = run('git', ['ls-files', '-z', '--', system], samples).split('\0').filter(Boolean);
+  // Spectrum pattern builds also read shared sources and case tables from cross-platform/.
+  const tracked = run('git', ['ls-files', '-z', '--', system, 'cross-platform'], samples).split('\0').filter(Boolean);
   const media = /\.(tap|tzx|sna|z80|bin|sym)$/i;
   for (const rel of tracked) {
     if (media.test(rel)) continue;
