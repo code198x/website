@@ -34,7 +34,7 @@ describe('legacySystemRedirects', () => {
   });
 
   it('sends a planned game with no page to its track', () => {
-    expect(redirects['/systems/nintendo-entertainment-system/assembly/crate-escape']).toBe('/systems/nintendo-entertainment-system/assembly');
-    expect(redirects['/nintendo-entertainment-system/assembly/fracture-point']).toBe('/systems/nintendo-entertainment-system/assembly');
+    expect(redirects['/systems/nintendo-entertainment-system/assembly/pop-up']).toBe('/systems/nintendo-entertainment-system/assembly');
+    expect(redirects['/nintendo-entertainment-system/assembly/orchard']).toBe('/systems/nintendo-entertainment-system/assembly');
   });
 });
