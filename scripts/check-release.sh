@@ -12,6 +12,16 @@ if [ ! -d "$CODE_SAMPLES_PATH" ]; then
   echo 'Prepare code-samples first; see README.md.' >&2
   exit 1
 fi
+# The sample downloads are built and staged by build-artefacts.sh, as CI's
+# browser and deploy workflows do. A folder copied from another checkout can
+# predate the default cartridges and fails minutes later, inside a test.
+for family in sega-mega-drive snk-neo-geo; do
+  if [ ! -s "public/code-samples/$family/demos/colour-screen/demo.bin" ]; then
+    echo "public/code-samples has no $family display cartridge. Stage the sample downloads first:" >&2
+    echo "  bash scripts/build-artefacts.sh \"$CODE_SAMPLES_PATH\"" >&2
+    exit 1
+  fi
+done
 
 npm run check
 python3 -m unittest discover -s scripts -p 'test_discord_*.py'
