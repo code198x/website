@@ -2,9 +2,10 @@
 /**
  * One stage of a course: the challenge, the editor, and a check.
  *
- * "Check my program" runs the learner's source on a machine of its own and
- * applies the stage's check from src/courses/<check>/check.ts, the same code
- * CI runs against that folder's fixtures. "Show me" puts the folder's
+ * "Run and check" runs the learner's source on the visible machine and, at
+ * the same time, on a hidden machine of its own, where it applies the stage's
+ * check from src/courses/<check>/check.ts: the same code CI runs against that
+ * folder's fixtures. Ctrl+Enter in the editor does the same. "Show me" puts the folder's
  * reference.asm in the editor. "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
@@ -43,17 +44,18 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 
 <section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441). */}
-  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} executionHints={false} />
+  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} executionHints={false} stage />
 
   <div class="course-stage-controls">
-    <button type="button" class="course-stage-check control" disabled>Check my program</button>
+    <button type="button" class="course-stage-check control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
     <button type="button" class="course-stage-show control">Show me</button>
     <button type="button" class="course-stage-move control">{next ? 'Move on' : 'Skip this stage'}</button>
   </div>
 
   <div class="course-stage-result" role="status" aria-live="polite" hidden>
-    <p class="course-stage-verdict"></p>
-    <p class="course-stage-note">The check runs your program afresh on a Spectrum of its own, so what you type into the machine above doesn't reach it.</p>
+    <p class="course-stage-verdict" hidden></p>
+    <p class="course-stage-note" hidden>Checked on a fresh Spectrum of its own, so keys you press on the machine above don't reach it.</p>
+    <p class="course-stage-progress" hidden></p>
   </div>
 
   <div class="course-stage-answer" hidden>
@@ -61,7 +63,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
     <slot name="answer" />
   </div>
 
-  <p class="course-stage-progress" hidden></p>
   <template class="course-stage-reference">{reference}</template>
 </section>
 
@@ -96,7 +97,9 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       const result = root.querySelector<HTMLElement>('.course-stage-result')!;
       const verdict = root.querySelector<HTMLElement>('.course-stage-verdict')!;
       const answer = root.querySelector<HTMLElement>('.course-stage-answer')!;
+      const note = root.querySelector<HTMLElement>('.course-stage-note')!;
       const status = root.querySelector<HTMLElement>('.course-stage-progress')!;
+      const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const loader = checks[`../courses/${check}/check.ts`];
@@ -106,6 +109,12 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         status.hidden = !state;
         status.textContent = state ? PROGRESS[state] : '';
         root.dataset.state = state ?? '';
+        result.hidden = verdict.hidden && status.hidden;
+      };
+      const say = (text: string) => {
+        verdict.textContent = text;
+        verdict.hidden = false;
+        result.hidden = false;
       };
       const record = (state: StageState) => {
         progress.record(course, stage, state);
@@ -115,29 +124,41 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       show();
 
       if (!loader) {
-        verdict.textContent = 'This stage has no check yet.';
-        result.hidden = false;
+        say('This stage has no check yet.');
         continue;
       }
       checkButton.disabled = false;
 
-      checkButton.addEventListener('click', async () => {
-        checkButton.disabled = true;
-        result.hidden = false;
+      let checking = false;
+      const runCheck = async () => {
+        if (checking) return;
+        checking = true;
+        // Not disabled: a disabled button drops keyboard focus to the page.
+        checkButton.setAttribute('aria-disabled', 'true');
         result.dataset.outcome = 'checking';
-        verdict.textContent = 'Checking…';
+        note.hidden = true;
+        say('Checking…');
         try {
           const [stageCheck, stageTools] = await Promise.all([loader(), loadTools()]);
           const outcome = runAssemblyStage(stageTools, source().value, stageCheck.default, dialect);
           result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
-          verdict.textContent = `${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`;
+          say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
+          note.hidden = false;
           if (outcome.passed) record('passed');
         } catch (error) {
           result.dataset.outcome = 'failed';
-          verdict.textContent = `The check couldn't run: ${String(error)}`;
+          say(`The check couldn't run: ${String(error)}`);
         } finally {
-          checkButton.disabled = false;
+          checking = false;
+          checkButton.removeAttribute('aria-disabled');
         }
+      };
+      // The sandbox's run button is hidden on a stage but still pressed, by
+      // "Run and check" and by Ctrl+Enter, so every run is also a check.
+      runButton.addEventListener('click', () => void runCheck());
+      checkButton.addEventListener('click', () => {
+        if (runButton.disabled) void runCheck();
+        else runButton.click();
       });
 
       root.querySelector('.course-stage-show')!.addEventListener('click', () => {
@@ -168,8 +189,10 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
     padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground);
   }
   .course-stage-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
-  .course-stage-verdict { margin: 0; }
-  .course-stage-note, .course-stage-progress { margin: 0; color: var(--h-ink-muted); }
-  .course-stage-note { margin-top: 0.5rem; font-size: 0.875rem; }
+  .course-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
+  .course-stage-result[hidden], .course-stage-result > [hidden] { display: none; }
+  .course-stage-result p { margin: 0; }
+  .course-stage-note, .course-stage-progress { color: var(--h-ink-muted); }
+  .course-stage-note { font-size: 0.875rem; }
 }
 </style>
