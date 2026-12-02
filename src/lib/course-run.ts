@@ -16,8 +16,8 @@ export interface Assembler {
 /** The parts of @emu198x/zx-spectrum's headless machine a check uses. */
 export interface HeadlessSpectrum {
   runCode(bytes: Uint8Array, origin: number, entry: number): void;
-  tick(elapsedMs: number): number;
-  frame_ms(): number;
+  /** Runs exactly one frame. (`tick` is for a page's clock: it runs at most a few frames a call.) */
+  step(): void;
   readMemory(address: number, length: number): Uint8Array;
   query(path: string): string;
   debugState(): string;
@@ -57,7 +57,7 @@ export function runAssemblyStage(tools: StageTools, source: string, stage: Check
     } catch (error) {
       return fail(`The Spectrum couldn't start your program: ${String(error).replace(/^Error:\s*/, '')}`);
     }
-    machine.tick(stage.run.frames * machine.frame_ms());
+    for (let frame = 0; frame < stage.run.frames; frame++) machine.step();
     // A frame can end partway through an instruction, when the program counter
     // has already moved past the operands it fetched: a correct `jr hold` reads
     // as one byte beyond the program (emu198x#2441). Finish that instruction so

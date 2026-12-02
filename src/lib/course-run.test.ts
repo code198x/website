@@ -41,3 +41,23 @@ it('reads the program counter at an instruction start, wherever the last frame e
   // Both instruction starts turn up, so the runs did stop at different points.
   expect([...seen].sort()).toEqual([0, 1]);
 });
+
+it('runs the program for as many frames as the check asks', () => {
+  // Counts interrupts, one a frame. Starting the program runs some frames of
+  // its own, so compare runs of different lengths rather than absolute counts.
+  const counting = ' org 32768\nstart:\n ld hl,count\n ei\nloop:\n halt\n inc (hl)\n jr loop\ncount:\n defb 0\n end start\n';
+  const counted = (frames: number) => {
+    let count = -1;
+    runAssemblyStage(tools, counting, check({
+      run: { frames },
+      test(machine) {
+        count = machine.byte(machine.symbol('count'));
+        return pass('counted');
+      },
+    }));
+    return count;
+  };
+  const one = counted(1);
+  expect(counted(50) - one).toBe(49);
+  expect(counted(200) - one).toBe(199);
+});
