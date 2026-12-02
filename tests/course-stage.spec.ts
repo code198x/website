@@ -15,13 +15,13 @@ const progress = (page: Page) => page.locator('.course-stage-progress');
 
 test('a wrong program fails with the check message and a right one passes', async ({ page }) => {
   await page.goto(preview);
-  const check = page.getByRole('button', { name: 'Check my program' });
+  const check = page.getByRole('button', { name: 'Run and check' });
   await expect(check).toBeEnabled();
   await check.click();
   await expect(result(page)).toHaveAttribute('role', 'status');
   await expect(result(page)).toContainText('Not yet: The border is red, not green.', { timeout: 30_000 });
-  await expect(result(page)).toContainText('runs your program afresh');
   await expect(progress(page)).toBeHidden();
+  await expect(result(page)).toContainText('fresh Spectrum of its own');
 
   await write(page, green);
   await check.click();
@@ -32,10 +32,29 @@ test('a wrong program fails with the check message and a right one passes', asyn
   await expect(progress(page)).toHaveText('You passed this stage.');
 });
 
+test('run and check runs the visible machine too, and Ctrl+Enter does both', async ({ page, isMobile }) => {
+  await page.goto(preview);
+  // The stage trims the sandbox: its own controls and the empty draft row are hidden, and the editor is open.
+  await expect(page.locator('.course-stage .sandbox-controls')).toBeHidden();
+  await expect(page.locator('.course-stage .sandbox-draft')).toBeHidden();
+  await expect(page.locator('.course-stage .sandbox-source')).toBeVisible();
+
+  const visibleRun = page.locator('.course-stage .sandbox-status');
+  await expect(page.locator('.course-stage .sandbox-run')).toBeEnabled({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(visibleRun).toHaveText(/Running/, { timeout: 30_000 });
+  await expect(result(page)).toContainText('Not yet: The border is red', { timeout: 30_000 });
+
+  test.skip(isMobile, 'a phone has no Ctrl+Enter');
+  await write(page, green);
+  await page.locator('.course-stage .sandbox-source').press('Control+Enter');
+  await expect(result(page)).toContainText('Passed: The border is green', { timeout: 30_000 });
+});
+
 test('a program that does not assemble says what the assembler found', async ({ page }) => {
   await page.goto(preview);
   await write(page, ' org 32768\nstart:\n ld a,\n end start\n');
-  await page.getByRole('button', { name: 'Check my program' }).click();
+  await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(result(page)).toContainText("Not yet: Your program didn't assemble", { timeout: 30_000 });
 });
 
@@ -48,7 +67,7 @@ test('show me fills the editor with an answer that passes, but does not pass the
   await expect(page.locator('.course-stage-answer')).toContainText('Green is colour 4');
   await expect(progress(page)).toContainText('You looked at the answer');
 
-  await page.getByRole('button', { name: 'Check my program' }).click();
+  await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
   // Passing stays passed: moving on afterwards doesn't undo it.
   await page.getByRole('button', { name: 'Skip this stage' }).click();
@@ -66,7 +85,7 @@ test('moving on records a skip that survives a reload', async ({ page }) => {
 test('progress saves to a file and loads into another browser', async ({ page, browser }, testInfo) => {
   await page.goto(preview);
   await write(page, green);
-  await page.getByRole('button', { name: 'Check my program' }).click();
+  await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save my progress' }).click()]);
