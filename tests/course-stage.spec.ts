@@ -5,12 +5,19 @@ const preview = '/catalogue/course-stage/';
 const green = ' org 32768\nstart:\n ld a,4\n out ($FE),a\nhold:\n jr hold\n end start\n';
 
 async function write(page: Page, source: string) {
-  const editor = page.locator('.course-stage .sandbox-source');
-  await editor.locator('xpath=ancestor::details').evaluate((details: HTMLDetailsElement) => { details.open = true; });
-  await editor.fill(source);
+  await page.locator('.course-stage .sandbox-source').fill(source);
 }
 
 const result = (page: Page) => page.locator('.course-stage-result');
+/** The visible screen's top-left border pixel, as a rough colour name. */
+const borderPixel = (page: Page) => page.locator('.course-stage .sandbox-screen').evaluate((canvas: HTMLCanvasElement) => {
+  const copy = document.createElement('canvas');
+  copy.width = canvas.width; copy.height = canvas.height;
+  const context = copy.getContext('2d')!;
+  context.drawImage(canvas, 0, 0);
+  const [r, g, b] = context.getImageData(4, 4, 1, 1).data;
+  return r > 96 && g < 96 && b < 96 ? 'red' : `rgb(${r},${g},${b})`;
+});
 const progress = (page: Page) => page.locator('.course-stage-progress');
 
 test('a wrong program fails with the check message and a right one passes', async ({ page }) => {
@@ -21,7 +28,7 @@ test('a wrong program fails with the check message and a right one passes', asyn
   await expect(result(page)).toHaveAttribute('role', 'status');
   await expect(result(page)).toContainText('Not yet: The border is red, not green.', { timeout: 30_000 });
   await expect(progress(page)).toBeHidden();
-  await expect(result(page)).toContainText('fresh Spectrum of its own');
+  await expect(result(page)).toContainText('separate, fresh Spectrum');
 
   await write(page, green);
   await check.click();
@@ -53,6 +60,8 @@ test('run and check runs the visible machine too, and Ctrl+Enter does both', asy
   await expect(page.locator('.course-stage .sandbox-run')).toBeEnabled({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(visibleRun).toHaveText(/Running/, { timeout: 30_000 });
+  // The machine on screen really runs it: its border turns red once the tape has loaded.
+  await expect.poll(() => borderPixel(page), { timeout: 30_000 }).toEqual('red');
   await expect(result(page)).toContainText('Not yet: The border is red', { timeout: 30_000 });
 
   test.skip(isMobile, 'a phone has no Ctrl+Enter');
