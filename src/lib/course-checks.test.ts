@@ -1,12 +1,13 @@
 /**
  * Every course check, against its fixtures, on the real assembler and emulator.
  *
- * Beside each check.ts under src/courses/: start.asm, the program the editor
- * opens with, must not pass already; reference.asm and alternative.asm must
- * pass, and each wrong-*.asm must fail with a message containing the words on
- * its first line (`; expect: <words>`). A check with no wrong fixture, or no
- * check found at all, fails here: a check that is never seen to fail proves
- * nothing.
+ * Beside each check.ts under src/courses/: start, the program the editor
+ * opens with, must not pass already; reference and alternative must pass, and
+ * each wrong-* must fail with a message containing the words on its first
+ * line. Assembly fixtures end .asm and name the words as `; expect: <words>`;
+ * BASIC fixtures end .bas and name them as `1 REM expect: <words>`. A check
+ * with no wrong fixture, or no check found at all, fails here: a check that is
+ * never seen to fail proves nothing.
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,7 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import type { Check } from './course-check';
-import { runAssemblyStage, type StageTools } from './course-run';
+import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 
 const COURSES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../courses');
 const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
@@ -36,30 +37,36 @@ it('finds the course checks', () => {
 for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
   describe(path.relative(COURSES, folder), () => {
-    const run = async (file: string) => runAssemblyStage(tools, await readFile(path.join(folder, file), 'utf8'), stage);
+    const basic = stage.language === 'basic';
+    const extension = basic ? '.bas' : '.asm';
+    const expectation = basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
+    const run = async (file: string) => {
+      const source = await readFile(path.join(folder, file), 'utf8');
+      return basic ? runBasicStage(tools, source, stage) : runAssemblyStage(tools, source, stage);
+    };
 
     it('does not pass the starting program', async () => {
-      const result = await run('start.asm');
-      expect(result.passed, `start.asm passed: ${result.message}`).toBe(false);
+      const result = await run(`start${extension}`);
+      expect(result.passed, `start${extension} passed: ${result.message}`).toBe(false);
     });
 
     it('passes the reference solution', async () => {
-      const result = await run('reference.asm');
+      const result = await run(`reference${extension}`);
       expect(result.passed, result.message).toBe(true);
     });
 
     it('passes a different correct solution', async () => {
-      const result = await run('alternative.asm');
+      const result = await run(`alternative${extension}`);
       expect(result.passed, result.message).toBe(true);
     });
 
     it('fails every wrong solution with its intended message', async () => {
-      const wrong = (await readdir(folder)).filter((file) => /^wrong-.+\.asm$/.test(file));
+      const wrong = (await readdir(folder)).filter((file) => file.startsWith('wrong-') && file.endsWith(extension));
       expect(wrong.length, 'a check needs at least one wrong solution').toBeGreaterThan(0);
       for (const file of wrong) {
         const source = await readFile(path.join(folder, file), 'utf8');
-        const expected = /^;\s*expect:\s*(.+)$/m.exec(source.split('\n')[0])?.[1]?.trim();
-        expect(expected, `${file} needs "; expect: <words>" on its first line`).toBeTruthy();
+        const expected = expectation.exec(source.split('\n')[0])?.[1]?.trim();
+        expect(expected, `${file} needs ${basic ? '"1 REM expect: <words>"' : '"; expect: <words>"'} on its first line`).toBeTruthy();
         const result = await run(file);
         expect(result.passed, `${file} passed: ${result.message}`).toBe(false);
         expect(result.message, file).toContain(expected);
