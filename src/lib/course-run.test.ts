@@ -4,11 +4,14 @@
  */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import { check, fail, hex, pass } from './course-check';
 import { runAssemblyStage, type StageTools } from './course-run';
+
+// Each run boots a 48K, a second or two of wall time, and a test makes several.
+vi.setConfig({ testTimeout: 60_000 });
 
 let tools: StageTools;
 beforeAll(async () => {

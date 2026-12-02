@@ -1,10 +1,14 @@
 /** BASIC stages on the real 48K ROM: answers typed at INPUT, variables and reports read back. */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import { check, pass, type Check, type StageMachine } from './course-check';
 import { runBasicStage } from './course-run';
+
+// Each run boots a 48K, a second or two of wall time, more under a full
+// parallel run, and a test may make several runs.
+vi.setConfig({ testTimeout: 60_000 });
 
 const tools = { createSpectrum: () => Spectrum.createHeadlessBundled() };
 beforeAll(async () => {
