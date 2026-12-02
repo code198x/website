@@ -81,10 +81,19 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       return { assembler, createSpectrum: () => spectrum.Spectrum.createHeadlessBundled() };
     }));
 
-  const PROGRESS: Record<StageState, string> = {
-    passed: 'You passed this stage.',
-    shown: 'You looked at the answer for this stage. Check your own program to pass it.',
-    skipped: 'You skipped this stage. You can come back and check it at any time.',
+  // Saved progress is about an earlier visit (or a loaded file), not the code
+  // in the editor now, so it says so: a bare "You passed" above a program
+  // that hasn't run reads as a verdict on it.
+  const EARLIER: Record<StageState, string> = {
+    passed: 'You passed this stage on an earlier visit. That still counts, whatever you try now.',
+    shown: 'You looked at the answer on an earlier visit. Run and check your own program to pass.',
+    skipped: 'You skipped this stage on an earlier visit. Run and check your program to pass.',
+  };
+  // On this visit a pass needs no line: the verdict above it already says so.
+  const NOW: Record<StageState, string | null> = {
+    passed: null,
+    shown: 'You looked at the answer. Run and check your own program to pass.',
+    skipped: 'Skipped. You can come back to this stage at any time.',
   };
 
   function initialiseStages() {
@@ -104,10 +113,13 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const loader = checks[`../courses/${check}/check.ts`];
 
+      // The state this stage recorded on this visit, if its record stood.
+      let here: StageState | undefined;
       const show = () => {
         const state = progress.stage(course, stage);
-        status.hidden = !state;
-        status.textContent = state ? PROGRESS[state] : '';
+        const text = !state ? null : state === here ? NOW[state] : EARLIER[state];
+        status.hidden = !text;
+        status.textContent = text ?? '';
         root.dataset.state = state ?? '';
         result.hidden = verdict.hidden && status.hidden;
       };
@@ -118,6 +130,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       };
       const record = (state: StageState) => {
         progress.record(course, stage, state);
+        if (progress.stage(course, stage) === state) here = state;
         document.dispatchEvent(new Event(PROGRESS_EVENT));
       };
       document.addEventListener(PROGRESS_EVENT, show);

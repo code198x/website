@@ -26,10 +26,20 @@ test('a wrong program fails with the check message and a right one passes', asyn
   await write(page, green);
   await check.click();
   await expect(result(page)).toContainText('Passed: The border is green', { timeout: 30_000 });
-  await expect(progress(page)).toHaveText('You passed this stage.');
+  // The verdict says it passed; no second line repeats it.
+  await expect(progress(page)).toBeHidden();
 
   await page.reload();
-  await expect(progress(page)).toHaveText('You passed this stage.');
+  await expect(progress(page)).toHaveText('You passed this stage on an earlier visit. That still counts, whatever you try now.');
+  await expect(result(page)).not.toContainText('Not yet');
+
+  // A wrong program now fails on its own terms; the earlier pass still stands beside it.
+  // The stage shows the draft row only now, with a saved draft to restore or discard.
+  await page.getByRole('button', { name: 'Discard saved draft' }).click();
+  await write(page,' org 32768\nstart:\n ld a,2\n out ($FE),a\nhold:\n jr hold\n end start\n');
+  await check.click();
+  await expect(result(page)).toContainText('Not yet: The border is red', { timeout: 30_000 });
+  await expect(progress(page)).toContainText('on an earlier visit');
 });
 
 test('run and check runs the visible machine too, and Ctrl+Enter does both', async ({ page, isMobile }) => {
@@ -68,25 +78,28 @@ test('show me fills the editor with an answer that passes, but does not pass the
   await expect(progress(page)).toContainText('You looked at the answer');
 
   await page.getByRole('button', { name: 'Run and check' }).click();
-  await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
+  await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
+  await expect(progress(page)).toBeHidden();
   // Passing stays passed: moving on afterwards doesn't undo it.
   await page.getByRole('button', { name: 'Skip this stage' }).click();
-  await expect(progress(page)).toHaveText('You passed this stage.');
+  await expect(progress(page)).toBeHidden();
+  await page.reload();
+  await expect(progress(page)).toContainText('You passed this stage on an earlier visit');
 });
 
 test('moving on records a skip that survives a reload', async ({ page }) => {
   await page.goto(preview);
   await page.getByRole('button', { name: 'Skip this stage' }).click();
-  await expect(progress(page)).toContainText('You skipped this stage');
+  await expect(progress(page)).toHaveText('Skipped. You can come back to this stage at any time.');
   await page.reload();
-  await expect(progress(page)).toContainText('You skipped this stage');
+  await expect(progress(page)).toContainText('You skipped this stage on an earlier visit');
 });
 
 test('progress saves to a file and loads into another browser', async ({ page, browser }, testInfo) => {
   await page.goto(preview);
   await write(page, green);
   await page.getByRole('button', { name: 'Run and check' }).click();
-  await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
+  await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save my progress' }).click()]);
   expect(download.suggestedFilename()).toBe('code198x-progress.json');
@@ -100,7 +113,7 @@ test('progress saves to a file and loads into another browser', async ({ page, b
   await expect(progress(other)).toBeHidden();
   await other.locator('.course-progress-input').setInputFiles(file);
   await expect(other.locator('.course-progress-status')).toContainText('Loaded progress.json');
-  await expect(progress(other)).toHaveText('You passed this stage.');
+  await expect(progress(other)).toHaveText('You passed this stage on an earlier visit. That still counts, whatever you try now.');
 
   await other.locator('.course-progress-input').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"version":2,"courses":{}}') });
   await expect(other.locator('.course-progress-status')).toHaveText('That progress file is version 2; this page reads version 1.');
