@@ -1,0 +1,114 @@
+import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs/promises';
+
+const preview = '/catalogue/course-stage/';
+const green = ' org 32768\nstart:\n ld a,4\n out ($FE),a\nhold:\n jr hold\n end start\n';
+
+async function write(page: Page, source: string) {
+  const editor = page.locator('.course-stage .sandbox-source');
+  await editor.locator('xpath=ancestor::details').evaluate((details: HTMLDetailsElement) => { details.open = true; });
+  await editor.fill(source);
+}
+
+const result = (page: Page) => page.locator('.course-stage-result');
+const progress = (page: Page) => page.locator('.course-stage-progress');
+
+test('a wrong program fails with the check message and a right one passes', async ({ page }) => {
+  await page.goto(preview);
+  const check = page.getByRole('button', { name: 'Check my program' });
+  await expect(check).toBeEnabled();
+  await check.click();
+  await expect(result(page)).toHaveAttribute('role', 'status');
+  await expect(result(page)).toContainText('Not yet: The border is red, not green.', { timeout: 30_000 });
+  await expect(result(page)).toContainText('runs your program afresh');
+  await expect(progress(page)).toBeHidden();
+
+  await write(page, green);
+  await check.click();
+  await expect(result(page)).toContainText('Passed: The border is green', { timeout: 30_000 });
+  await expect(progress(page)).toHaveText('You passed this stage.');
+
+  await page.reload();
+  await expect(progress(page)).toHaveText('You passed this stage.');
+});
+
+test('a program that does not assemble says what the assembler found', async ({ page }) => {
+  await page.goto(preview);
+  await write(page, ' org 32768\nstart:\n ld a,\n end start\n');
+  await page.getByRole('button', { name: 'Check my program' }).click();
+  await expect(result(page)).toContainText("Not yet: Your program didn't assemble", { timeout: 30_000 });
+});
+
+test('show me fills the editor with an answer that passes, but does not pass the stage', async ({ page }) => {
+  await page.goto(preview);
+  await page.getByRole('button', { name: 'Show me' }).click();
+  const editor = page.locator('.course-stage .sandbox-source');
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue(/ld a,4/);
+  await expect(page.locator('.course-stage-answer')).toContainText('Green is colour 4');
+  await expect(progress(page)).toContainText('You looked at the answer');
+
+  await page.getByRole('button', { name: 'Check my program' }).click();
+  await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
+  // Passing stays passed: moving on afterwards doesn't undo it.
+  await page.getByRole('button', { name: 'Skip this stage' }).click();
+  await expect(progress(page)).toHaveText('You passed this stage.');
+});
+
+test('moving on records a skip that survives a reload', async ({ page }) => {
+  await page.goto(preview);
+  await page.getByRole('button', { name: 'Skip this stage' }).click();
+  await expect(progress(page)).toContainText('You skipped this stage');
+  await page.reload();
+  await expect(progress(page)).toContainText('You skipped this stage');
+});
+
+test('progress saves to a file and loads into another browser', async ({ page, browser }, testInfo) => {
+  await page.goto(preview);
+  await write(page, green);
+  await page.getByRole('button', { name: 'Check my program' }).click();
+  await expect(progress(page)).toHaveText('You passed this stage.', { timeout: 30_000 });
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save my progress' }).click()]);
+  expect(download.suggestedFilename()).toBe('code198x-progress.json');
+  const file = testInfo.outputPath('progress.json');
+  await download.saveAs(file);
+  expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ version: 1, courses: { 'preview/course-stage': { border: 'passed' } } });
+
+  const other = await browser.newPage();
+  await other.goto(preview);
+  await expect(other.locator('.course-stage-check')).toBeEnabled();
+  await expect(progress(other)).toBeHidden();
+  await other.locator('.course-progress-input').setInputFiles(file);
+  await expect(other.locator('.course-progress-status')).toContainText('Loaded progress.json');
+  await expect(progress(other)).toHaveText('You passed this stage.');
+
+  await other.locator('.course-progress-input').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"version":2,"courses":{}}') });
+  await expect(other.locator('.course-progress-status')).toHaveText('That progress file is version 2; this page reads version 1.');
+  await other.close();
+});
+
+test('the stage works from the keyboard alone', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'keyboard navigation is a desktop concern');
+  await page.goto(preview);
+  const check = page.locator('.course-stage-check');
+  await expect(check).toBeEnabled();
+  await check.focus();
+  await page.keyboard.press('Enter');
+  await expect(result(page)).toContainText('Not yet', { timeout: 30_000 });
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.course-stage-show')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.course-stage .sandbox-source')).toHaveValue(/ld a,4/);
+  await page.keyboard.press('Shift+Tab');
+  await expect(check).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(result(page)).toContainText('Passed', { timeout: 30_000 });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.course-stage-move')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.course-progress-save')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.course-progress-input')).toBeFocused();
+});
