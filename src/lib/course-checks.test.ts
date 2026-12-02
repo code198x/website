@@ -18,6 +18,7 @@ import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import type { Check } from './course-check';
 import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
+import { bootedFrom } from './spectrum-boot-snapshot';
 
 const COURSES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../courses');
 const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
@@ -27,7 +28,8 @@ beforeAll(async () => {
   const require = createRequire(import.meta.url);
   await initAssembler({ module_or_path: await readFile(require.resolve('@asm198x/z80/asm198x_web_bg.wasm')) });
   await initSpectrum({ module_or_path: await readFile(require.resolve('@emu198x/zx-spectrum/emu198x_spectrum_web_bg.wasm')) });
-  tools = { assembler, createSpectrum: () => Spectrum.createHeadlessBundled() };
+  // The same machines the page's worker makes.
+  tools = { assembler, createSpectrum: bootedFrom(() => Spectrum.createHeadlessBundled()) };
 });
 
 it('finds the course checks', () => {

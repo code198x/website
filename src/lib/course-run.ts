@@ -2,7 +2,8 @@
  * Runs a learner's assembly or BASIC program for a course check.
  *
  * The check gets a machine of its own: a headless 48K, fresh for every
- * attempt, run for the check's frames. The visible machine on the page is
+ * attempt (the worker starts it from a boot snapshot, which gives the same
+ * machine; see spectrum-boot-snapshot.ts), run for the check's frames. The visible machine on the page is
  * left alone. The page and CI call this same function with the same emulator
  * and assembler, so a check that passes in CI behaves the same for a learner.
  */
