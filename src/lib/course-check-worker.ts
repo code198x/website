@@ -11,6 +11,7 @@
 import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import type { Check } from './course-check';
+import { bootedFrom } from './spectrum-boot-snapshot';
 import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 import type { CheckReply, CheckRequest } from './course-check-client';
 
@@ -20,7 +21,7 @@ let tools: Promise<StageTools> | null = null;
 const loadTools = () =>
   (tools ??= Promise.all([initAssembler(), initSpectrum()]).then(() => ({
     assembler,
-    createSpectrum: () => Spectrum.createHeadlessBundled(),
+    createSpectrum: bootedFrom(() => Spectrum.createHeadlessBundled()),
   })));
 
 self.onmessage = async ({ data }: MessageEvent<CheckRequest>) => {
