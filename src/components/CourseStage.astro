@@ -3,7 +3,8 @@
  * One stage of a course: the challenge, the editor, and a check.
  *
  * "Run and check" runs the learner's source on the visible machine and, at
- * the same time, on a hidden machine of its own, where it applies the stage's
+ * the same time, on a hidden machine of its own in a worker
+ * (src/lib/course-check-worker.ts), where it applies the stage's
  * check from src/courses/<check>/check.ts: the same code CI runs against that
  * folder's fixtures. Ctrl+Enter in the editor does the same. "Show me" puts the folder's
  * reference.asm in the editor. "Move on" goes to the next stage without
@@ -43,8 +44,9 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 ---
 
 <section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
-  {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441). */}
-  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} executionHints={false} stage />
+  {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
+      The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
+  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />
 
   <div class="course-stage-controls">
     <button type="button" class="course-stage-check control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
@@ -54,7 +56,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 
   <div class="course-stage-result" role="status" aria-live="polite" hidden>
     <p class="course-stage-verdict" hidden></p>
-    <p class="course-stage-note" hidden>Checked on a fresh Spectrum of its own, so keys you press on the machine above don't reach it.</p>
+    <p class="course-stage-note" hidden>Checked on a separate, fresh Spectrum, so keys you press on the one you can see don't reach it.</p>
     <p class="course-stage-progress" hidden></p>
   </div>
 
@@ -67,19 +69,8 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 </section>
 
 <script>
-  import type { Check } from '../lib/course-check';
-  import { runAssemblyStage, type StageTools } from '../lib/course-run';
+  import { checkInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
-
-  const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts');
-
-  let tools: Promise<StageTools> | null = null;
-  const loadTools = () =>
-    (tools ??= Promise.all([import('@asm198x/z80'), import('@emu198x/zx-spectrum')]).then(async ([assembler, spectrum]) => {
-      await assembler.default();
-      await spectrum.default();
-      return { assembler, createSpectrum: () => spectrum.Spectrum.createHeadlessBundled() };
-    }));
 
   // Saved progress is about an earlier visit (or a loaded file), not the code
   // in the editor now, so it says so: a bare "You passed" above a program
@@ -111,7 +102,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
-      const loader = checks[`../courses/${check}/check.ts`];
 
       // The state this stage recorded on this visit, if its record stood.
       let here: StageState | undefined;
@@ -136,10 +126,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       document.addEventListener(PROGRESS_EVENT, show);
       show();
 
-      if (!loader) {
-        say('This stage has no check yet.');
-        continue;
-      }
       checkButton.disabled = false;
 
       let checking = false;
@@ -152,15 +138,14 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         note.hidden = true;
         say('Checking…');
         try {
-          const [stageCheck, stageTools] = await Promise.all([loader(), loadTools()]);
-          const outcome = runAssemblyStage(stageTools, source().value, stageCheck.default, dialect);
+          const outcome = await checkInWorker(check, source().value, dialect);
           result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
           say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
           note.hidden = false;
           if (outcome.passed) record('passed');
         } catch (error) {
           result.dataset.outcome = 'failed';
-          say(`The check couldn't run: ${String(error)}`);
+          say(`The check couldn't run: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
           checking = false;
           checkButton.removeAttribute('aria-disabled');
@@ -195,8 +180,51 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 </script>
 
 <style>@layer blocks {
-  .course-stage { display: flex; flex-direction: column; gap: 12px; margin: 1.5rem 0; }
-  .course-stage :global(.sandbox) { margin: 0; }
+  /*
+   * The sandbox's own box dissolves (display: contents), so its machine,
+   * editor and messages become cells of this grid beside the stage's buttons
+   * and verdict. Spacing is a margin under each cell, not a grid gap, so a
+   * hidden message leaves no empty row behind. Narrow: one column, machine
+   * first. Wide: code on the left with the buttons under it, the machine on
+   * the right with the verdict under it.
+   */
+  .course-stage {
+    display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; margin: 1.5rem 0;
+    grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "result" "answer";
+  }
+  .course-stage :global(.sandbox[data-stage]) { display: contents; }
+  .course-stage :global(.sandbox[data-stage] > *), .course-stage > * { margin: 0 0 12px; }
+  .course-stage :global(.sandbox-machine) { grid-area: machine; }
+  .course-stage :global(.sandbox-draft) { grid-area: draft; }
+  .course-stage :global(.sandbox-message--build) { grid-area: build; }
+  .course-stage :global(.sandbox-message--run) { grid-area: run; }
+  .course-stage :global(.sandbox-editor) { grid-area: editor; }
+  .course-stage :global(.sandbox-companions) { grid-area: companions; }
+  .course-stage-controls { grid-area: controls; }
+  .course-stage-result { grid-area: result; }
+  .course-stage-answer { grid-area: answer; }
+
+  /* The editor fills its cell, so on a wide screen it matches the machine's height. */
+  .course-stage :global(.source-drawer--fixed) { display: flex; flex-direction: column; }
+  .course-stage :global(.source-drawer--fixed > .source-drawer-content) {
+    flex: 1; display: grid; grid-template-rows: auto minmax(320px, 1fr); gap: 0.5rem;
+  }
+  .course-stage :global(.source-drawer--fixed .assembly-editor) { display: grid; height: 100%; }
+  .course-stage :global(.source-drawer--fixed .sandbox-source) { height: 100%; }
+
+  @media (min-width: 64rem) {
+    .course-stage {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        "draft      draft"
+        "editor     machine"
+        "controls   result"
+        "build      answer"
+        "companions run";
+      align-items: start;
+    }
+    .course-stage :global(.sandbox-editor) { align-self: stretch; }
+  }
   .course-stage-controls { display: flex; flex-wrap: wrap; gap: 8px; }
   .course-stage-result, .course-stage-answer {
     padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground);
