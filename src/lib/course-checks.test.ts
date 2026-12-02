@@ -36,7 +36,9 @@ it('finds the course checks', () => {
 
 for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
-  describe(path.relative(COURSES, folder), () => {
+  // Each run boots a 48K, a second or two of wall time, more under a full
+  // parallel run, and a test may run several fixtures.
+  describe(path.relative(COURSES, folder), { timeout: 60_000 }, () => {
     const basic = stage.language === 'basic';
     const extension = basic ? '.bas' : '.asm';
     const expectation = basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
