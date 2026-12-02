@@ -1,7 +1,8 @@
 /**
  * Every course check, against its fixtures, on the real assembler and emulator.
  *
- * Beside each check.ts under src/courses/: reference.asm and alternative.asm must
+ * Beside each check.ts under src/courses/: start.asm, the program the editor
+ * opens with, must not pass already; reference.asm and alternative.asm must
  * pass, and each wrong-*.asm must fail with a message containing the words on
  * its first line (`; expect: <words>`). A check with no wrong fixture, or no
  * check found at all, fails here: a check that is never seen to fail proves
@@ -36,6 +37,11 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
   describe(path.relative(COURSES, folder), () => {
     const run = async (file: string) => runAssemblyStage(tools, await readFile(path.join(folder, file), 'utf8'), stage);
+
+    it('does not pass the starting program', async () => {
+      const result = await run('start.asm');
+      expect(result.passed, `start.asm passed: ${result.message}`).toBe(false);
+    });
 
     it('passes the reference solution', async () => {
       const result = await run('reference.asm');

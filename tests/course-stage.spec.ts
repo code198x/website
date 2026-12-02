@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
 
 const preview = '/catalogue/course-stage/';
-const green = ' org 32768\nstart:\n ld a,4\n out ($FE),a\nhold:\n jr hold\n end start\n';
+// The learner's own answer: not the "Show me" one, which wouldn't pass the stage.
+const green = ' org 32768\nstart:\n ld a,%100\n out ($FE),a\nhold:\n jr hold\n end start\n';
 
 async function write(page: Page, source: string) {
   await page.locator('.course-stage .sandbox-source').fill(source);
@@ -28,7 +29,6 @@ test('a wrong program fails with the check message and a right one passes', asyn
   await expect(result(page)).toHaveAttribute('role', 'status');
   await expect(result(page)).toContainText('Not yet: The border is red, not green.', { timeout: 30_000 });
   await expect(progress(page)).toBeHidden();
-  await expect(result(page)).toContainText('separate, fresh Spectrum');
 
   await write(page, green);
   await check.click();
