@@ -8,6 +8,11 @@
  * against the same emulator. See docs/plans/2026-12-02-course-challenges.md.
  */
 
+import type { BasicValue } from './spectrum-basic-variables';
+
+export type { BasicArray, BasicValue } from './spectrum-basic-variables';
+export { asPrinted } from './spectrum-basic-variables';
+
 export interface Result {
   passed: boolean;
   message: string;
@@ -22,6 +27,15 @@ export interface Attribute {
   bright: boolean;
   flash: boolean;
   value: number;
+}
+
+/** The report a BASIC program stopped with, such as `0 OK, 30:1`. */
+export interface Report {
+  /** The report's code: `0` for OK, `2` for Variable not found, `9` for STOP. */
+  code: string;
+  message: string;
+  line: number;
+  statement: number;
 }
 
 /** The machine after the learner's program has run, as a check sees it. */
@@ -40,11 +54,31 @@ export interface StageMachine {
   border(): number;
   /** A CPU register by name, such as `a`, `hl` or `pc`, read between instructions. */
   register(name: string): number;
+  /**
+   * A BASIC variable's value: `n`, `score`, `n$`, `a()` or `a$()`. Undefined
+   * if the program has no such variable. Compare numbers with `asPrinted`.
+   */
+  variable(name: string): BasicValue | undefined;
+  /** The report a BASIC program stopped with; undefined while it is still running, or waiting at INPUT. */
+  report(): Report | undefined;
 }
 
 export interface Check {
-  /** How long the learner's program runs before the check reads the machine. */
-  run: { frames: number };
+  /** The language the learner writes; assembly unless it says otherwise. */
+  language?: 'assembly' | 'basic';
+  run: {
+    /**
+     * How long the learner's program runs before the check reads the machine.
+     * With answers, it is also the longest the check waits for each INPUT.
+     */
+    frames: number;
+    /**
+     * BASIC only: answers typed, in order, each time the program stops at an
+     * INPUT, each followed by ENTER. Letters, digits, spaces and the
+     * punctuation on the Spectrum's keys can be typed.
+     */
+    answers?: string[];
+  };
   test(machine: StageMachine): Result;
 }
 

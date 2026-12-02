@@ -29,7 +29,7 @@ beforeAll(async () => {
     '130 LET t$(1)="cat": LET t$(2)="frog"',
     '140 FOR i=1 TO 3: NEXT i',
   ].join('\n'));
-  machine.tick(2000);
+  for (let frame = 0; frame < 100; frame++) machine.step();
 });
 afterAll(() => machine.free());
 

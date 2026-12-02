@@ -1,0 +1,98 @@
+/** BASIC stages on the real 48K ROM: answers typed at INPUT, variables and reports read back. */
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { beforeAll, expect, it } from 'vitest';
+import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
+import { check, pass, type Check, type StageMachine } from './course-check';
+import { runBasicStage } from './course-run';
+
+const tools = { createSpectrum: () => Spectrum.createHeadlessBundled() };
+beforeAll(async () => {
+  const require = createRequire(import.meta.url);
+  await initSpectrum({ module_or_path: await readFile(require.resolve('@emu198x/zx-spectrum/emu198x_spectrum_web_bg.wasm')) });
+});
+
+/** Runs a listing and hands back what a check saw. The machine is freed after the check, so read it during. */
+function seen(source: string, run: Check['run'], read: (machine: StageMachine) => unknown = () => undefined) {
+  let tested = false;
+  let report: ReturnType<StageMachine['report']>;
+  let reading: unknown;
+  const result = runBasicStage(tools, source, check({
+    language: 'basic',
+    run,
+    test(machine) {
+      tested = true;
+      report = machine.report();
+      reading = read(machine);
+      return pass('read');
+    },
+  }));
+  return { result, tested, reading, report: () => report };
+}
+
+it('types each answer at its own INPUT, even with a pause between them', () => {
+  const { result, reading } = seen(
+    '10 INPUT "Name? ";n$\n20 PAUSE 50\n30 INPUT "Age? ";a\n40 PRINT n$;" is ";a',
+    { frames: 100, answers: ['Jo Smith', '42'] },
+    (machine) => [machine.variable('n$'), machine.variable('a'), machine.screenText()[0]],
+  );
+  expect(result.passed, result.message).toBe(true);
+  const [name, age, line] = reading as [string, number, string];
+  expect(name).toBe('Jo Smith');
+  expect(age).toBe(42);
+  expect(line).toContain('Jo Smith is 42');
+});
+
+it('runs for as many frames as the check asks', () => {
+  // Entering and starting the listing runs some frames first: under 50, boot included.
+  const after = (frames: number) => seen('10 PAUSE 100\n20 LET done=1', { frames }, (machine) => machine.variable('done')).reading;
+  expect(after(20)).toBeUndefined();
+  expect(after(110)).toBe(1);
+});
+
+it('types capitals, digits and the punctuation on the keys', () => {
+  const answer = 'Hi, it\'s 9.5! (a+b)*c/d-e=f; g:h? <i> "j" @#$%&_^£';
+  const { result, reading } = seen('10 INPUT LINE t$', { frames: 50, answers: [answer] }, (machine) => machine.variable('t$'));
+  expect(result.passed, result.message).toBe(true);
+  // The ROM keeps £ as character 96.
+  expect(reading).toBe(answer.replace('£', '`'));
+});
+
+it('reads the report a finished program stopped with', () => {
+  expect(seen('10 PRINT "hi"', { frames: 50 }).report()).toEqual({ code: '0', message: 'OK', line: 10, statement: 1 });
+  expect(seen('10 PRINT "hi"\n20 STOP', { frames: 50 }).report()).toEqual({ code: '9', message: 'STOP statement', line: 20, statement: 1 });
+  expect(seen('10 LET a=1: PRINT x', { frames: 50 }).report()).toEqual({ code: '2', message: 'Variable not found', line: 10, statement: 2 });
+});
+
+it('has no report while the program is still running or waiting at INPUT', () => {
+  expect(seen('10 GO TO 10', { frames: 50 }).report()).toBeUndefined();
+  // A program that prints a report-like line where reports go is not taken to have stopped.
+  expect(seen('10 PRINT #1;"2 Variable not found, 10:1"\n20 GO TO 20', { frames: 50 }).report()).toBeUndefined();
+  expect(seen('10 INPUT n', { frames: 50 }).report()).toBeUndefined();
+});
+
+it('says so when the program never asks for an answer', () => {
+  const { result } = seen('10 PRINT "Hello"', { frames: 50, answers: ['Jo'] });
+  expect(result.passed).toBe(false);
+  expect(result.message).toContain("your program didn't ask");
+  expect(result.message).toContain('0 OK, 10:1');
+});
+
+it('says so when the program asks fewer times than there are answers', () => {
+  const { result } = seen('10 INPUT n$\n20 PRINT n$', { frames: 50, answers: ['Jo', 'Al'] });
+  expect(result.passed).toBe(false);
+  expect(result.message).toContain('only once');
+});
+
+it('says so when the program stops with an error before asking', () => {
+  const { result } = seen('10 PRINT x\n20 INPUT n$', { frames: 50, answers: ['Jo'] });
+  expect(result.passed).toBe(false);
+  expect(result.message).toContain('2 Variable not found, 10:1');
+});
+
+it('fails a listing the Spectrum would not take, before running it', () => {
+  const { result, tested } = seen('10 PRINT "unclosed', { frames: 50 });
+  expect(result.passed).toBe(false);
+  expect(result.message).toContain("wouldn't take your listing");
+  expect(tested).toBe(false);
+});
