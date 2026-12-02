@@ -1,0 +1,153 @@
+/**
+ * The visible Spectrum of a BASIC course stage (BasicStage.astro).
+ *
+ * Its hidden `.sandbox-run` button, pressed by the stage's "Run and check",
+ * turns the listing into a tape and loads it into a fresh 48K, as the BASIC
+ * lessons do. The check itself runs elsewhere, in the stage's worker. The
+ * machine runs only while its stage is on screen, and typed lines are sent a
+ * key at a time, slowly enough for the ROM to see each one.
+ */
+import { SpectrumRunner } from './spectrum-runner';
+import { keysFor } from './spectrum-typing';
+
+/** How long each typed key is held, then released, in milliseconds. */
+const KEY_MS = 80;
+
+const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem)).replace(/^Error:\s*/, '');
+
+const cleanups = new Set<() => void>();
+function initialise() {
+  for (const root of document.querySelectorAll<HTMLElement>('.basic-stage')) {
+    if (root.dataset.ready) continue;
+    root.dataset.ready = 'true';
+    const controller = new AbortController();
+    const { signal } = controller;
+    const name = root.dataset.name!;
+    const canvas = root.querySelector<HTMLCanvasElement>('.sandbox-screen')!;
+    const run = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
+    const status = root.querySelector<HTMLElement>('.basic-stage-status')!;
+    const listing = root.querySelector<HTMLElement>('[data-basic-listing]')!;
+    const error = listing.querySelector<HTMLElement>('.listing-error')!;
+    const source = listing.querySelector<HTMLTextAreaElement>('textarea')!;
+    const form = root.querySelector<HTMLFormElement>('.basic-stage-line')!;
+    const line = form.querySelector<HTMLInputElement>('input')!;
+    const transcript = root.querySelector<HTMLElement>('.basic-stage-transcript pre')!;
+
+    let runner: SpectrumRunner | null = null;
+    let disposed = false;
+    let starting = false;
+    let visible = false;
+    let queue: string[][] = [];
+    let held: string[] | null = null;
+    let nextKeyAt = 0;
+    let frames = 0;
+    const say = (text: string) => { status.textContent = text; };
+    const release = () => { runner?.releaseKeys(); queue = []; held = null; };
+
+    /** Each frame: the screen's text for the transcript, now and then, and the next typed key when its time comes. */
+    function onFrame() {
+      if (runner && ++frames % 10 === 0) transcript.textContent = runner.screenText().map((row) => row.trimEnd()).join('\n').trimEnd();
+      typeNext();
+    }
+
+    function typeNext() {
+      const now = performance.now();
+      if (!runner || now < nextKeyAt) return;
+      if (held) {
+        for (const key of [...held].reverse()) runner.setKey(key, false);
+        held = null;
+      } else if (queue.length) {
+        held = queue.shift()!;
+        for (const key of held) runner.setKey(key, true);
+      } else return;
+      nextKeyAt = now + KEY_MS;
+    }
+
+    async function start() {
+      if (starting) return;
+      starting = true;
+      run.disabled = true;
+      error.hidden = true;
+      source.removeAttribute('aria-invalid');
+      say('Starting the Spectrum…');
+      try {
+        const api = await import('@emu198x/zx-spectrum');
+        await api.default();
+        let tape: Uint8Array;
+        try {
+          tape = api.basicTape(source.value, name.slice(0, 10));
+        } catch (problem) {
+          error.textContent = message(problem);
+          error.hidden = false;
+          source.setAttribute('aria-invalid', 'true');
+          say("The Spectrum couldn't take your listing. The problem is shown under it.");
+          return;
+        }
+        // Free the old machine before making the next one (see emu198x#2445).
+        release();
+        runner?.dispose();
+        runner = null;
+        const created = await SpectrumRunner.create(canvas, say);
+        if (disposed) { created.dispose(); return; }
+        runner = created;
+        runner.load(tape, 'tape');
+        runner.observeFrame(onFrame);
+        runner.visible = visible;
+        runner.wanted = true;
+        say('Running your listing. Select the screen to type into it.');
+      } catch (problem) {
+        say(`The Spectrum couldn't start: ${message(problem)}`);
+      } finally {
+        starting = false;
+        run.disabled = false;
+      }
+    }
+
+    run.addEventListener('click', () => void start(), { signal });
+    source.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        run.click();
+      }
+    }, { signal });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!runner) { say('Run your listing first, then type into it.'); return; }
+      const keys: string[][] = [];
+      for (const character of line.value) {
+        const chord = keysFor(character);
+        if (!chord) { say(`"${character}" isn't on a Spectrum's keys.`); return; }
+        keys.push(chord);
+      }
+      queue.push(...keys, ['Enter']);
+      line.value = '';
+    }, { signal });
+    for (const button of root.querySelectorAll<HTMLButtonElement>('.basic-stage-keys [data-key]')) {
+      button.addEventListener('click', () => { if (runner) queue.push([button.dataset.key!]); }, { signal });
+    }
+
+    // CourseStage dissolves this box into its grid (display: contents), and a
+    // box-less element never intersects, so watch the stage instead.
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (!visible) release();
+      if (runner) runner.visible = visible;
+    });
+    observer.observe(root.closest('.course-stage') ?? root);
+
+    cleanups.add(() => {
+      disposed = true;
+      controller.abort();
+      observer.disconnect();
+      runner?.dispose();
+      runner = null;
+    });
+  }
+}
+
+initialise();
+document.addEventListener('astro:page-load', initialise);
+function dispose() { for (const cleanup of cleanups) cleanup(); cleanups.clear(); }
+document.addEventListener('astro:before-swap', dispose);
+addEventListener('pagehide', dispose);

@@ -28,7 +28,8 @@ for(const listing of document.querySelectorAll<HTMLElement>('[data-basic-listing
    comparison.removedLines?`${comparison.removedLines} ${comparison.removedLines===1?'line':'lines'} removed`:null,
   ].filter(Boolean).join(' · ') || 'Line order changed';
   const style=getComputedStyle(source);
-  source.style.height=`${Math.min(440,Math.max(3,source.value.split('\n').length)*parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom))}px`;
+  // Sized to its lines; in a course stage that is only the least it takes, and it grows to fill its cell.
+  source.style[listing.hasAttribute('data-fill')?'minHeight':'height']=`${Math.min(440,Math.max(3,source.value.split('\n').length)*parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom))}px`;
   if(!hl)return;
   const fragment=document.createDocumentFragment();
   const lines=hl.codeToTokens(source.value,{lang:'sinclair-basic',theme:'lesson-paper'}).tokens;

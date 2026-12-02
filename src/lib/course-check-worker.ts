@@ -11,7 +11,7 @@
 import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
 import type { Check } from './course-check';
-import { runAssemblyStage, type StageTools } from './course-run';
+import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 import type { CheckReply, CheckRequest } from './course-check-client';
 
 const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
@@ -28,7 +28,11 @@ self.onmessage = async ({ data }: MessageEvent<CheckRequest>) => {
   try {
     const stage = checks[`../courses/${data.check}/check.ts`];
     if (!stage) throw new Error(`there is no check called ${data.check}`);
-    reply = { id: data.id, result: runAssemblyStage(await loadTools(), data.source, stage.default, data.dialect) };
+    const tools = await loadTools();
+    const result = stage.default.language === 'basic'
+      ? runBasicStage(tools, data.source, stage.default)
+      : runAssemblyStage(tools, data.source, stage.default, data.dialect);
+    reply = { id: data.id, result };
   } catch (error) {
     reply = { id: data.id, error: String(error).replace(/^Error:\s*/, '') };
   }

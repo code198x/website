@@ -7,8 +7,10 @@
  * (src/lib/course-check-worker.ts), where it applies the stage's
  * check from src/courses/<check>/check.ts: the same code CI runs against that
  * folder's fixtures. Ctrl+Enter in the editor does the same. "Show me" puts the folder's
- * reference.asm in the editor; checking it unchanged doesn't pass the stage.
- * The editor starts with the folder's start.asm.
+ * reference program in the editor; checking it unchanged doesn't pass the stage.
+ * The editor starts with the folder's start program: start.asm for an
+ * assembly stage, in the assembly sandbox, or start.bas for a BASIC stage,
+ * in BasicStage.
  * "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
@@ -23,13 +25,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import AssembleAndRun from './AssembleAndRun.astro';
+import BasicStage from './BasicStage.astro';
 
 interface Props {
   /** The course's skill-tree production id, such as `assembly/paging`. */
   course: string;
   /** The stage's stable id, from the course brief. */
   stage: string;
-  /** The folder under src/courses/ holding check.ts, start.asm and its fixtures. */
+  /** The folder under src/courses/ holding check.ts, the start program and its fixtures. */
   check: string;
   dialect?: string;
   /** The next stage's address, if there is one. */
@@ -38,15 +41,20 @@ interface Props {
 
 const { course, stage, check, dialect = 'pasmo', next } = Astro.props;
 const folder = path.resolve(process.cwd(), 'src/courses', check);
-const start = fs.readFileSync(path.join(folder, 'start.asm'), 'utf-8');
-const reference = fs.readFileSync(path.join(folder, 'reference.asm'), 'utf-8');
+// The check's language decides the fixtures' extension; the start file shows which it is.
+const basic = fs.existsSync(path.join(folder, 'start.bas'));
+const extension = basic ? 'bas' : 'asm';
+const start = fs.readFileSync(path.join(folder, `start.${extension}`), 'utf-8');
+const reference = fs.readFileSync(path.join(folder, `reference.${extension}`), 'utf-8');
 if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage: no check.ts in src/courses/${check}`);
 ---
 
 <section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
-  <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />
+  {basic
+    ? <BasicStage name={stage} source={start} />
+    : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />}
 
   <div class="course-stage-controls">
     <button type="button" class="course-stage-check control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
@@ -191,7 +199,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 
 <style>@layer blocks {
   /*
-   * The sandbox's own box dissolves (display: contents), so its machine,
+   * The sandbox's own box (or a BASIC stage's) dissolves (display: contents), so its machine,
    * editor and messages become cells of this grid beside the stage's buttons
    * and verdict. Spacing is a margin under each cell, not a grid gap, so a
    * hidden message leaves no empty row behind. Narrow: one column, machine
@@ -202,8 +210,8 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
     display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; margin: 1.5rem 0;
     grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "result" "answer";
   }
-  .course-stage :global(.sandbox[data-stage]) { display: contents; }
-  .course-stage :global(.sandbox[data-stage] > *), .course-stage > * { margin: 0 0 12px; }
+  .course-stage :global(.sandbox[data-stage]), .course-stage :global(.basic-stage) { display: contents; }
+  .course-stage :global(.sandbox[data-stage] > *), .course-stage :global(.basic-stage > *), .course-stage > * { margin: 0 0 12px; }
   .course-stage :global(.sandbox-machine) { grid-area: machine; }
   .course-stage :global(.sandbox-draft) { grid-area: draft; }
   .course-stage :global(.sandbox-message--build) { grid-area: build; }
