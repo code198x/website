@@ -1,6 +1,6 @@
 # Checked challenges for BASIC
 
-Status: agreed 2 December 2026; under way. This is step 4b of the docs [course pilot](https://github.com/code198x/docs/blob/main/plans/2026-12-01-course-pilot.md). It extends the assembly stages from [Checked challenges for courses](2026-12-02-course-challenges.md) (website#1472) to Sinclair BASIC.
+Status: agreed 2 December 2026; built, in review. This is step 4b of the docs [course pilot](https://github.com/code198x/docs/blob/main/plans/2026-12-01-course-pilot.md). It extends the assembly stages from [Checked challenges for courses](2026-12-02-course-challenges.md) (website#1472) to Sinclair BASIC.
 
 ## Decisions
 
@@ -11,6 +11,12 @@ Status: agreed 2 December 2026; under way. This is step 4b of the docs [course p
 - **Typed answers for INPUT.** A check's `run` can list answers. The hidden run waits until the program is at an INPUT prompt (system variable `FLAGX`, bit 5), then types the answer and ENTER. If the program never asks, the check says so rather than typing into the command line.
 - **Fixtures as for assembly.** The files are `start.bas`, `reference.bas`, `alternative.bas` and `wrong-*.bas`. A wrong fixture names its expected words in its first line, `   1 REM expect: <words>`.
 - **Checks still run in the worker.** The worker picks the runner by the check's language.
+- **A typing line for touch, not a keypad.** The plan said on-screen keys. An INPUT often wants letters, and the lessons' keypad has only digits, so a touch screen gets a line it types into with its own keyboard instead. The line is sent through the same character-to-key map the check uses, with Enter, Delete and BREAK beside it. This is the one change from the agreed design, flagged for review.
+
+## Found on the way
+
+- **`tick()` runs at most four frames a call.** It paces a page's animation, and its cap was undocumented (emu198x#2448). The hidden run had used it, so every check, assembly included, ran its program for four frames whatever it asked. Checks now call `step()` once per frame, with a test that counts frames.
+- **`runCode()` and `runBasic()` run frames of their own before they return:** the boot, plus about 24 frames of an assembly program. Tests that count frames compare runs of different lengths, not absolute counts.
 
 ## Tasks
 
