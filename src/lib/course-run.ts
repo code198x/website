@@ -9,6 +9,7 @@
 import { CheckProblem, colourOf, decodeAttribute, fail, type Check, type Report, type Result, type StageMachine } from './course-check';
 import { formatAssemblyDiagnostics } from './assembly-diagnostics';
 import { readBasicVariable } from './spectrum-basic-variables';
+import { keysFor } from './spectrum-typing';
 
 export interface Assembler {
   assemble(dialect: string, source: string): string | undefined;
@@ -90,7 +91,11 @@ export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source:
         if (waited++ >= stage.run.frames) throw new CheckProblem(neverAsked(machine, asked, answers.length));
         machine.step();
       }
-      for (const character of answer) type(machine, keysFor(character));
+      for (const character of answer) {
+        const keys = keysFor(character);
+        if (!keys) throw new Error(`a check's answer can't type "${character}" on a Spectrum`);
+        type(machine, keys);
+      }
       type(machine, ['Enter']);
     });
     return finish(machine, stage, {});
@@ -136,23 +141,6 @@ function type(machine: HeadlessSpectrum, keys: string[]) {
   runFrames(machine, 4);
   for (const key of [...keys].reverse()) machine.keyUp(key);
   runFrames(machine, 4);
-}
-
-/** Symbol shift with a key, from the legends on a 48K's keys. */
-const SYMBOLS: Record<string, string> = {
-  '!': 'Digit1', '@': 'Digit2', '#': 'Digit3', $: 'Digit4', '%': 'Digit5', '&': 'Digit6', "'": 'Digit7',
-  '(': 'Digit8', ')': 'Digit9', _: 'Digit0', '<': 'KeyR', '>': 'KeyT', ';': 'KeyO', '"': 'KeyP',
-  '^': 'KeyH', '-': 'KeyJ', '+': 'KeyK', '=': 'KeyL', ':': 'KeyZ', '£': 'KeyX', '?': 'KeyC',
-  '/': 'KeyV', '*': 'KeyB', ',': 'KeyN', '.': 'KeyM',
-};
-
-function keysFor(character: string): string[] {
-  if (/^[a-z]$/.test(character)) return [`Key${character.toUpperCase()}`];
-  if (/^[A-Z]$/.test(character)) return ['ShiftLeft', `Key${character}`];
-  if (/^[0-9]$/.test(character)) return [`Digit${character}`];
-  if (character === ' ') return ['Space'];
-  if (SYMBOLS[character]) return ['AltLeft', SYMBOLS[character]];
-  throw new Error(`a check's answer can't type "${character}" on a Spectrum`);
 }
 
 const REPORT_CODES = '0123456789ABCDEFGHIJKLMNOPQR';
