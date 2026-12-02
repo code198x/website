@@ -1,0 +1,174 @@
+---
+/**
+ * One stage of a course: the challenge, the editor, and a check.
+ *
+ * "Check my program" runs the learner's source on a machine of its own and
+ * applies the stage's check from src/courses/<check>/check.ts, the same code
+ * CI runs against that folder's fixtures. "Show me" puts the folder's
+ * reference.asm in the editor. "Move on" goes to the next stage without
+ * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
+ * See the course specification in the docs repository, specifications/course.md.
+ *
+ * Usage:
+ *   <CourseStage course="assembly/preview" stage="border"
+ *     check="sinclair-zx-spectrum/preview/border"
+ *     src="sinclair-zx-spectrum/assembly/meet-assembly/opening/first-program.asm"
+ *     next="/systems/…/stage-2/">
+ *     <p slot="answer">Why the answer works.</p>
+ *   </CourseStage>
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import AssembleAndRun from './AssembleAndRun.astro';
+
+interface Props {
+  /** The course's skill-tree production id, such as `assembly/paging`. */
+  course: string;
+  /** The stage's stable id, from the course brief. */
+  stage: string;
+  /** The folder under src/courses/ holding check.ts and its fixtures. */
+  check: string;
+  /** The starting source, relative to the code-samples root. */
+  src: string;
+  dialect?: string;
+  /** The next stage's address, if there is one. */
+  next?: string;
+}
+
+const { course, stage, check, src, dialect = 'pasmo', next } = Astro.props;
+const folder = path.resolve(process.cwd(), 'src/courses', check);
+const reference = fs.readFileSync(path.join(folder, 'reference.asm'), 'utf-8');
+if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage: no check.ts in src/courses/${check}`);
+---
+
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
+  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} />
+
+  <div class="course-stage-controls">
+    <button type="button" class="course-stage-check control" disabled>Check my program</button>
+    <button type="button" class="course-stage-show control">Show me</button>
+    <button type="button" class="course-stage-move control">{next ? 'Move on' : 'Skip this stage'}</button>
+  </div>
+
+  <div class="course-stage-result" role="status" aria-live="polite" hidden>
+    <p class="course-stage-verdict"></p>
+    <p class="course-stage-note">The check runs your program afresh on a Spectrum of its own, so what you type into the machine above doesn't reach it.</p>
+  </div>
+
+  <div class="course-stage-answer" hidden>
+    <p class="label">A working answer is now in the editor.</p>
+    <slot name="answer" />
+  </div>
+
+  <p class="course-stage-progress" hidden></p>
+  <template class="course-stage-reference">{reference}</template>
+</section>
+
+<script>
+  import type { Check } from '../lib/course-check';
+  import { runAssemblyStage, type StageTools } from '../lib/course-run';
+  import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
+
+  const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts');
+
+  let tools: Promise<StageTools> | null = null;
+  const loadTools = () =>
+    (tools ??= Promise.all([import('@asm198x/z80'), import('@emu198x/zx-spectrum')]).then(async ([assembler, spectrum]) => {
+      await assembler.default();
+      await spectrum.default();
+      return { assembler, createSpectrum: () => spectrum.Spectrum.createHeadlessBundled() };
+    }));
+
+  const PROGRESS: Record<StageState, string> = {
+    passed: 'You passed this stage.',
+    shown: 'You looked at the answer for this stage. Check your own program to pass it.',
+    skipped: 'You skipped this stage. You can come back and check it at any time.',
+  };
+
+  function initialiseStages() {
+    const progress = pageProgress();
+    for (const root of document.querySelectorAll<HTMLElement>('.course-stage')) {
+      if (root.dataset.stageReady) continue;
+      root.dataset.stageReady = 'true';
+      const { course, stage, check, dialect, next } = root.dataset as Record<string, string>;
+      const checkButton = root.querySelector<HTMLButtonElement>('.course-stage-check')!;
+      const result = root.querySelector<HTMLElement>('.course-stage-result')!;
+      const verdict = root.querySelector<HTMLElement>('.course-stage-verdict')!;
+      const answer = root.querySelector<HTMLElement>('.course-stage-answer')!;
+      const status = root.querySelector<HTMLElement>('.course-stage-progress')!;
+      // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
+      const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
+      const loader = checks[`../courses/${check}/check.ts`];
+
+      const show = () => {
+        const state = progress.stage(course, stage);
+        status.hidden = !state;
+        status.textContent = state ? PROGRESS[state] : '';
+        root.dataset.state = state ?? '';
+      };
+      const record = (state: StageState) => {
+        progress.record(course, stage, state);
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+      };
+      document.addEventListener(PROGRESS_EVENT, show);
+      show();
+
+      if (!loader) {
+        verdict.textContent = 'This stage has no check yet.';
+        result.hidden = false;
+        continue;
+      }
+      checkButton.disabled = false;
+
+      checkButton.addEventListener('click', async () => {
+        checkButton.disabled = true;
+        result.hidden = false;
+        result.dataset.outcome = 'checking';
+        verdict.textContent = 'Checking…';
+        try {
+          const [stageCheck, stageTools] = await Promise.all([loader(), loadTools()]);
+          const outcome = runAssemblyStage(stageTools, source().value, stageCheck.default, dialect);
+          result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
+          verdict.textContent = `${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`;
+          if (outcome.passed) record('passed');
+        } catch (error) {
+          result.dataset.outcome = 'failed';
+          verdict.textContent = `The check couldn't run: ${String(error)}`;
+        } finally {
+          checkButton.disabled = false;
+        }
+      });
+
+      root.querySelector('.course-stage-show')!.addEventListener('click', () => {
+        const editor = source();
+        const drawer = editor.closest('details');
+        if (drawer) drawer.open = true;
+        editor.value = root.querySelector<HTMLTemplateElement>('.course-stage-reference')!.content.textContent ?? '';
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        answer.hidden = false;
+        record('shown');
+      });
+
+      root.querySelector('.course-stage-move')!.addEventListener('click', () => {
+        record('skipped');
+        if (next) window.location.assign(next);
+      });
+    }
+  }
+  initialiseStages();
+  document.addEventListener('astro:page-load', initialiseStages);
+</script>
+
+<style>@layer blocks {
+  .course-stage { display: flex; flex-direction: column; gap: 12px; margin: 1.5rem 0; }
+  .course-stage :global(.sandbox) { margin: 0; }
+  .course-stage-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .course-stage-result, .course-stage-answer {
+    padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground);
+  }
+  .course-stage-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
+  .course-stage-verdict { margin: 0; }
+  .course-stage-note, .course-stage-progress { margin: 0; color: var(--h-ink-muted); }
+  .course-stage-note { margin-top: 0.5rem; font-size: 0.875rem; }
+}
+</style>
