@@ -8,6 +8,7 @@
  * check from src/courses/<check>/check.ts: the same code CI runs against that
  * folder's fixtures. Ctrl+Enter in the editor does the same. "Show me" puts the folder's
  * reference.asm in the editor; checking it unchanged doesn't pass the stage.
+ * The editor starts with the folder's start.asm.
  * "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
@@ -15,7 +16,6 @@
  * Usage:
  *   <CourseStage course="assembly/preview" stage="border"
  *     check="sinclair-zx-spectrum/preview/border"
- *     src="sinclair-zx-spectrum/assembly/meet-assembly/opening/first-program.asm"
  *     next="/systems/…/stage-2/">
  *     <p slot="answer">Why the answer works.</p>
  *   </CourseStage>
@@ -29,17 +29,16 @@ interface Props {
   course: string;
   /** The stage's stable id, from the course brief. */
   stage: string;
-  /** The folder under src/courses/ holding check.ts and its fixtures. */
+  /** The folder under src/courses/ holding check.ts, start.asm and its fixtures. */
   check: string;
-  /** The starting source, relative to the code-samples root. */
-  src: string;
   dialect?: string;
   /** The next stage's address, if there is one. */
   next?: string;
 }
 
-const { course, stage, check, src, dialect = 'pasmo', next } = Astro.props;
+const { course, stage, check, dialect = 'pasmo', next } = Astro.props;
 const folder = path.resolve(process.cwd(), 'src/courses', check);
+const start = fs.readFileSync(path.join(folder, 'start.asm'), 'utf-8');
 const reference = fs.readFileSync(path.join(folder, 'reference.asm'), 'utf-8');
 if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage: no check.ts in src/courses/${check}`);
 ---
@@ -47,7 +46,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 <section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
-  <AssembleAndRun system="sinclair-zx-spectrum" src={src} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />
+  <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />
 
   <div class="course-stage-controls">
     <button type="button" class="course-stage-check control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
@@ -57,7 +56,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 
   <div class="course-stage-result" role="status" aria-live="polite" hidden>
     <p class="course-stage-verdict" hidden></p>
-    <p class="course-stage-note" hidden>Checked on a separate, fresh Spectrum, so keys you press on the one you can see don't reach it.</p>
     <p class="course-stage-progress" hidden></p>
   </div>
 
@@ -98,7 +96,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       const result = root.querySelector<HTMLElement>('.course-stage-result')!;
       const verdict = root.querySelector<HTMLElement>('.course-stage-verdict')!;
       const answer = root.querySelector<HTMLElement>('.course-stage-answer')!;
-      const note = root.querySelector<HTMLElement>('.course-stage-note')!;
       const status = root.querySelector<HTMLElement>('.course-stage-progress')!;
       const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
@@ -141,12 +138,10 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         // Not disabled: a disabled button drops keyboard focus to the page.
         checkButton.setAttribute('aria-disabled', 'true');
         result.dataset.outcome = 'checking';
-        note.hidden = true;
         say('Checking…');
         try {
           const text = source().value;
           const outcome = await checkInWorker(check, text, dialect);
-          note.hidden = false;
           if (outcome.passed && isShownAnswer(text)) {
             // The shown answer works, but running it isn't solving the stage,
             // and a progress file shown to a teacher must not say it was.
@@ -248,7 +243,6 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
   .course-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
   .course-stage-result[hidden], .course-stage-result > [hidden] { display: none; }
   .course-stage-result p { margin: 0; }
-  .course-stage-note, .course-stage-progress { color: var(--h-ink-muted); }
-  .course-stage-note { font-size: 0.875rem; }
+  .course-stage-progress { color: var(--h-ink-muted); }
 }
 </style>

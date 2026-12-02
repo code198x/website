@@ -1,4 +1,3 @@
-; Green border, then hold.
  org 32768
 start:
  ld a,4
