@@ -77,7 +77,7 @@ test('a program that does not assemble says what the assembler found', async ({ 
   await expect(result(page)).toContainText("Not yet: Your program didn't assemble", { timeout: 30_000 });
 });
 
-test('show me fills the editor with an answer that passes, but does not pass the stage', async ({ page }) => {
+test('show me fills the editor with a working answer, but checking it unchanged does not pass the stage', async ({ page }) => {
   await page.goto(preview);
   await page.getByRole('button', { name: 'Show me' }).click();
   const editor = page.locator('.course-stage .sandbox-source');
@@ -86,7 +86,20 @@ test('show me fills the editor with an answer that passes, but does not pass the
   await expect(page.locator('.course-stage-answer')).toContainText('Green is colour 4');
   await expect(progress(page)).toContainText('You looked at the answer');
 
-  await page.getByRole('button', { name: 'Run and check' }).click();
+  const check = page.getByRole('button', { name: 'Run and check' });
+  await check.click();
+  await expect(result(page)).toContainText(`That's the answer from "Show me", and it works`, { timeout: 30_000 });
+  await expect(result(page)).not.toContainText('Passed:');
+  await expect(progress(page)).toContainText('You looked at the answer');
+
+  // Spacing and line endings don't make it the learner's own.
+  await editor.fill((await editor.inputValue()).replace(/\n/g, '  \r\n'));
+  await check.click();
+  await expect(result(page)).toContainText(`That's the answer from "Show me"`, { timeout: 30_000 });
+
+  // A real change does: here, the same colour written another way.
+  await editor.fill((await editor.inputValue()).replace('ld a,4', 'ld a,%100'));
+  await check.click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await expect(progress(page)).toBeHidden();
   // Passing stays passed: moving on afterwards doesn't undo it.
@@ -144,7 +157,7 @@ test('the stage works from the keyboard alone', async ({ page, isMobile }) => {
   await page.keyboard.press('Shift+Tab');
   await expect(check).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(result(page)).toContainText('Passed', { timeout: 30_000 });
+  await expect(result(page)).toContainText('and it works', { timeout: 30_000 });
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(page.locator('.course-stage-move')).toBeFocused();

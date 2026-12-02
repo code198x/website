@@ -7,7 +7,8 @@
  * (src/lib/course-check-worker.ts), where it applies the stage's
  * check from src/courses/<check>/check.ts: the same code CI runs against that
  * folder's fixtures. Ctrl+Enter in the editor does the same. "Show me" puts the folder's
- * reference.asm in the editor. "Move on" goes to the next stage without
+ * reference.asm in the editor; checking it unchanged doesn't pass the stage.
+ * "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
  *
@@ -77,13 +78,13 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
   // that hasn't run reads as a verdict on it.
   const EARLIER: Record<StageState, string> = {
     passed: 'You passed this stage on an earlier visit. That still counts, whatever you try now.',
-    shown: 'You looked at the answer on an earlier visit. Run and check your own program to pass.',
+    shown: 'You looked at the answer on an earlier visit. Change it or write your own, then run and check to pass.',
     skipped: 'You skipped this stage on an earlier visit. Run and check your program to pass.',
   };
   // On this visit a pass needs no line: the verdict above it already says so.
   const NOW: Record<StageState, string | null> = {
     passed: null,
-    shown: 'You looked at the answer. Run and check your own program to pass.',
+    shown: 'You looked at the answer. Change it or write your own, then run and check to pass.',
     skipped: 'Skipped. You can come back to this stage at any time.',
   };
 
@@ -128,6 +129,11 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 
       checkButton.disabled = false;
 
+      const reference = root.querySelector<HTMLTemplateElement>('.course-stage-reference')!.content.textContent ?? '';
+      // Line endings and trailing spaces aside, is this the answer "Show me" gave?
+      const tidy = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
+      const isShownAnswer = (text: string) => tidy(text) === tidy(reference);
+
       let checking = false;
       const runCheck = async () => {
         if (checking) return;
@@ -138,10 +144,19 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         note.hidden = true;
         say('Checking…');
         try {
-          const outcome = await checkInWorker(check, source().value, dialect);
+          const text = source().value;
+          const outcome = await checkInWorker(check, text, dialect);
+          note.hidden = false;
+          if (outcome.passed && isShownAnswer(text)) {
+            // The shown answer works, but running it isn't solving the stage,
+            // and a progress file shown to a teacher must not say it was.
+            result.dataset.outcome = 'shown';
+            say(`That's the answer from "Show me", and it works: ${outcome.message} To pass this stage, change it or write your own.`);
+            record('shown');
+            return;
+          }
           result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
           say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
-          note.hidden = false;
           if (outcome.passed) record('passed');
         } catch (error) {
           result.dataset.outcome = 'failed';
@@ -163,7 +178,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         const editor = source();
         const drawer = editor.closest('details');
         if (drawer) drawer.open = true;
-        editor.value = root.querySelector<HTMLTemplateElement>('.course-stage-reference')!.content.textContent ?? '';
+        editor.value = reference;
         editor.dispatchEvent(new Event('input', { bubbles: true }));
         answer.hidden = false;
         record('shown');
