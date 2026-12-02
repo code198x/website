@@ -38,7 +38,7 @@ export interface StageMachine {
   attribute(row: number, column: number): Attribute;
   /** The border colour, 0–7, read from the picture. */
   border(): number;
-  /** A CPU register by name, such as `a`, `hl` or `pc`. */
+  /** A CPU register by name, such as `a`, `hl` or `pc`, read between instructions. */
   register(name: string): number;
 }
 

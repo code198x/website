@@ -23,6 +23,7 @@ export interface HeadlessSpectrum {
   debugState(): string;
   frameRgba(): Uint8Array;
   frameSize(): Uint32Array;
+  debugStep(): bigint;
   free(): void;
 }
 
@@ -57,6 +58,11 @@ export function runAssemblyStage(tools: StageTools, source: string, stage: Check
       return fail(`The Spectrum couldn't start your program: ${String(error).replace(/^Error:\s*/, '')}`);
     }
     machine.tick(stage.run.frames * machine.frame_ms());
+    // A frame can end partway through an instruction, when the program counter
+    // has already moved past the operands it fetched: a correct `jr hold` reads
+    // as one byte beyond the program (emu198x#2441). Finish that instruction so
+    // the check reads the machine between instructions.
+    machine.debugStep();
     return stage.test(view(machine, assembled.symbols, stage.run.frames));
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
