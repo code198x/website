@@ -1,0 +1,534 @@
+---
+/**
+ * A pixel editor for sprite art, drawn within one machine's limits.
+ *
+ * Everything about the machine comes from its sprite profile in
+ * @build198x/web (src/lib/sprite-tools.ts): the palette and its colour
+ * numbers, the cell grid, the pixel shape and the colours a mask draws with.
+ * The editor only presents them, so another machine's sprite course reuses it
+ * with a different `machine`.
+ *
+ * It keeps pixels as RGBA, so imported art keeps colours and see-through
+ * pixels the machine can't show until the learner fixes them. A stage reads
+ * the art with `editor.art()` and `editor.mask()`, and hears of changes
+ * through the `pixel-editor-change` event.
+ *
+ * Usage:
+ *   <PixelEditor machine="sinclair-zx-spectrum" width={16} height={16}
+ *     art="courses/sinclair-zx-spectrum/sprites/what-shows-through/start.png"
+ *     mask name="jar" label="The jar" />
+ *
+ * `art` and a string `mask` are PNGs under src/, embedded at build time.
+ * `mask` alone adds a blank mask layer, white everywhere.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface Props {
+  /** The machine id, such as `sinclair-zx-spectrum`. */
+  machine: string;
+  width: number;
+  height: number;
+  /** A PNG under src/ to start from; blank paper otherwise. */
+  art?: string;
+  /** A PNG under src/ for the mask layer, or `true` for a blank one. */
+  mask?: string | boolean;
+  /** The palette index of the sprite's paper; black unless given. */
+  paper?: number;
+  /** The file name exports start with. */
+  name?: string;
+  /** What the editor is called to a screen reader. */
+  label?: string;
+}
+
+const { machine, width, height, art, mask, paper = 0, name = 'sprite', label = 'Sprite' } = Astro.props;
+const embed = (file: string) =>
+  `data:image/png;base64,${fs.readFileSync(path.resolve(process.cwd(), 'src', file)).toString('base64')}`;
+const artUrl = art ? embed(art) : '';
+const maskUrl = typeof mask === 'string' ? embed(mask) : '';
+const hasMask = mask !== undefined && mask !== false;
+const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<pixel-editor
+  class="pixel-editor"
+  data-machine={machine}
+  data-width={width}
+  data-height={height}
+  data-art={artUrl}
+  data-mask={maskUrl}
+  data-has-mask={hasMask ? 'true' : undefined}
+  data-paper={paper}
+  data-name={name}
+>
+  {hasMask && (
+    <div class="pixel-editor-layers" role="group" aria-label="Layer">
+      <button type="button" class="control" data-layer="art" aria-pressed="true">Sprite</button>
+      <button type="button" class="control" data-layer="mask" aria-pressed="false">Mask</button>
+    </div>
+  )}
+  <div class="pixel-editor-body">
+    <canvas class="pixel-editor-canvas" tabindex="0" role="application"
+      aria-roledescription="pixel editor" aria-label={label} aria-describedby={helpId}></canvas>
+    <div class="pixel-editor-palette" role="radiogroup" aria-label="Colour"></div>
+  </div>
+  <p class="pixel-editor-status" aria-live="polite">Loading the editor…</p>
+  <p class="pixel-editor-help" id={helpId}>
+    Arrow keys move. Space draws; Shift with an arrow draws as it moves. 0–7 pick a colour,
+    and Shift with 1–7 its bright version. Ctrl+Z undoes.
+  </p>
+  <div class="pixel-editor-actions">
+    <button type="button" class="control" data-action="undo" disabled>Undo</button>
+    <button type="button" class="control" data-action="import">Import PNG</button>
+    <button type="button" class="control" data-action="export">Export PNG</button>
+    <input type="file" accept="image/png" class="pixel-editor-file" hidden />
+  </div>
+</pixel-editor>
+
+<script>
+  import { contrastRatio } from '../lib/contrast';
+  import { COLOURS } from '../lib/course-check';
+  import { PixelArt, type Colour } from '../lib/pixel-art';
+  import { loadSpriteTools, profileOf, rgbaOf, type Pixels, type SpriteProfile } from '../lib/sprite-tools';
+
+  type Layer = 'art' | 'mask';
+
+  /** Decodes a PNG to RGBA without colour correction or premultiplying. */
+  async function decodePng(blob: Blob): Promise<Pixels> {
+    const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { colorSpace: 'srgb' })!;
+    context.drawImage(bitmap, 0, 0);
+    const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    return { width: bitmap.width, height: bitmap.height, rgba: new Uint8Array(data) };
+  }
+
+  function encodePng(pixels: Pixels): Promise<Blob> {
+    const canvas = document.createElement('canvas');
+    canvas.width = pixels.width;
+    canvas.height = pixels.height;
+    const context = canvas.getContext('2d', { colorSpace: 'srgb' })!;
+    context.putImageData(new ImageData(new Uint8ClampedArray(pixels.rgba), pixels.width, pixels.height), 0, 0);
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('the PNG could not be made'))), 'image/png'));
+  }
+
+  const hex = (c: Colour) => '#' + [c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  class PixelEditor extends HTMLElement {
+    #profile!: SpriteProfile;
+    #layers: Partial<Record<Layer, PixelArt>> = {};
+    #layer: Layer = 'art';
+    #colour: Record<Layer, number> = { art: 7, mask: 0 };
+    #cursor = { x: 0, y: 0 };
+    #zoom = { x: 16, y: 16 };
+    #drawing = false;
+    #canvas!: HTMLCanvasElement;
+    #status!: HTMLElement;
+    #palette!: HTMLElement;
+    #undo!: HTMLButtonElement;
+    /** Resolves once the profile and starting art are loaded. */
+    ready!: Promise<void>;
+
+    #started = false;
+
+    connectedCallback() {
+      // Moving the element in the page reconnects it; it starts only once.
+      if (this.#started) return;
+      this.#started = true;
+      this.#canvas = this.querySelector('.pixel-editor-canvas')!;
+      this.#status = this.querySelector('.pixel-editor-status')!;
+      this.#palette = this.querySelector('.pixel-editor-palette')!;
+      this.#undo = this.querySelector('[data-action="undo"]')!;
+      this.ready = this.#start().catch((error: unknown) => {
+        this.#status.textContent = `The editor couldn't load: ${error instanceof Error ? error.message : String(error)}`;
+        throw error;
+      });
+    }
+
+    /** The sprite's pixels, copied. */
+    art(): Pixels {
+      return PixelArt.from(this.#layers.art!);
+    }
+
+    /** The mask's pixels, copied, or null without a mask layer. */
+    mask(): Pixels | null {
+      return this.#layers.mask ? PixelArt.from(this.#layers.mask) : null;
+    }
+
+    /** Replaces the sprite, the mask or both, each as one undoable step. */
+    load(pixels: { art?: Pixels; mask?: Pixels }) {
+      if (pixels.art) this.#layers.art!.replace(pixels.art);
+      if (pixels.mask && this.#layers.mask) this.#layers.mask.replace(pixels.mask);
+      this.#changed();
+    }
+
+    get #art() {
+      return this.#layers[this.#layer]!;
+    }
+
+    get #paper(): Colour {
+      return rgbaOf(this.#profile.palette.colours[Number(this.dataset.paper ?? 0)]);
+    }
+
+    async #start() {
+      await loadSpriteTools();
+      this.#profile = profileOf(this.dataset.machine!);
+      const width = Number(this.dataset.width);
+      const height = Number(this.dataset.height);
+      this.#layers.art = new PixelArt(width, height, this.#paper);
+      if (this.dataset.art) this.#layers.art = PixelArt.from(await this.#fetchPng(this.dataset.art));
+      if (this.dataset.hasMask) {
+        const shows = rgbaOf(this.#profile.palette.colours[this.#maskColour('shows')]);
+        this.#layers.mask = this.dataset.mask
+          ? PixelArt.from(await this.#fetchPng(this.dataset.mask))
+          : new PixelArt(width, height, shows);
+      }
+      this.#colour.mask = this.#maskColour('covers');
+      this.#size();
+      this.#buildPalette();
+      this.#wire();
+      this.#render();
+      this.#describe();
+    }
+
+    async #fetchPng(url: string) {
+      return decodePng(await (await fetch(url)).blob());
+    }
+
+    /** Pixels as large as fit, in the machine's pixel shape. */
+    #size() {
+      const art = this.#layers.art!;
+      const [across, down] = this.#profile.pixel_aspect;
+      const step = Math.max(4, Math.min(32, Math.floor(480 / Math.max(art.width * across, art.height * down))));
+      this.#zoom = { x: step * across, y: step * down };
+      this.#canvas.width = art.width * this.#zoom.x;
+      this.#canvas.height = art.height * this.#zoom.y;
+    }
+
+    /** The colour numbers this layer draws with: one each for covers and shows on a mask. */
+    #choices(): number[] {
+      if (this.#layer === 'mask') return [this.#maskColour('covers'), this.#maskColour('shows')];
+      return this.#profile.palette.colours.map((_, i) => i);
+    }
+
+    /**
+     * The colour a mask draws with for a role. The profile may allow more
+     * than one (the Spectrum's white and bright white both show); the last
+     * is the brightest, which reads plainly as white or black.
+     */
+    #maskColour(role: 'covers' | 'shows'): number {
+      return this.#profile.mask[role].at(-1)!;
+    }
+
+    #nameOf(index: number): string {
+      if (this.#layer === 'mask') return this.#profile.mask.covers.includes(index) ? 'black: covers' : 'white: shows';
+      if (this.#profile.machine !== 'sinclair-zx-spectrum') return `colour ${index}`;
+      const name = COLOURS[index % 8];
+      return index >= 8 ? `bright ${name}` : name;
+    }
+
+    #buildPalette() {
+      this.#palette.replaceChildren();
+      const colours = this.#profile.palette.colours;
+      for (const index of this.#choices()) {
+        const swatch = document.createElement('button');
+        swatch.type = 'button';
+        swatch.className = 'pixel-editor-swatch';
+        swatch.setAttribute('role', 'radio');
+        swatch.dataset.index = String(index);
+        swatch.style.setProperty('--swatch', colours[index]);
+        // Black or white numbers, whichever stands out more against the swatch.
+        swatch.dataset.tone = contrastRatio(colours[index], '#000000') >= contrastRatio(colours[index], '#ffffff')
+          ? 'light' : 'dark';
+        swatch.setAttribute('aria-label', `${index}, ${this.#nameOf(index)}`);
+        swatch.textContent = String(index);
+        this.#palette.append(swatch);
+      }
+      this.#palette.dataset.layer = this.#layer;
+      this.#choose(this.#colour[this.#layer], false);
+    }
+
+    #choose(index: number, announce = true) {
+      if (this.#layer === 'mask') {
+        // Any colour the role allows picks that role's swatch, so 7 still means white.
+        const { covers, shows } = this.#profile.mask;
+        if (covers.includes(index)) index = this.#maskColour('covers');
+        else if (shows.includes(index)) index = this.#maskColour('shows');
+      }
+      if (!this.#choices().includes(index)) return;
+      this.#colour[this.#layer] = index;
+      for (const swatch of this.#palette.querySelectorAll<HTMLButtonElement>('.pixel-editor-swatch')) {
+        const chosen = Number(swatch.dataset.index) === index;
+        swatch.setAttribute('aria-checked', String(chosen));
+        swatch.tabIndex = chosen ? 0 : -1;
+      }
+      if (announce) this.#say(`Drawing with ${index}, ${this.#nameOf(index)}.`);
+    }
+
+    #wire() {
+      const canvas = this.#canvas;
+      const at = (event: PointerEvent) => {
+        const box = canvas.getBoundingClientRect();
+        return {
+          x: Math.floor(((event.clientX - box.left) / box.width) * this.#art.width),
+          y: Math.floor(((event.clientY - box.top) / box.height) * this.#art.height),
+        };
+      };
+      canvas.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        canvas.focus();
+        canvas.setPointerCapture(event.pointerId);
+        this.#drawing = true;
+        this.#art.begin();
+        this.#cursor = at(event);
+        this.#paint();
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!this.#drawing) return;
+        const point = at(event);
+        if (point.x === this.#cursor.x && point.y === this.#cursor.y) return;
+        this.#cursor = point;
+        this.#paint();
+      });
+      const stop = () => {
+        if (!this.#drawing) return;
+        this.#drawing = false;
+        this.#art.end();
+        this.#changed();
+        this.#describe();
+      };
+      canvas.addEventListener('pointerup', stop);
+      canvas.addEventListener('pointercancel', stop);
+      canvas.addEventListener('keydown', (event) => this.#key(event));
+      canvas.addEventListener('focus', () => this.#render());
+      canvas.addEventListener('blur', () => this.#render());
+
+      this.#palette.addEventListener('click', (event) => {
+        const swatch = (event.target as Element).closest<HTMLElement>('.pixel-editor-swatch');
+        if (swatch) this.#choose(Number(swatch.dataset.index));
+      });
+      this.#palette.addEventListener('keydown', (event) => {
+        const swatches = [...this.#palette.querySelectorAll<HTMLButtonElement>('.pixel-editor-swatch')];
+        const now = swatches.findIndex((s) => s.getAttribute('aria-checked') === 'true');
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (step === undefined) return;
+        event.preventDefault();
+        const next = swatches[(now + step + swatches.length) % swatches.length];
+        this.#choose(Number(next.dataset.index));
+        next.focus();
+      });
+
+      for (const button of this.querySelectorAll<HTMLButtonElement>('[data-layer]')) {
+        button.addEventListener('click', () => this.#switch(button.dataset.layer as Layer));
+      }
+      this.#undo.addEventListener('click', () => this.#undoStroke());
+      const file = this.querySelector<HTMLInputElement>('.pixel-editor-file')!;
+      this.querySelector('[data-action="import"]')!.addEventListener('click', () => file.click());
+      file.addEventListener('change', () => {
+        const chosen = file.files?.[0];
+        file.value = '';
+        if (chosen) void this.#import(chosen);
+      });
+      this.querySelector('[data-action="export"]')!.addEventListener('click', () => void this.#export());
+    }
+
+    #key(event: KeyboardEvent) {
+      const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (move) {
+        event.preventDefault();
+        const x = Math.min(this.#art.width - 1, Math.max(0, this.#cursor.x + move[0]));
+        const y = Math.min(this.#art.height - 1, Math.max(0, this.#cursor.y + move[1]));
+        this.#cursor = { x, y };
+        if (event.shiftKey) this.#stroke();
+        this.#render();
+        this.#describe();
+        return;
+      }
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        this.#stroke();
+        this.#describe();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        this.#undoStroke();
+        return;
+      }
+      const digit = /^Digit([0-7])$/.exec(event.code);
+      if (digit && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        const number = Number(digit[1]);
+        this.#choose(event.shiftKey && number > 0 ? number + 8 : number);
+      }
+    }
+
+    /** One pixel drawn from the keyboard, as its own undoable stroke. */
+    #stroke() {
+      this.#art.begin();
+      this.#paint();
+      this.#art.end();
+      this.#changed();
+    }
+
+    #paint() {
+      const colour = rgbaOf(this.#profile.palette.colours[this.#colour[this.#layer]]);
+      if (this.#art.set(this.#cursor.x, this.#cursor.y, colour)) this.#render();
+    }
+
+    #undoStroke() {
+      if (this.#art.undo()) {
+        this.#changed();
+        this.#say('Undone.');
+      }
+    }
+
+    #switch(layer: Layer) {
+      if (!this.#layers[layer] || layer === this.#layer) return;
+      this.#layer = layer;
+      for (const button of this.querySelectorAll<HTMLButtonElement>('[data-layer]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.layer === layer));
+      }
+      this.dataset.layer = layer;
+      this.#buildPalette();
+      this.#changed();
+      this.#say(layer === 'mask'
+        ? 'Editing the mask: black covers the background, white lets it show. The sprite shows faintly underneath.'
+        : 'Editing the sprite.');
+    }
+
+    async #import(file: File) {
+      try {
+        const pixels = await decodePng(file);
+        const art = this.#art;
+        if (pixels.width !== art.width || pixels.height !== art.height) {
+          this.#say(`That PNG is ${pixels.width} × ${pixels.height} pixels; this ${this.#layer === 'mask' ? 'mask' : 'sprite'} is ${art.width} × ${art.height}. Nothing was changed.`);
+          return;
+        }
+        art.replace(pixels);
+        this.#changed();
+        this.#say(`Imported ${file.name} into the ${this.#layer === 'mask' ? 'mask' : 'sprite'}.`);
+      } catch {
+        this.#say(`${file.name} couldn't be read as a PNG. Nothing was changed.`);
+      }
+    }
+
+    async #export() {
+      const blob = await encodePng(this.#art);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${this.dataset.name ?? 'sprite'}${this.#layer === 'mask' ? '-mask' : ''}.png`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    }
+
+    #changed() {
+      this.#undo.disabled = !this.#art.canUndo;
+      this.#render();
+      this.dispatchEvent(new CustomEvent('pixel-editor-change', { bubbles: true }));
+    }
+
+    #say(text: string) {
+      this.#status.textContent = text;
+    }
+
+    /** Where the cursor is and what colour is there, for every move. */
+    #describe() {
+      const { x, y } = this.#cursor;
+      const colour = this.#art.pixel(x, y);
+      const index = this.#profile.palette.colours.indexOf(hex(colour));
+      const what = colour[3] < 255
+        ? 'see-through'
+        : index < 0 ? `${hex(colour)}, not a ${this.#profile.machine === 'sinclair-zx-spectrum' ? 'Spectrum' : 'palette'} colour` : `${index}, ${this.#nameOf(index)}`;
+      const cell = this.#profile.cell;
+      const where = cell ? ` in cell ${Math.floor(x / cell.width)},${Math.floor(y / cell.height)}` : '';
+      this.#say(`Column ${x}, row ${y}${where}: ${what}.`);
+    }
+
+    #render() {
+      const context = this.#canvas.getContext('2d')!;
+      const art = this.#art;
+      const { x: zx, y: zy } = this.#zoom;
+      context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
+      const paint = (source: PixelArt, alpha = 1) => {
+        for (let y = 0; y < source.height; y++) {
+          for (let x = 0; x < source.width; x++) {
+            const [r, g, b, a] = source.pixel(x, y);
+            context.fillStyle = `rgba(${r},${g},${b},${(a / 255) * alpha})`;
+            context.fillRect(x * zx, y * zy, zx, zy);
+          }
+        }
+      };
+      paint(art);
+      if (this.#layer === 'mask') {
+        // The sprite's shape, faint over the mask, so the learner sees what to cover.
+        const sprite = this.#layers.art!;
+        const paper = this.#paper;
+        context.globalAlpha = 0.45;
+        for (let y = 0; y < sprite.height; y++) {
+          for (let x = 0; x < sprite.width; x++) {
+            const [r, g, b, a] = sprite.pixel(x, y);
+            if (a === 255 && r === paper[0] && g === paper[1] && b === paper[2]) continue;
+            context.fillStyle = `rgb(${r},${g},${b})`;
+            context.fillRect(x * zx + zx / 4, y * zy + zy / 4, zx / 2, zy / 2);
+          }
+        }
+        context.globalAlpha = 1;
+      }
+      // Pixel lines faint, cell lines strong, so the cells are always visible.
+      context.fillStyle = 'rgba(128,128,128,0.35)';
+      for (let x = 1; x < art.width; x++) context.fillRect(x * zx, 0, 1, this.#canvas.height);
+      for (let y = 1; y < art.height; y++) context.fillRect(0, y * zy, this.#canvas.width, 1);
+      const cell = this.#profile.cell;
+      if (cell) {
+        context.fillStyle = 'rgba(160,160,255,0.9)';
+        for (let x = cell.width; x < art.width; x += cell.width) context.fillRect(x * zx - 1, 0, 2, this.#canvas.height);
+        for (let y = cell.height; y < art.height; y += cell.height) context.fillRect(0, y * zy - 1, this.#canvas.width, 2);
+      }
+      if (document.activeElement === this.#canvas) {
+        const { x, y } = this.#cursor;
+        context.lineWidth = 3;
+        context.strokeStyle = '#000';
+        context.strokeRect(x * zx + 1.5, y * zy + 1.5, zx - 3, zy - 3);
+        context.lineWidth = 1.5;
+        context.strokeStyle = '#fff';
+        context.strokeRect(x * zx + 1.5, y * zy + 1.5, zx - 3, zy - 3);
+      }
+    }
+  }
+
+  if (!customElements.get('pixel-editor')) customElements.define('pixel-editor', PixelEditor);
+</script>
+
+<style>@layer blocks {
+  .pixel-editor { display: grid; gap: 12px; margin: 1.5rem 0; }
+  .pixel-editor-layers, .pixel-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pixel-editor-layers .control[aria-pressed='true'] { border-color: var(--h-ink); background: var(--h-ink); color: var(--h-page); }
+  .pixel-editor-body { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  /* The art keeps a dark ground in both themes: the machine's colours are
+     drawn for a dark screen, as SpriteEditor's note says. */
+  .pixel-editor-canvas {
+    display: block; max-width: 100%; height: auto; background: #12100c;
+    border: 1px solid var(--h-line); image-rendering: pixelated; touch-action: none; cursor: crosshair;
+  }
+  .pixel-editor-canvas:focus-visible { outline: 3px solid var(--h-spot); outline-offset: 2px; }
+  .pixel-editor-palette { display: grid; grid-template-columns: repeat(8, 40px); gap: 4px; align-content: start; }
+  .pixel-editor-palette[data-layer='mask'] { grid-template-columns: repeat(2, 40px); }
+  /* The script makes the swatches, so they carry no scoping attribute. */
+  .pixel-editor-palette :global(.pixel-editor-swatch) {
+    width: 40px; height: 40px; padding: 0; border: 1px solid var(--h-line); border-radius: 0;
+    background: var(--swatch); font: 700 var(--h-text-small)/1 var(--h-font-mono); cursor: pointer;
+  }
+  .pixel-editor-palette :global(.pixel-editor-swatch[data-tone='dark']) { color: #fff; }
+  .pixel-editor-palette :global(.pixel-editor-swatch[data-tone='light']) { color: #000; }
+  /* Chosen: a thick ring with a gap, so the choice doesn't rest on colour. */
+  .pixel-editor-palette :global(.pixel-editor-swatch[aria-checked='true']) { outline: 3px solid var(--h-ink); outline-offset: 2px; box-shadow: inset 0 0 0 3px var(--h-page); }
+  .pixel-editor-palette :global(.pixel-editor-swatch:focus-visible) { outline: 3px solid var(--h-spot); outline-offset: 2px; }
+  .pixel-editor-status { margin: 0; min-height: 1.5em; font-family: var(--h-font-mono); font-size: var(--h-text-small); }
+  .pixel-editor-help { margin: 0; color: var(--h-ink-muted); font-size: var(--h-text-small); }
+}
+</style>
