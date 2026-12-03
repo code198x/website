@@ -157,7 +157,7 @@ if (values.build) {
       try {
         if (!rawPrograms.has(experiment.src)) {
           const binary = path.join(temporary, `checkpoint-${rawPrograms.size}.bin`);
-          run(asm, ['--dialect', 'pasmo', '--cpu', 'z80', path.join(temporary, experiment.src), '-o', binary]);
+          run(asm, ['--dialect', 'pasmonext', '--cpu', 'z80', path.join(temporary, experiment.src), '-o', binary]);
           rawPrograms.set(experiment.src, readFileSync(binary));
         }
         const tape = lesson.outputs.find(file => file.endsWith('.tap'));

@@ -43,7 +43,7 @@ def main():
     closing = max(lessons.glob('unit-*.mdx'))
     checkpoint = re.search(r'<MeteorExperiment checkpoint="([^"]+)"', closing.read_text())[1]
     source = SAMPLES / 'sinclair-zx-spectrum/assembly/meteor-storm/checkpoints' / checkpoint / 'meteor-storm.asm'
-    subprocess.run(['asm198x', '--dialect', 'pasmo', '--cpu', 'z80', '--sym=' + str(out / 'program.sym'),
+    subprocess.run(['asm198x', '--dialect', 'pasmonext', '--cpu', 'z80', '--sym=' + str(out / 'program.sym'),
                     str(source), '-o', str(out / 'program.bin')], check=True)
     native = (out / 'program.bin').read_bytes()
     assert blocks[-1][1:-1] == native, 'Browser tape machine code differs from native build'

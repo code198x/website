@@ -44,7 +44,7 @@ interface Assembled {
   symbols: Record<string, number>;
 }
 
-export function runAssemblyStage(tools: StageTools, source: string, stage: Check, dialect = 'pasmo'): Result {
+export function runAssemblyStage(tools: StageTools, source: string, stage: Check, dialect = 'pasmonext'): Result {
   const output = tools.assembler.assemble(dialect, source);
   const assembled = output ? (JSON.parse(output) as Assembled | unknown[]) : null;
   if (!assembled || Array.isArray(assembled)) {
