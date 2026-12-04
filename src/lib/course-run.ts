@@ -45,7 +45,10 @@ interface Assembled {
   symbols: Record<string, number>;
 }
 
-export function runAssemblyStage(tools: StageTools, source: string, stage: Check, dialect = 'pasmonext'): Result {
+/** `look`, if given, sees the machine after the check has read it, before it is freed. */
+export function runAssemblyStage(
+  tools: StageTools, source: string, stage: Check, dialect = 'pasmonext', look?: (machine: HeadlessSpectrum) => void,
+): Result {
   const output = tools.assembler.assemble(dialect, source);
   const assembled = output ? (JSON.parse(output) as Assembled | unknown[]) : null;
   if (!assembled || Array.isArray(assembled)) {
@@ -63,7 +66,9 @@ export function runAssemblyStage(tools: StageTools, source: string, stage: Check
     } catch (error) {
       return fail(`The Spectrum couldn't start your program: ${String(error).replace(/^Error:\s*/, '')}`);
     }
-    return finish(machine, stage, assembled.symbols);
+    const result = finish(machine, stage, assembled.symbols);
+    look?.(machine);
+    return result;
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
     throw error;

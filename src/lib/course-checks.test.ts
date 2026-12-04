@@ -50,6 +50,7 @@ async function runArt(stage: ArtCheck, folder: string, source: string): Promise<
     stage,
     pixels(art.art!, art.legend, 'art'),
     grid.mask ? pixels(grid.mask, grid.legend, 'mask') : start.mask ? pixels(start.mask, start.legend, 'mask') : undefined,
+    tools,
   );
 }
 

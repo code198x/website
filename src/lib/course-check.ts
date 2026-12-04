@@ -109,7 +109,14 @@ export interface ArtCheck {
     /** The sprite's paper colour; black unless given. */
     paper?: number;
   };
-  test(art: StageArt): Result;
+  /**
+   * A program that shows the art on the Spectrum. The art's bytes are added
+   * after its source, labelled `bitmap`, `mask` and `attributes`, then END
+   * `start`; the check then gets the machine after `frames` frames.
+   */
+  display?: { source: string; frames: number };
+  /** `machine` is there when the stage has a display program and the art encoded. */
+  test(art: StageArt, machine?: StageMachine): Result;
 }
 
 export const check = (definition: Check): Check => definition;

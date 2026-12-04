@@ -77,6 +77,40 @@ test('a stage about outside art offers it as a PNG of the right size', async ({ 
   expect([header.readUInt32BE(16), header.readUInt32BE(20)]).toEqual([16, 16]);
 });
 
+test('a stage on the machine shows the Spectrum\'s screen and passes once the mask is fixed', async ({ page }) => {
+  await page.goto(preview);
+  const machine = stage(page, 'on-the-machine');
+  const screen = machine.locator('.sprite-stage-screen');
+  await expect(screen).toBeHidden();
+  await machine.getByRole('button', { name: 'Check my sprite' }).click();
+  await expect(verdict(page, 'on-the-machine')).toContainText('Not yet: The stripes are gone from the whole sprite, so it sits in a black box.', { timeout: 30_000 });
+  await expect(screen).toBeVisible();
+  // The box: the sprite's area, at column 15, row 11, has no stripes left. Read through the canvas.
+  const lit = (x: number, y: number) => screen.evaluate((canvas: HTMLCanvasElement, [x, y]) => {
+    // Emu198x's 352 × 296 frame has 48 pixels of border to the left of and above the picture.
+    const [r, g, b] = canvas.getContext('2d')!.getImageData(48 + x, 48 + y, 1, 1).data;
+    return r + g + b > 300;
+  }, [x, y] as const);
+  expect(await lit(120, 88)).toBe(false);
+  expect(await lit(100, 88)).toBe(true);
+
+  // A mask of the mushroom's shape: the learner's own, drawn through the editor.
+  await machine.locator('pixel-editor').evaluate(async (editor: any) => {
+    await editor.ready;
+    const art = editor.art();
+    const mask = new Uint8Array(art.rgba.length);
+    for (let i = 0; i < art.rgba.length; i += 4) {
+      const paper = art.rgba[i] + art.rgba[i + 1] + art.rgba[i + 2] === 0;
+      mask.set(paper ? [194, 194, 194, 255] : [0, 0, 0, 255], i);
+    }
+    editor.load({ mask: { width: art.width, height: art.height, rgba: mask } });
+  });
+  await machine.getByRole('button', { name: 'Check my sprite' }).click();
+  await expect(verdict(page, 'on-the-machine')).toContainText(/(Passed|That's the answer from "Show me", and it works): The sprite is on the Spectrum/, { timeout: 30_000 });
+  // A stripe row beside the cap now shows inside the sprite's area.
+  expect(await lit(120, 88)).toBe(true);
+});
+
 test('skipping records the stage as skipped', async ({ page }) => {
   await page.goto(preview);
   await stage(page, 'drawing-within-the-limit').getByRole('button', { name: 'Skip this stage' }).click();

@@ -4,17 +4,21 @@
  * dies or takes too long it is replaced, and the waiting checks are told so.
  */
 import type { Result } from './course-check';
+import type { ArtOutcome } from './course-art';
+import type { Pixels } from './sprite-tools';
 import CheckWorker from './course-check-worker.ts?worker';
 
-export interface CheckRequest { id: number; check: string; source: string; dialect: string }
-export type CheckReply = { id: number; result: Result } | { id: number; error: string };
+/** A learner's program for a code stage, or their art for an art stage that runs on the Spectrum. */
+type CheckJob = { check: string; source: string; dialect: string } | { check: string; art: Pixels; mask?: Pixels };
+export type CheckRequest = CheckJob & { id: number };
+export type CheckReply = { id: number; result: ArtOutcome } | { id: number; error: string };
 
 /** Longer than any check's run, including loading the worker's WebAssembly the first time. */
 const TIMEOUT_MS = 30_000;
 
 let worker: Worker | null = null;
 let nextId = 0;
-const waiting = new Map<number, { resolve: (result: Result) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const waiting = new Map<number, { resolve: (result: ArtOutcome) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
 function restart(message: string) {
   worker?.terminate();
@@ -41,12 +45,22 @@ function start(): Worker {
   return worker;
 }
 
-/** Runs `source` against the check in src/courses/<check>/check.ts. */
-export function checkInWorker(check: string, source: string, dialect: string): Promise<Result> {
+function send(request: CheckJob): Promise<ArtOutcome> {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => restart('the check took too long. Try again.'), TIMEOUT_MS);
     waiting.set(id, { resolve, reject, timer });
-    start().postMessage({ id, check, source, dialect } satisfies CheckRequest);
+    const message: CheckRequest = { id, ...request };
+    start().postMessage(message);
   });
+}
+
+/** Runs `source` against the check in src/courses/<check>/check.ts. */
+export function checkInWorker(check: string, source: string, dialect: string): Promise<Result> {
+  return send({ check, source, dialect });
+}
+
+/** Runs an art stage that shows the art on the Spectrum; the outcome carries the screen. */
+export function checkArtInWorker(check: string, art: Pixels, mask?: Pixels): Promise<ArtOutcome> {
+  return send({ check, art, mask });
 }
