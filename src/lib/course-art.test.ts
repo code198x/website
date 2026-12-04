@@ -102,7 +102,7 @@ describe('explain', () => {
     const clear = drawn(8, 8, []);
     clear.set(3, 3, [0, 0, 0, 0]);
     clear.set(4, 3, [0, 0, 0, 0]);
-    expect(finding([], clear)).toContain('Cell 0,0 has 2 see-through pixels.');
+    expect(finding([], clear)).toBe("Cell 0,0 has 2 see-through pixels. The Spectrum can't show see-through pixels: give each one a colour, or make it paper.");
     const orange = drawn(8, 8, []);
     orange.set(0, 0, [255, 128, 0, 255]);
     expect(finding([], orange)).toBe("Cell 0,0 has 1 pixel in #ff8000, which isn't a Spectrum colour. The nearest is 6, yellow.");

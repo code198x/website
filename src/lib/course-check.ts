@@ -162,7 +162,7 @@ export function explain(finding: Finding): string {
     case 'mask-size':
       return `The mask is ${finding.mask_width} × ${finding.mask_height} pixels but the sprite is ${finding.width} × ${finding.height}. Make them the same size.`;
     case 'see-through':
-      return `Cell ${finding.cell.column},${finding.cell.row} has ${counted(finding.pixels, 'see-through pixel')}. The Spectrum can't show see-through pixels: give each one a colour, and let the mask decide where the background shows.`;
+      return `Cell ${finding.cell.column},${finding.cell.row} has ${counted(finding.pixels, 'see-through pixel')}. The Spectrum can't show see-through pixels: give each one a colour, or make it paper.`;
     case 'off-palette':
       return `Cell ${finding.cell.column},${finding.cell.row} has ${counted(finding.pixels, 'pixel')} in ${finding.colour}, which isn't a Spectrum colour. The nearest is ${finding.nearest}, ${colourName(finding.nearest)}.`;
     case 'cell-colours': {
