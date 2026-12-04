@@ -17,6 +17,17 @@ const drawFlag = (page: Page, ink: number[]) => stage(page, 'pixels-and-bytes').
   editor.load({ art: { width: 8, height: 8, rgba } });
 }, ink);
 
+const drawFittedMask = (machine: ReturnType<typeof stage>) => machine.locator('pixel-editor').evaluate(async (editor: any) => {
+  await editor.ready;
+  const art = editor.art();
+  const mask = new Uint8Array(art.rgba.length);
+  for (let i = 0; i < art.rgba.length; i += 4) {
+    const paper = art.rgba[i] + art.rgba[i + 1] + art.rgba[i + 2] === 0;
+    mask.set(paper ? [194, 194, 194, 255] : [0, 0, 0, 255], i);
+  }
+  editor.load({ mask: { width: art.width, height: art.height, rgba: mask } });
+});
+
 test('a sprite stage fails the start, passes a right drawing and remembers the pass', async ({ page }) => {
   await page.goto(preview);
   const check = stage(page, 'pixels-and-bytes').getByRole('button', { name: 'Check my sprite' });
@@ -95,20 +106,45 @@ test('a stage on the machine shows the Spectrum\'s screen and passes once the ma
   expect(await lit(100, 88)).toBe(true);
 
   // A mask of the mushroom's shape: the learner's own, drawn through the editor.
-  await machine.locator('pixel-editor').evaluate(async (editor: any) => {
-    await editor.ready;
-    const art = editor.art();
-    const mask = new Uint8Array(art.rgba.length);
-    for (let i = 0; i < art.rgba.length; i += 4) {
-      const paper = art.rgba[i] + art.rgba[i + 1] + art.rgba[i + 2] === 0;
-      mask.set(paper ? [194, 194, 194, 255] : [0, 0, 0, 255], i);
-    }
-    editor.load({ mask: { width: art.width, height: art.height, rgba: mask } });
-  });
+  await drawFittedMask(machine);
   await machine.getByRole('button', { name: 'Check my sprite' }).click();
   await expect(verdict(page, 'on-the-machine')).toContainText(/(Passed|That's the answer from "Show me", and it works): The sprite is on the Spectrum/, { timeout: 30_000 });
   // A stripe row beside the cap now shows inside the sprite's area.
   expect(await lit(120, 88)).toBe(true);
+});
+
+test('editing only the mask during a Spectrum check does not pass the stage', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Hold the first art request until the edit. The actual Spectrum worker still checks it.
+    const postMessage = Worker.prototype.postMessage;
+    let held = false;
+    Worker.prototype.postMessage = function (message: unknown, ...options: unknown[]) {
+      const send = () => Reflect.apply(postMessage, this, [message, ...options]);
+      if (!held && message && typeof message === 'object' && 'art' in message) {
+        held = true;
+        Object.assign(window, { releaseArtCheck: send });
+      } else {
+        send();
+      }
+    };
+  });
+  await page.goto(preview);
+  const machine = stage(page, 'on-the-machine');
+  const check = machine.getByRole('button', { name: 'Check my sprite' });
+  await machine.getByRole('button', { name: 'Show me' }).click();
+  await expect(machine).toHaveAttribute('data-state', 'shown');
+  await check.click();
+  await expect(verdict(page, 'on-the-machine')).toHaveText('Checking…');
+  await drawFittedMask(machine);
+  await page.evaluate(() => (window as Window & { releaseArtCheck: () => void }).releaseArtCheck());
+  await expect(verdict(page, 'on-the-machine')).toHaveText('The sprite changed during the check. Check it again to see the result.', { timeout: 30_000 });
+  await expect(machine).toHaveAttribute('data-state', 'shown');
+  await expect(machine.locator('.sprite-stage-screen')).toBeHidden();
+
+  await check.click();
+  await expect(verdict(page, 'on-the-machine')).toContainText('Passed: The sprite is on the Spectrum', { timeout: 30_000 });
+  await expect(machine).toHaveAttribute('data-state', 'passed');
+  await expect(machine.locator('.sprite-stage-screen')).toBeVisible();
 });
 
 test('skipping records the stage as skipped', async ({ page }) => {
