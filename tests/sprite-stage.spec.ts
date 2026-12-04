@@ -122,7 +122,7 @@ test('editing only the mask during a Spectrum check does not pass the stage', as
       const send = () => Reflect.apply(postMessage, this, [message, ...options]);
       if (!held && message && typeof message === 'object' && 'art' in message) {
         held = true;
-        Object.assign(window, { releaseArtCheck: send });
+        document.addEventListener('sprite-test-release', send, { once: true });
       } else {
         send();
       }
@@ -136,7 +136,7 @@ test('editing only the mask during a Spectrum check does not pass the stage', as
   await check.click();
   await expect(verdict(page, 'on-the-machine')).toHaveText('Checking…');
   await drawFittedMask(machine);
-  await page.evaluate(() => (window as Window & { releaseArtCheck: () => void }).releaseArtCheck());
+  await page.evaluate(() => { document.dispatchEvent(new Event('sprite-test-release')); });
   await expect(verdict(page, 'on-the-machine')).toHaveText('The sprite changed during the check. Check it again to see the result.', { timeout: 30_000 });
   await expect(machine).toHaveAttribute('data-state', 'shown');
   await expect(machine.locator('.sprite-stage-screen')).toBeHidden();
