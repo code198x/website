@@ -2,13 +2,15 @@
  * What a course stage's check is made of.
  *
  * A check reads what the learner's program did, never its source, so any
- * correct program passes. Each check is a small module under src/courses/,
+ * correct program passes. An art stage's check reads the learner's art
+ * instead, with the lint's findings beside it. Each check is a small module under src/courses/,
  * built from these helpers, with every message written for a learner. The
  * same check runs in the page and in CI (src/lib/course-checks.test.ts),
  * against the same emulator. See docs/plans/2026-12-02-course-challenges.md.
  */
 
 import type { BasicValue } from './spectrum-basic-variables';
+import type { Finding, SpriteFrame } from './sprite-tools';
 
 export type { BasicArray, BasicValue } from './spectrum-basic-variables';
 export { asPrinted } from './spectrum-basic-variables';
@@ -82,7 +84,36 @@ export interface Check {
   test(machine: StageMachine): Result;
 }
 
+/** Sprite art, as an art stage's check sees it. */
+export interface StageArt {
+  readonly width: number;
+  readonly height: number;
+  /** A pixel's colour number, 0–15, with black as 0; undefined if see-through or not a Spectrum colour. */
+  colour(x: number, y: number): number | undefined;
+  /** Whether the mask covers the background at a pixel; undefined without a mask or where it is neither black nor white. */
+  covers(x: number, y: number): boolean | undefined;
+  /** What the lint found wrong, as `build198x image lint` reports it; empty when the Spectrum can show the art. */
+  readonly findings: readonly Finding[];
+  /** The bytes `build198x image sprite` writes for the art; undefined while there are findings. */
+  readonly bytes: SpriteFrame | undefined;
+}
+
+export interface ArtCheck {
+  kind: 'art';
+  /** The art the stage's editor holds. */
+  art: {
+    width: number;
+    height: number;
+    /** Whether the stage has a mask layer. */
+    mask?: boolean;
+    /** The sprite's paper colour; black unless given. */
+    paper?: number;
+  };
+  test(art: StageArt): Result;
+}
+
 export const check = (definition: Check): Check => definition;
+export const artCheck = (definition: Omit<ArtCheck, 'kind'>): ArtCheck => ({ kind: 'art', ...definition });
 export const pass = (message: string): Result => ({ passed: true, message });
 export const fail = (message: string): Result => ({ passed: false, message });
 
@@ -106,4 +137,46 @@ export function decodeAttribute(value: number): Attribute {
  */
 export function colourOf(red: number, green: number, blue: number): number {
   return (blue > 96 ? 1 : 0) | (red > 96 ? 2 : 0) | (green > 96 ? 4 : 0);
+}
+
+/** A Spectrum colour number, 0–15, by name: `red`, or `bright red` from 8 up. */
+export function colourName(index: number): string {
+  return index >= 8 ? `bright ${COLOURS[index - 8]}` : COLOURS[index];
+}
+
+const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const listed = (words: string[]) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+
+/**
+ * A lint finding in a learner's words: where the problem is, and what the
+ * Spectrum needs instead. Cells are named column first, as the editor's
+ * status line names them.
+ */
+export function explain(finding: Finding): string {
+  switch (finding.rule) {
+    case 'size':
+      return finding.expected
+        ? `The sprite is ${finding.width} × ${finding.height} pixels; this one needs to be ${finding.expected[0]} × ${finding.expected[1]}.`
+        : `The sprite is ${finding.width} × ${finding.height} pixels. Make both sides whole cells: multiples of ${finding.cell_width} across and ${finding.cell_height} down.`;
+    case 'mask-size':
+      return `The mask is ${finding.mask_width} × ${finding.mask_height} pixels but the sprite is ${finding.width} × ${finding.height}. Make them the same size.`;
+    case 'see-through':
+      return `Cell ${finding.cell.column},${finding.cell.row} has ${counted(finding.pixels, 'see-through pixel')}. The Spectrum can't show see-through pixels: give each one a colour, and let the mask decide where the background shows.`;
+    case 'off-palette':
+      return `Cell ${finding.cell.column},${finding.cell.row} has ${counted(finding.pixels, 'pixel')} in ${finding.colour}, which isn't a Spectrum colour. The nearest is ${finding.nearest}, ${colourName(finding.nearest)}.`;
+    case 'cell-colours': {
+      const where = `Cell ${finding.cell.column},${finding.cell.row}`;
+      const names = finding.colours.map(colourName);
+      // Black is the same at both levels, so it never makes a cell mixed.
+      const base = new Set(finding.colours.map((c) => c & 7));
+      return base.size > 2
+        ? `${where} uses ${counted(base.size, 'colour')}: ${listed(names)}. Each 8×8 cell can show only two.`
+        : `${where} mixes bright and normal colours: ${listed(names)}. A cell's two colours are both bright or both not.`;
+    }
+    case 'mask-colours':
+      return `Cell ${finding.cell.column},${finding.cell.row} of the mask has ${counted(finding.pixels, 'pixel')} that ${finding.pixels === 1 ? "isn't" : "aren't"} black or white. A mask pixel is black to cover the background, or white to let it show.`;
+    case 'mask-gap':
+      return `In cell ${finding.cell.column},${finding.cell.row}, ${counted(finding.pixels, 'sprite pixel')} ${finding.pixels === 1 ? 'has' : 'have'} white in the mask, so the background would show through the sprite. Make the mask black under ${finding.pixels === 1 ? 'it' : 'them'}.`;
+  }
 }

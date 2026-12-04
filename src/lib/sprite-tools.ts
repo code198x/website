@@ -33,12 +33,22 @@ export interface SpriteProfile {
   mask: { covers: number[]; shows: number[] };
 }
 
-/** One lint finding, as `build198x image lint --format json` gives it. */
-export interface Finding {
-  rule: string;
-  cell: { column: number; row: number } | null;
-  [data: string]: unknown;
+/** An 8×8 cell (or the machine's cell size), counted from 0 at the top left. */
+export interface Cell {
+  column: number;
+  row: number;
 }
+
+/** One lint finding, as `build198x image lint --format json` gives it. */
+export type Finding =
+  | { rule: 'size'; cell: null; width: number; height: number; expected: [number, number] | null; cell_width: number; cell_height: number }
+  | { rule: 'mask-size'; cell: null; width: number; height: number; mask_width: number; mask_height: number }
+  | { rule: 'see-through'; cell: Cell; pixels: number }
+  | { rule: 'off-palette'; cell: Cell; colour: string; pixels: number; nearest: number }
+  /** `colours` are the palette numbers found, lowest first. */
+  | { rule: 'cell-colours'; cell: Cell; colours: number[] }
+  | { rule: 'mask-colours'; cell: Cell; pixels: number }
+  | { rule: 'mask-gap'; cell: Cell; pixels: number };
 
 /** RGBA pixels, four bytes a pixel, row by row. */
 export interface Pixels {
@@ -61,12 +71,17 @@ export interface SpriteSettings {
   mask?: Pixels;
   paper?: number;
   frame?: [number, number];
+  /** The width and height the art must have; the lint reports any other. */
+  size?: [number, number];
 }
 
 let ready: Promise<unknown> | null = null;
 
-/** Loads the package once; later calls share the first load. */
-export const loadSpriteTools = () => (ready ??= init());
+/**
+ * Loads the package once; later calls share the first load. The page lets
+ * the package find its own WebAssembly; tests in Node pass its bytes.
+ */
+export const loadSpriteTools = (wasm?: BufferSource) => (ready ??= init(wasm ? { module_or_path: wasm } : undefined));
 
 /** The machine's sprite profile. Call after `loadSpriteTools`. */
 export function profileOf(machine: string): SpriteProfile {
@@ -79,6 +94,7 @@ export function lintSprite(machine: string, art: Pixels, settings: SpriteSetting
   try {
     if (settings.mask) options.setMask(settings.mask.rgba, settings.mask.width, settings.mask.height);
     if (settings.paper !== undefined) options.setPaper(settings.paper);
+    if (settings.size) options.setSize(settings.size[0], settings.size[1]);
     return JSON.parse(lintImage(machine, art.rgba, art.width, art.height, options)) as Finding[];
   } finally {
     options.free();
