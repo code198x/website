@@ -16,7 +16,8 @@ export interface ProgramExtent {
 
 /** What the machine looked like at one check. */
 export interface MachineState {
-  pc: number;
+  /** Instruction address, or null during HALT and interrupt entry. */
+  pc: number | null;
   halted: boolean;
   interruptsEnabled: boolean;
   booted: boolean;
@@ -51,10 +52,11 @@ export function classify(state: MachineState, extent: ProgramExtent): Verdict | 
   // outside of and nothing here can be said honestly.
   if (extent.origin === null) return null;
 
-  if (state.pc >= extent.origin && state.pc < extent.origin + extent.length) return null;
-
-  if (state.pc >= RAM_BASE) return { kind: 'ran-off-the-end', pc: state.pc };
-  if (state.booted) return { kind: 'reset' };
+  if (state.pc !== null) {
+    if (state.pc >= extent.origin && state.pc < extent.origin + extent.length) return null;
+    if (state.pc >= RAM_BASE) return { kind: 'ran-off-the-end', pc: state.pc };
+    if (state.booted) return { kind: 'reset' };
+  }
   if (state.halted && !state.interruptsEnabled) return { kind: 'halted-forever' };
   return null;
 }
