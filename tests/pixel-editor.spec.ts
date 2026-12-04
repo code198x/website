@@ -105,6 +105,8 @@ test('the mask layer draws only black or white and exports on its own', async ({
   await editor.evaluate((element: any) => element.ready);
   await editor.getByRole('button', { name: 'Mask' }).click();
   await expect(editor.getByRole('button', { name: 'Mask' })).toHaveAttribute('aria-pressed', 'true');
+  // Only the layer buttons are pressed or not; the palette beside them isn't a button.
+  await expect(editor.getByRole('radiogroup')).not.toHaveAttribute('aria-pressed');
   await expect(editor.getByRole('radio')).toHaveCount(2);
   await expect(editor.getByRole('radio', { name: '0, black: covers' })).toHaveAttribute('aria-checked', 'true');
 
