@@ -110,15 +110,18 @@ test('the mask layer draws only black or white and exports on its own', async ({
 
   const art = await layerBytes(editor, 'art');
   await editor.locator('canvas').focus();
-  // Black covers by default; 7 picks white, which the mask draws as bright white.
+  // Black covers by default; 7 picks white, and Shift+7 (bright white) picks the same swatch.
   await page.keyboard.press('Space');
   expect(await pixel(editor, 'mask', 0, 0)).toEqual([0, 0, 0, 255]);
   await page.keyboard.press('Digit7');
   await page.keyboard.press('Space');
-  expect(await pixel(editor, 'mask', 0, 0)).toEqual([255, 255, 255, 255]);
+  expect(await pixel(editor, 'mask', 0, 0)).toEqual([194, 194, 194, 255]);
+  await page.keyboard.press('Digit0');
+  await page.keyboard.press('Shift+Digit7');
+  await expect(editor.getByRole('radio', { name: '7, white: shows' })).toHaveAttribute('aria-checked', 'true');
   // Digits outside the mask's two colours do nothing.
   await page.keyboard.press('Digit2');
-  await expect(editor.getByRole('radio', { name: '15, white: shows' })).toHaveAttribute('aria-checked', 'true');
+  await expect(editor.getByRole('radio', { name: '7, white: shows' })).toHaveAttribute('aria-checked', 'true');
   expect(await layerBytes(editor, 'art')).toEqual(art);
 
   const download = page.waitForEvent('download');
