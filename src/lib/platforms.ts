@@ -118,6 +118,11 @@ export async function getPlatformShortName(slug: string): Promise<string> {
   return platform?.data.shortName ?? slug;
 }
 
+/** The NES has a shorter slug in the Pattern Library than in Systems. */
+export function patternLibrarySlugForPlatform(platformId: string): string {
+  return platformId === 'nintendo-entertainment-system' ? 'nintendo-nes' : platformId;
+}
+
 /**
  * Get platforms formatted for the pattern library
  * Returns array with slug, name, color (as CSS var reference)
@@ -137,11 +142,6 @@ export async function getPlatformsForPatternLibrary(): Promise<Array<{
   const platforms = (await getAllPlatforms()).filter(p =>
     [...used].some(slug => (slug === 'nintendo-nes' ? 'nintendo-entertainment-system' : slug) === p.id));
 
-  // Map collection IDs to pattern library slugs (NES uses shorter form)
-  const patternSlugs: Record<string, string> = {
-    'nintendo-entertainment-system': 'nintendo-nes',
-  };
-
   // Gradients for platform pages
   const gradients: Record<string, string> = {
     'commodore-64': 'linear-gradient(135deg, #3b3b8f 0%, #5555bb 50%, #7777dd 100%)',
@@ -151,7 +151,7 @@ export async function getPlatformsForPatternLibrary(): Promise<Array<{
   };
 
   const result = platforms.map(p => ({
-    slug: patternSlugs[p.id] || p.id,
+    slug: patternLibrarySlugForPlatform(p.id),
     name: p.data.name,
     // The declared colour, never a hand-kept copy of it: the copies this read
     // from in Layout.astro had the Spectrum as magenta, and as a var() they

@@ -6,7 +6,7 @@ import { hardwareModelFor, hardwareModels } from '../../data/hardware-models';
 import Eyebrow from '@198x-ui/components/Eyebrow.astro';
 import Tile from '@198x-ui/components/Tile.astro';
 import { getCollection } from 'astro:content';
-import { getAllPlatforms, getAllManufacturers } from '../../lib/platforms';
+import { getAllPlatforms, getAllManufacturers, getPlatformsForPatternLibrary, patternLibrarySlugForPlatform } from '../../lib/platforms';
 import { asmInstructionReference } from '../../lib/surfaces';
 import { systemStatus } from '../../lib/system-directory';
 import { stageWidth } from '../../lib/player-posters';
@@ -14,13 +14,18 @@ import { CAPABILITY_FIELDS } from '../../lib/system-capability';
 
 export async function getStaticPaths() {
   const platforms = await getAllPlatforms();
-  const manufacturers = await getAllManufacturers();
+  const [manufacturers, patternPlatforms] = await Promise.all([getAllManufacturers(), getPlatformsForPatternLibrary()]);
+  const patternSlugs = new Set(patternPlatforms.map(p => p.slug));
   const makers = new Map(manufacturers.map(m => [m.id, m.data.shortName]));
-  return platforms.filter(p => p.data.tier !== 'live').map(p => ({
-    params: { platform: p.id }, props: { data: p.data, maker: makers.get(p.data.manufacturer) ?? p.data.manufacturer },
-  }));
+  return platforms.filter(p => p.data.tier !== 'live').map(p => {
+    const patternSlug = patternLibrarySlugForPlatform(p.id);
+    return {
+      params: { platform: p.id },
+      props: { data: p.data, maker: makers.get(p.data.manufacturer) ?? p.data.manufacturer, patternSlug: patternSlugs.has(patternSlug) ? patternSlug : undefined },
+    };
+  });
 }
-const { data, maker } = Astro.props;
+const { data, maker, patternSlug } = Astro.props;
 const slug = Astro.params.platform!;
 const lessons = (await getCollection('unit-pages')).filter(unit => unit.id.startsWith(`${slug}/`));
 const status = systemStatus[lessons.length ? 'live' : data.tier ?? 'planned'];
@@ -78,6 +83,8 @@ const playable = heroStageMax !== null;
           <p>There are no published Code198x lessons for this system yet. You can explore
             related reference material below, or choose a machine with lessons from the{' '}
             <a href="/systems">Systems directory</a>.</p>}
+        {patternSlug && <p><a href={`/patterns/platform/${patternSlug}/`}>Browse {data.name} patterns</a>{' '}
+          for examples you can try before a full course is available.</p>}
         <p><a href="/foundations">Foundations</a> offers programming concepts in pseudocode,
           without choosing a machine. It is an optional starting point, not a requirement
           for a future track here.</p>
