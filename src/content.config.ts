@@ -173,6 +173,8 @@ const vault = defineCollection({
     // machine-written and then checked (true/true) or hand-written (false/*).
     ai_generated: z.boolean(),
     reviewed: z.boolean(),
+    // Credit accepted suggestions only after contributors agree to be named.
+    improvement_credits: z.array(z.string().trim().min(1)).default([]),
 
     category: z.enum([
       'people',
