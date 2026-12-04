@@ -5,9 +5,10 @@
  * opens with, must not pass already; reference and alternative must pass, and
  * each wrong-* must fail with a message containing the words on its first
  * line. Assembly fixtures end .asm and name the words as `; expect: <words>`;
- * BASIC fixtures end .bas and name them as `1 REM expect: <words>`. A check
- * with no wrong fixture, or no check found at all, fails here: a check that is
- * never seen to fail proves nothing.
+ * BASIC fixtures end .bas and name them as `1 REM expect: <words>`. Art
+ * stages' fixtures are text grids ending .txt (src/lib/sprite-grid.ts), naming
+ * them as `# expect: <words>`. A check with no wrong fixture, or no check found
+ * at all, fails here: a check that is never seen to fail proves nothing.
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,12 +17,15 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import initAssembler, * as assembler from '@asm198x/z80';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
-import type { Check } from './course-check';
+import type { ArtCheck, Check, Result } from './course-check';
+import { runArtStage } from './course-art';
 import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 import { bootedFrom } from './spectrum-boot-snapshot';
+import { gridPixels, parseGrid } from './sprite-grid';
+import { loadSpriteTools, profileOf } from './sprite-tools';
 
 const COURSES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../courses');
-const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
+const checks = import.meta.glob<{ default: Check | ArtCheck }>('../courses/**/check.ts', { eager: true });
 
 let tools: StageTools;
 beforeAll(async () => {
@@ -30,7 +34,24 @@ beforeAll(async () => {
   await initSpectrum({ module_or_path: await readFile(require.resolve('@emu198x/zx-spectrum/emu198x_spectrum_web_bg.wasm')) });
   // The same machines the page's worker makes.
   tools = { assembler, createSpectrum: bootedFrom(() => Spectrum.createHeadlessBundled()) };
+  await loadSpriteTools(await readFile(require.resolve('@build198x/web/build198x_web_bg.wasm')));
 });
+
+/** Runs an art stage on one fixture grid; a grid without art uses the start's. */
+async function runArt(stage: ArtCheck, folder: string, source: string): Promise<Result> {
+  const profile = profileOf('sinclair-zx-spectrum');
+  const mask = { cover: profile.mask.covers[0], show: profile.mask.shows[0] };
+  const grid = parseGrid(source);
+  const start = parseGrid(await readFile(path.join(folder, 'start.txt'), 'utf8'));
+  const art = grid.art ? grid : start;
+  const pixels = (rows: string[], legend: Map<string, string>, layer: 'art' | 'mask') =>
+    gridPixels(rows, legend, profile.palette.colours, layer, mask);
+  return runArtStage(
+    stage,
+    pixels(art.art!, art.legend, 'art'),
+    grid.mask ? pixels(grid.mask, grid.legend, 'mask') : start.mask ? pixels(start.mask, start.legend, 'mask') : undefined,
+  );
+}
 
 it('finds the course checks', () => {
   expect(Object.keys(checks).length).toBeGreaterThan(0);
@@ -41,12 +62,15 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
   // Each run boots a 48K, a second or two of wall time, more under a full
   // parallel run, and a test may run several fixtures.
   describe(path.relative(COURSES, folder), { timeout: 60_000 }, () => {
-    const basic = stage.language === 'basic';
-    const extension = basic ? '.bas' : '.asm';
-    const expectation = basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
+    const art = 'kind' in stage && stage.kind === 'art';
+    const basic = !art && (stage as Check).language === 'basic';
+    const extension = art ? '.txt' : basic ? '.bas' : '.asm';
+    const expectation = art ? /^#\s*expect:\s*(.+)$/ : basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
     const run = async (file: string) => {
       const source = await readFile(path.join(folder, file), 'utf8');
-      return basic ? runBasicStage(tools, source, stage) : runAssemblyStage(tools, source, stage);
+      if (art) return runArt(stage as ArtCheck, folder, source);
+      const code = stage as Check;
+      return basic ? runBasicStage(tools, source, code) : runAssemblyStage(tools, source, code);
     };
 
     it('does not pass the starting program', async () => {
@@ -70,7 +94,7 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
       for (const file of wrong) {
         const source = await readFile(path.join(folder, file), 'utf8');
         const expected = expectation.exec(source.split('\n')[0])?.[1]?.trim();
-        expect(expected, `${file} needs ${basic ? '"1 REM expect: <words>"' : '"; expect: <words>"'} on its first line`).toBeTruthy();
+        expect(expected, `${file} needs ${art ? '"# expect: <words>"' : basic ? '"1 REM expect: <words>"' : '"; expect: <words>"'} on its first line`).toBeTruthy();
         const result = await run(file);
         expect(result.passed, `${file} passed: ${result.message}`).toBe(false);
         expect(result.message, file).toContain(expected);

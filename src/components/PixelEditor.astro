@@ -18,21 +18,26 @@
  *     art="courses/sinclair-zx-spectrum/sprites/what-shows-through/start.png"
  *     mask name="jar" label="The jar" />
  *
- * `art` and a string `mask` are PNGs under src/, embedded at build time.
- * `mask` alone adds a blank mask layer, white everywhere.
+ * `art` and a string `mask` are PNGs under src/, embedded at build time, or
+ * pixels made at build time, such as a stage's text grid (src/lib/sprite-grid.ts).
+ * `mask` alone adds a blank mask layer, white everywhere. `layer="mask"`
+ * opens on the mask, for a stage about drawing one.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Pixels } from '../lib/sprite-tools';
 
 interface Props {
   /** The machine id, such as `sinclair-zx-spectrum`. */
   machine: string;
   width: number;
   height: number;
-  /** A PNG under src/ to start from; blank paper otherwise. */
-  art?: string;
-  /** A PNG under src/ for the mask layer, or `true` for a blank one. */
-  mask?: string | boolean;
+  /** A PNG under src/, or pixels, to start from; blank paper otherwise. */
+  art?: string | Pixels;
+  /** A PNG under src/, or pixels, for the mask layer; `true` for a blank one. */
+  mask?: string | Pixels | boolean;
+  /** The layer the editor opens on; the sprite unless given. */
+  layer?: 'art' | 'mask';
   /** The palette index of the sprite's paper; black unless given. */
   paper?: number;
   /** The file name exports start with. */
@@ -41,11 +46,19 @@ interface Props {
   label?: string;
 }
 
-const { machine, width, height, art, mask, paper = 0, name = 'sprite', label = 'Sprite' } = Astro.props;
+const { machine, width, height, art, mask, layer = 'art', paper = 0, name = 'sprite', label = 'Sprite' } = Astro.props;
 const embed = (file: string) =>
   `data:image/png;base64,${fs.readFileSync(path.resolve(process.cwd(), 'src', file)).toString('base64')}`;
-const artUrl = art ? embed(art) : '';
+const raw = (pixels: Pixels) => {
+  if (pixels.width !== width || pixels.height !== height) {
+    throw new Error(`PixelEditor: the art is ${pixels.width}×${pixels.height}, not ${width}×${height}`);
+  }
+  return Buffer.from(pixels.rgba).toString('base64');
+};
+const artUrl = typeof art === 'string' ? embed(art) : '';
+const artRgba = art && typeof art === 'object' ? raw(art) : '';
 const maskUrl = typeof mask === 'string' ? embed(mask) : '';
+const maskRgba = mask && typeof mask === 'object' ? raw(mask) : '';
 const hasMask = mask !== undefined && mask !== false;
 const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
 ---
@@ -55,8 +68,11 @@ const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
   data-machine={machine}
   data-width={width}
   data-height={height}
-  data-art={artUrl}
-  data-mask={maskUrl}
+  data-art={artUrl || undefined}
+  data-art-rgba={artRgba || undefined}
+  data-mask={maskUrl || undefined}
+  data-mask-rgba={maskRgba || undefined}
+  data-layer={layer}
   data-has-mask={hasMask ? 'true' : undefined}
   data-paper={paper}
   data-name={name}
@@ -89,31 +105,10 @@ const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
   import { contrastRatio } from '../lib/contrast';
   import { COLOURS } from '../lib/course-check';
   import { PixelArt, type Colour } from '../lib/pixel-art';
+  import { decodePng, encodePng } from '../lib/canvas-png';
   import { loadSpriteTools, profileOf, rgbaOf, type Pixels, type SpriteProfile } from '../lib/sprite-tools';
 
   type Layer = 'art' | 'mask';
-
-  /** Decodes a PNG to RGBA without colour correction or premultiplying. */
-  async function decodePng(blob: Blob): Promise<Pixels> {
-    const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { colorSpace: 'srgb' })!;
-    context.drawImage(bitmap, 0, 0);
-    const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    return { width: bitmap.width, height: bitmap.height, rgba: new Uint8Array(data) };
-  }
-
-  function encodePng(pixels: Pixels): Promise<Blob> {
-    const canvas = document.createElement('canvas');
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
-    const context = canvas.getContext('2d', { colorSpace: 'srgb' })!;
-    context.putImageData(new ImageData(new Uint8ClampedArray(pixels.rgba), pixels.width, pixels.height), 0, 0);
-    return new Promise((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('the PNG could not be made'))), 'image/png'));
-  }
 
   const hex = (c: Colour) => '#' + [c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 
@@ -178,24 +173,28 @@ const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
       this.#profile = profileOf(this.dataset.machine!);
       const width = Number(this.dataset.width);
       const height = Number(this.dataset.height);
-      this.#layers.art = new PixelArt(width, height, this.#paper);
-      if (this.dataset.art) this.#layers.art = PixelArt.from(await this.#fetchPng(this.dataset.art));
+      const given = async (url?: string, rgba?: string) =>
+        url ? PixelArt.from(await decodePng(await (await fetch(url)).blob()))
+          : rgba ? PixelArt.from({ width, height, rgba: Uint8Array.from(atob(rgba), (c) => c.charCodeAt(0)) })
+            : undefined;
+      this.#layers.art = (await given(this.dataset.art, this.dataset.artRgba)) ?? new PixelArt(width, height, this.#paper);
       if (this.dataset.hasMask) {
         const shows = rgbaOf(this.#profile.palette.colours[this.#maskColour('shows')]);
-        this.#layers.mask = this.dataset.mask
-          ? PixelArt.from(await this.#fetchPng(this.dataset.mask))
-          : new PixelArt(width, height, shows);
+        this.#layers.mask = (await given(this.dataset.mask, this.dataset.maskRgba)) ?? new PixelArt(width, height, shows);
       }
       this.#colour.mask = this.#maskColour('covers');
+      // The layer it opens on; #switch moves it from here.
+      const opening = this.dataset.layer === 'mask' && this.#layers.mask ? 'mask' : 'art';
+      this.dataset.layer = 'art';
       this.#size();
       this.#buildPalette();
       this.#wire();
-      this.#render();
-      this.#describe();
-    }
-
-    async #fetchPng(url: string) {
-      return decodePng(await (await fetch(url)).blob());
+      if (opening === 'mask') {
+        this.#switch('mask');
+      } else {
+        this.#render();
+        this.#describe();
+      }
     }
 
     /** Pixels as large as fit, in the machine's pixel shape. */
