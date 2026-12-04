@@ -1,0 +1,250 @@
+---
+/**
+ * One art stage of a course: the pixel editor, and a check of the art in it.
+ *
+ * The stage's folder under src/courses/ holds check.ts (an `artCheck`) and
+ * text grids (src/lib/sprite-grid.ts): start.txt, which the editor opens
+ * with, and reference.txt, which "Show me" loads. A start with a mask gives
+ * the editor a mask layer, and the stage opens on it. "Check my sprite" runs
+ * the check on the page with runArtStage (src/lib/course-art.ts), the same
+ * code CI runs against the folder's fixtures, so a stage passes on the rules
+ * of `build198x image lint`. Checking the shown answer unchanged doesn't pass
+ * the stage. "Move on" goes to the next stage without passing. Progress is
+ * kept by course and stage id (src/lib/course-progress.ts), as code stages
+ * keep it. See the course specification in the docs repository.
+ *
+ * Usage:
+ *   <SpriteStage course="assembly/sprites" stage="pixels-and-bytes"
+ *     check="sinclair-zx-spectrum/sprites/pixels-and-bytes" name="flag"
+ *     next="/systems/…/the-colour-rule/">
+ *     <p slot="answer">Why the answer works.</p>
+ *   </SpriteStage>
+ *
+ * `download` offers the starting art as a PNG, for a stage about bringing
+ * art in from another editor.
+ */
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import PixelEditor from './PixelEditor.astro';
+import { gridPixels, parseGrid, pixelsToBase64 } from '../lib/sprite-grid';
+import { loadSpriteTools, profileOf, type Pixels } from '../lib/sprite-tools';
+
+interface Props {
+  /** The course's skill-tree production id, such as `assembly/sprites`. */
+  course: string;
+  /** The stage's stable id, from the course brief. */
+  stage: string;
+  /** The folder under src/courses/ holding check.ts and the stage's grids. */
+  check: string;
+  /** The file name exported art starts with. */
+  name: string;
+  /** What the editor is called to a screen reader. */
+  label?: string;
+  /** Offer the starting art as a PNG to download. */
+  download?: boolean;
+  /** The next stage's address, if there is one. */
+  next?: string;
+}
+
+const { course, stage, check, name, label = 'Your sprite', download = false, next } = Astro.props;
+const MACHINE = 'sinclair-zx-spectrum';
+const folder = path.resolve(process.cwd(), 'src/courses', check);
+if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`SpriteStage: no check.ts in src/courses/${check}`);
+const read = (file: string) => parseGrid(fs.readFileSync(path.join(folder, file), 'utf-8'));
+const start = read('start.txt');
+const reference = read('reference.txt');
+
+const require = createRequire(import.meta.url);
+await loadSpriteTools(fs.readFileSync(require.resolve('@build198x/web/build198x_web_bg.wasm')));
+const profile = profileOf(MACHINE);
+const maskColours = { cover: profile.mask.covers[0], show: profile.mask.shows[0] };
+/** A grid's layer as pixels; a grid with no art has the start's, as the tests read it. */
+const pixels = (grid: typeof start, layer: 'art' | 'mask'): Pixels | undefined => {
+  const source = grid[layer] ? grid : layer === 'art' ? start : undefined;
+  return source?.[layer] && gridPixels(source[layer], source.legend, profile.palette.colours, layer, maskColours);
+};
+const startArt = pixels(start, 'art')!;
+const startMask = pixels(start, 'mask');
+const answerArt = pixels(reference, 'art')!;
+const answerMask = pixels(reference, 'mask');
+---
+
+<section class="sprite-stage" data-course={course} data-stage={stage} data-check={check} data-next={next}
+  data-answer-art={pixelsToBase64(answerArt)} data-answer-mask={answerMask ? pixelsToBase64(answerMask) : undefined}
+  data-start-art={download ? pixelsToBase64(startArt) : undefined} data-name={name}>
+  <PixelEditor machine={MACHINE} width={startArt.width} height={startArt.height}
+    art={startArt} mask={startMask} layer={startMask ? 'mask' : 'art'} name={name} label={label} />
+
+  {download && <p class="sprite-stage-download"><a download={`${name}.png`}>Download the starting PNG</a> to work on it in another editor, then import it again.</p>}
+
+  <div class="sprite-stage-controls">
+    <button type="button" class="sprite-stage-check control" disabled>Check my sprite</button>
+    <button type="button" class="sprite-stage-show control">Show me</button>
+    <button type="button" class="sprite-stage-move control">{next ? 'Move on' : 'Skip this stage'}</button>
+  </div>
+
+  <div class="sprite-stage-result" role="status" aria-live="polite" hidden>
+    <p class="sprite-stage-verdict" hidden></p>
+    <p class="sprite-stage-progress" hidden></p>
+  </div>
+
+  <div class="sprite-stage-answer" hidden>
+    <p class="label">A working answer is now in the editor.</p>
+    <slot name="answer" />
+  </div>
+</section>
+
+<script>
+  import type { ArtCheck } from '../lib/course-check';
+  import { runArtStage } from '../lib/course-art';
+  import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
+  import { encodePng } from '../lib/canvas-png';
+  import { loadSpriteTools, type Pixels } from '../lib/sprite-tools';
+
+  /** Each stage's check, loaded when its stage is first checked. */
+  const checks = import.meta.glob<{ default: ArtCheck }>('../courses/**/check.ts');
+
+  interface Editor extends HTMLElement {
+    ready: Promise<void>;
+    art(): Pixels;
+    mask(): Pixels | null;
+    load(pixels: { art?: Pixels; mask?: Pixels }): void;
+  }
+
+  // As a code stage words them, for art: saved progress is about an earlier
+  // visit, not the art in the editor now.
+  const EARLIER: Record<StageState, string> = {
+    passed: 'You passed this stage on an earlier visit. That still counts, whatever you try now.',
+    shown: 'You looked at the answer on an earlier visit. Change it or draw your own, then check it to pass.',
+    skipped: 'You skipped this stage on an earlier visit. Check your sprite to pass.',
+  };
+  const NOW: Record<StageState, string | null> = {
+    passed: null,
+    shown: 'You looked at the answer. Change it or draw your own, then check it to pass.',
+    skipped: 'Skipped. You can come back to this stage at any time.',
+  };
+
+  const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((value, i) => value === b[i]);
+
+  function initialiseStages() {
+    const progress = pageProgress();
+    for (const root of document.querySelectorAll<HTMLElement>('.sprite-stage')) {
+      if (root.dataset.stageReady) continue;
+      root.dataset.stageReady = 'true';
+      const { course, stage, check, next, name } = root.dataset as Record<string, string>;
+      const editor = root.querySelector<Editor>('pixel-editor')!;
+      const checkButton = root.querySelector<HTMLButtonElement>('.sprite-stage-check')!;
+      const result = root.querySelector<HTMLElement>('.sprite-stage-result')!;
+      const verdict = root.querySelector<HTMLElement>('.sprite-stage-verdict')!;
+      const answer = root.querySelector<HTMLElement>('.sprite-stage-answer')!;
+      const status = root.querySelector<HTMLElement>('.sprite-stage-progress')!;
+
+      let here: StageState | undefined;
+      const show = () => {
+        const state = progress.stage(course, stage);
+        const text = !state ? null : state === here ? NOW[state] : EARLIER[state];
+        status.hidden = !text;
+        status.textContent = text ?? '';
+        root.dataset.state = state ?? '';
+        result.hidden = verdict.hidden && status.hidden;
+      };
+      const say = (text: string) => {
+        verdict.textContent = text;
+        verdict.hidden = false;
+        result.hidden = false;
+      };
+      const record = (state: StageState) => {
+        progress.record(course, stage, state);
+        if (progress.stage(course, stage) === state) here = state;
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+      };
+      document.addEventListener(PROGRESS_EVENT, show);
+      show();
+
+      const answerArt = bytes(root.dataset.answerArt!);
+      const answerMask = root.dataset.answerMask ? bytes(root.dataset.answerMask) : undefined;
+      const isShownAnswer = () => {
+        const mask = editor.mask();
+        return same(editor.art().rgba, answerArt) && (!answerMask || (!!mask && same(mask.rgba, answerMask)));
+      };
+
+      void editor.ready.then(() => { checkButton.disabled = false; });
+
+      let checking = false;
+      checkButton.addEventListener('click', async () => {
+        if (checking) return;
+        checking = true;
+        checkButton.setAttribute('aria-disabled', 'true');
+        result.dataset.outcome = 'checking';
+        say('Checking…');
+        try {
+          const load = checks[`../courses/${check}/check.ts`];
+          if (!load) throw new Error(`there is no check for ${check}`);
+          const [{ default: stageCheck }] = await Promise.all([load(), loadSpriteTools()]);
+          const outcome = runArtStage(stageCheck, editor.art(), editor.mask() ?? undefined);
+          if (outcome.passed && isShownAnswer()) {
+            // The shown answer works, but checking it isn't solving the stage.
+            result.dataset.outcome = 'shown';
+            say(`That's the answer from "Show me", and it works: ${outcome.message} To pass this stage, change it or draw your own.`);
+            record('shown');
+            return;
+          }
+          result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
+          say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
+          if (outcome.passed) record('passed');
+        } catch (error) {
+          result.dataset.outcome = 'failed';
+          say(`The check couldn't run: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          checking = false;
+          checkButton.removeAttribute('aria-disabled');
+        }
+      });
+
+      root.querySelector('.sprite-stage-show')!.addEventListener('click', async () => {
+        await editor.ready;
+        const art = editor.art();
+        editor.load({
+          art: { width: art.width, height: art.height, rgba: answerArt },
+          mask: answerMask && { width: art.width, height: art.height, rgba: answerMask },
+        });
+        answer.hidden = false;
+        record('shown');
+      });
+
+      root.querySelector('.sprite-stage-move')!.addEventListener('click', () => {
+        record('skipped');
+        if (next) window.location.assign(next);
+      });
+
+      const link = root.querySelector<HTMLAnchorElement>('.sprite-stage-download a');
+      if (link && root.dataset.startArt) {
+        void editor.ready.then(async () => {
+          const { width, height } = editor.art();
+          link.href = URL.createObjectURL(await encodePng({ width, height, rgba: bytes(root.dataset.startArt!) }));
+          link.download = `${name}.png`;
+        });
+      }
+    }
+  }
+  initialiseStages();
+  document.addEventListener('astro:page-load', initialiseStages);
+</script>
+
+<style>@layer blocks {
+  .sprite-stage { display: grid; gap: 12px; margin: 1.5rem 0; }
+  .sprite-stage > :global(.pixel-editor) { margin: 0; }
+  .sprite-stage-download { margin: 0; }
+  .sprite-stage-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sprite-stage-result, .sprite-stage-answer {
+    padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground);
+  }
+  .sprite-stage-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
+  .sprite-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
+  .sprite-stage-result[hidden], .sprite-stage-result > [hidden], .sprite-stage-answer[hidden] { display: none; }
+  .sprite-stage-result p, .sprite-stage-answer p { margin: 0; }
+  .sprite-stage-progress { color: var(--h-ink-muted); }
+}
+</style>
