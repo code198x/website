@@ -22,6 +22,11 @@
  *
  * `download` offers the starting art as a PNG, for a stage about bringing
  * art in from another editor.
+ *
+ * A folder with a display.asm runs on the Spectrum: the check, in the
+ * course-check worker, puts the art's bytes into that program and runs it,
+ * and the stage shows the screen it leaves. The program is shown too, read
+ * only: the learner changes the art, never the code.
  */
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -54,6 +59,8 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`SpriteStage:
 const read = (file: string) => parseGrid(fs.readFileSync(path.join(folder, file), 'utf-8'));
 const start = read('start.txt');
 const reference = read('reference.txt');
+const displayFile = path.join(folder, 'display.asm');
+const display = fs.existsSync(displayFile) ? fs.readFileSync(displayFile, 'utf-8') : undefined;
 
 const require = createRequire(import.meta.url);
 await loadSpriteTools(fs.readFileSync(require.resolve('@build198x/web/build198x_web_bg.wasm')));
@@ -72,11 +79,25 @@ const answerMask = pixels(reference, 'mask');
 
 <section class="sprite-stage" data-course={course} data-stage={stage} data-check={check} data-next={next}
   data-answer-art={pixelsToBase64(answerArt)} data-answer-mask={answerMask ? pixelsToBase64(answerMask) : undefined}
-  data-start-art={download ? pixelsToBase64(startArt) : undefined} data-name={name}>
+  data-start-art={download ? pixelsToBase64(startArt) : undefined} data-name={name} data-on-machine={display ? 'true' : undefined}>
   <PixelEditor machine={MACHINE} width={startArt.width} height={startArt.height}
     art={startArt} mask={startMask} layer={startMask ? 'mask' : 'art'} name={name} label={label} />
 
   {download && <p class="sprite-stage-download"><a download={`${name}.png`}>Download the starting PNG</a> to work on it in another editor, then import it again.</p>}
+
+  {display && (
+    <figure class="sprite-stage-machine">
+      <figcaption class="label">ZX Spectrum</figcaption>
+      <canvas class="sprite-stage-screen" role="img" aria-label="The Spectrum's screen after the display program ran" hidden></canvas>
+      <p class="sprite-stage-screen-note">Check your sprite to see it on the Spectrum.</p>
+    </figure>
+  )}
+  {display && (
+    <details class="sprite-stage-program">
+      <summary>The display program</summary>
+      <pre><code>{display}</code></pre>
+    </details>
+  )}
 
   <div class="sprite-stage-controls">
     <button type="button" class="sprite-stage-check control" disabled>Check my sprite</button>
@@ -97,7 +118,8 @@ const answerMask = pixels(reference, 'mask');
 
 <script>
   import type { ArtCheck } from '../lib/course-check';
-  import { runArtStage } from '../lib/course-art';
+  import { runArtStage, type ArtOutcome } from '../lib/course-art';
+  import { checkArtInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
   import { encodePng } from '../lib/canvas-png';
   import { loadSpriteTools, type Pixels } from '../lib/sprite-tools';
@@ -163,6 +185,17 @@ const answerMask = pixels(reference, 'mask');
       document.addEventListener(PROGRESS_EVENT, show);
       show();
 
+      const onMachine = root.dataset.onMachine === 'true';
+      const screen = root.querySelector<HTMLCanvasElement>('.sprite-stage-screen');
+      const showScreen = (pixels: Pixels) => {
+        if (!screen) return;
+        screen.width = pixels.width;
+        screen.height = pixels.height;
+        screen.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels.rgba), pixels.width, pixels.height), 0, 0);
+        screen.hidden = false;
+        root.querySelector<HTMLElement>('.sprite-stage-screen-note')!.hidden = true;
+      };
+
       const answerArt = bytes(root.dataset.answerArt!);
       const answerMask = root.dataset.answerMask ? bytes(root.dataset.answerMask) : undefined;
       const isShownAnswer = () => {
@@ -180,10 +213,16 @@ const answerMask = pixels(reference, 'mask');
         result.dataset.outcome = 'checking';
         say('Checking…');
         try {
-          const load = checks[`../courses/${check}/check.ts`];
-          if (!load) throw new Error(`there is no check for ${check}`);
-          const [{ default: stageCheck }] = await Promise.all([load(), loadSpriteTools()]);
-          const outcome = runArtStage(stageCheck, editor.art(), editor.mask() ?? undefined);
+          let outcome: ArtOutcome;
+          if (onMachine) {
+            outcome = await checkArtInWorker(check, editor.art(), editor.mask() ?? undefined);
+            if (outcome.screen) showScreen(outcome.screen);
+          } else {
+            const load = checks[`../courses/${check}/check.ts`];
+            if (!load) throw new Error(`there is no check for ${check}`);
+            const [{ default: stageCheck }] = await Promise.all([load(), loadSpriteTools()]);
+            outcome = runArtStage(stageCheck, editor.art(), editor.mask() ?? undefined);
+          }
           if (outcome.passed && isShownAnswer()) {
             // The shown answer works, but checking it isn't solving the stage.
             result.dataset.outcome = 'shown';
@@ -246,5 +285,10 @@ const answerMask = pixels(reference, 'mask');
   .sprite-stage-result[hidden], .sprite-stage-result > [hidden], .sprite-stage-answer[hidden] { display: none; }
   .sprite-stage-result p, .sprite-stage-answer p { margin: 0; }
   .sprite-stage-progress { color: var(--h-ink-muted); }
+  .sprite-stage-machine { margin: 0; display: grid; gap: 4px; }
+  .sprite-stage-screen { display: block; width: 100%; max-width: 640px; height: auto; image-rendering: pixelated; background: #000; }
+  .sprite-stage-screen[hidden], .sprite-stage-screen-note[hidden] { display: none; }
+  .sprite-stage-screen-note { margin: 0; color: var(--h-ink-muted); }
+  .sprite-stage-program pre { margin: 8px 0 0; overflow-x: auto; font-size: var(--h-text-small); }
 }
 </style>
