@@ -377,12 +377,11 @@ export class SpectrumRunner {
     // failure.
     if (++this.#checksSinceTape < 3) return;
 
-    const pc = this.#ask('cpu.pc');
-    if (typeof pc !== 'number') return;
+    const pc = this.#ask('cpu.instruction_pc');
 
     const verdict = classify(
       {
-        pc,
+        pc: typeof pc === 'number' ? pc : null,
         halted: this.#ask('cpu.halted') === true,
         interruptsEnabled: this.#ask('cpu.iff1') === true,
         booted: this.#ask('boot.detected') === true,

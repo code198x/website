@@ -22,15 +22,17 @@ it('retries a failed WASM download and shares a successful initialization', asyn
 /** A machine whose tape a test drives, sitting in the ROM editor once the tape stops. */
 function tapeMachine() {
   const tape = {playing: true, progress: 0.1, block: 0};
+  const cpu = {rawPc: 0x10b0, instructionPc: 0x10b0 as number | null, halted: false, iff1: true};
   const answers: Record<string, () => unknown> = {
     'tape.loaded': () => true,
     'tape.playing': () => tape.playing,
     'tape.progress': () => tape.progress,
     'tape.block': () => tape.block,
     'tape.blocks': () => 4,
-    'cpu.pc': () => 0x10b0,
-    'cpu.halted': () => false,
-    'cpu.iff1': () => true,
+    'cpu.pc': () => cpu.rawPc,
+    'cpu.instruction_pc': () => cpu.instructionPc,
+    'cpu.halted': () => cpu.halted,
+    'cpu.iff1': () => cpu.iff1,
     'boot.detected': () => true,
   };
   const machine = {
@@ -41,7 +43,7 @@ function tapeMachine() {
     nextBlock: vi.fn(() => {tape.block += 1; tape.progress = 0.5; return true;}),
     previousBlock: vi.fn(() => {tape.block -= 1; return true;}),
   };
-  return {machine, tape};
+  return {machine, tape, cpu};
 }
 
 async function tapeRunner(machine: unknown) {
@@ -91,6 +93,51 @@ it('judges as soon as a tape that ran out by itself has stopped', async () => {
   run(4);
   expect(onVerdict).toHaveBeenCalledOnce();
   runner.dispose();
+});
+
+it('waits for an instruction outside the program before reporting that it ran off the end', async () => {
+  const {machine, tape, cpu} = tapeMachine();
+  const {runner, onVerdict, run} = await tapeRunner(machine);
+  try {
+    run(2);
+    tape.playing = false;
+    tape.progress = 1;
+    cpu.rawPc = 0x8010;
+    cpu.instructionPc = 0x800e;
+    run(4);
+    expect(onVerdict).not.toHaveBeenCalled();
+
+    cpu.instructionPc = null;
+    run(3);
+    expect(onVerdict).not.toHaveBeenCalled();
+
+    cpu.instructionPc = 0x8010;
+    run(3);
+    expect(onVerdict).toHaveBeenCalledExactlyOnceWith({kind: 'ran-off-the-end', pc: 0x8010});
+  } finally {
+    runner.dispose();
+  }
+});
+
+it('reports a permanent halt when there is no active instruction address', async () => {
+  const {machine, tape, cpu} = tapeMachine();
+  const {runner, onVerdict, run} = await tapeRunner(machine);
+  try {
+    run(2);
+    tape.playing = false;
+    tape.progress = 1;
+    cpu.rawPc = 0x8010;
+    cpu.instructionPc = null;
+    cpu.halted = true;
+    run(4);
+    expect(onVerdict).not.toHaveBeenCalled();
+
+    cpu.iff1 = false;
+    run(3);
+    expect(onVerdict).toHaveBeenCalledExactlyOnceWith({kind: 'halted-forever'});
+  } finally {
+    runner.dispose();
+  }
 });
 
 it('reports a build without tape transport rather than failing silently', async () => {
