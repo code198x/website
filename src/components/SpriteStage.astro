@@ -150,6 +150,9 @@ const answerMask = pixels(reference, 'mask');
   const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((value, i) => value === b[i]);
 
+  const samePixels = (a: Pixels | undefined, b: Pixels | undefined) =>
+    a === b || (!!a && !!b && a.width === b.width && a.height === b.height && same(a.rgba, b.rgba));
+
   function initialiseStages() {
     const progress = pageProgress();
     for (const root of document.querySelectorAll<HTMLElement>('.sprite-stage')) {
@@ -198,10 +201,8 @@ const answerMask = pixels(reference, 'mask');
 
       const answerArt = bytes(root.dataset.answerArt!);
       const answerMask = root.dataset.answerMask ? bytes(root.dataset.answerMask) : undefined;
-      const isShownAnswer = () => {
-        const mask = editor.mask();
-        return same(editor.art().rgba, answerArt) && (!answerMask || (!!mask && same(mask.rgba, answerMask)));
-      };
+      const isShownAnswer = (art: Pixels, mask: Pixels | undefined) =>
+        same(art.rgba, answerArt) && (!answerMask || (!!mask && same(mask.rgba, answerMask)));
 
       void editor.ready.then(() => { checkButton.disabled = false; });
 
@@ -213,17 +214,25 @@ const answerMask = pixels(reference, 'mask');
         result.dataset.outcome = 'checking';
         say('Checking…');
         try {
+          // The editor remains usable while the checker works. Judge the same pixels we submit.
+          const art = editor.art();
+          const mask = editor.mask() ?? undefined;
           let outcome: ArtOutcome;
           if (onMachine) {
-            outcome = await checkArtInWorker(check, editor.art(), editor.mask() ?? undefined);
-            if (outcome.screen) showScreen(outcome.screen);
+            outcome = await checkArtInWorker(check, art, mask);
           } else {
             const load = checks[`../courses/${check}/check.ts`];
             if (!load) throw new Error(`there is no check for ${check}`);
             const [{ default: stageCheck }] = await Promise.all([load(), loadSpriteTools()]);
-            outcome = runArtStage(stageCheck, editor.art(), editor.mask() ?? undefined);
+            outcome = runArtStage(stageCheck, art, mask);
           }
-          if (outcome.passed && isShownAnswer()) {
+          if (!samePixels(art, editor.art()) || !samePixels(mask, editor.mask() ?? undefined)) {
+            result.dataset.outcome = 'edited';
+            say('The sprite changed during the check. Check it again to see the result.');
+            return;
+          }
+          if (outcome.screen) showScreen(outcome.screen);
+          if (outcome.passed && isShownAnswer(art, mask)) {
             // The shown answer works, but checking it isn't solving the stage.
             result.dataset.outcome = 'shown';
             say(`That's the answer from "Show me", and it works: ${outcome.message} To pass this stage, change it or draw your own.`);
