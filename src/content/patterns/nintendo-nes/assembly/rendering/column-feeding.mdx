@@ -11,6 +11,16 @@ evolution:
 related:
   patterns: ["nametable-scrolling", "sprite-zero-split"]
   vault: ["ppu", "nintendo-nes"]
+costs:
+  - "Vblank budget: 30 PPUDATA writes per tile-column crossed, plus attributes, inside roughly 2270 vblank cycles that also hold OAM DMA, audio and other queued writes — a fast scroll may need two columns a frame"
+  - "Increment trap: PPUCTRL bit 2 must be set for the column walk and restored afterwards, or the next normal write steps down the screen"
+  - "Attribute quadrants: each attribute byte covers 4x4 tiles in 2x2 quadrants, so a newly exposed quadrant can need an update before four columns have passed — merged without destroying neighbouring bits"
+  - "Decode in the frame: deciding what to draw during vblank is how a scroll engine runs out of vblank and tears — the column buffer must be prepared while the frame is visible"
+consider_instead:
+  - nametable-scrolling
+choose_when:
+  - "A level far wider than two screens scrolls sideways and must roll past seamlessly"
+  - "One fresh column of tiles is written into the offscreen nametable each time the view crosses a tile boundary"
 evidence: documented
 ---
 
@@ -100,3 +110,7 @@ There isn't time to *decide* what to draw during vblank — only to draw it. So 
 The caller supplies one shared `ppu_ctrl_shadow`, a valid top-of-column VRAM address and a complete30-byte buffer. Main prepares data and address first, then publishes a ready byte last; NMI consumes only a published buffer and acknowledges it. Reuse or double-buffer it after that acknowledgement. The tile loop does not supply attribute updates; merge each changed2×2 quadrant without destroying the other bits. Restore scroll after all `$2006/$2007` writes. Measure the whole NMI budget rather than assuming this loop can be added for free.
 
 Explore the [cross-platform scrolling family](/patterns/cross-platform/rendering/scrolling/) for camera coordinates, seams and implementations on other machines.
+
+## When not to use this
+
+Column feeding exists because two nametables are not enough. A world that fits in them outright needs none of this recycling machinery: [nametable scrolling](/patterns/nintendo-nes/assembly/rendering/nametable-scrolling/) alone moves the PPU's view across the prepared screens, with no column buffer, no increment juggling and no attribute merging. Pay for the per-column vblank cost only when the level genuinely rolls past the two prepared screens.
