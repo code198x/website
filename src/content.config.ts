@@ -751,6 +751,240 @@ const updates = defineCollection({
   }),
 });
 
+// ---------------------------------------------------------------------------
+// Game catalogue: the games Code198x plans, builds and teaches, one per system.
+//
+// The point is identity, not filing: a game is described along enough axes
+// (genre mix, segments, verbs, theme, the hardware it shows off) that two
+// near-identical games on one machine or family can be found by a script
+// rather than by memory. `scripts/check-catalogue.mjs` resolves every id
+// below against the other collections and reports near-duplicates; the pure
+// logic lives in src/lib/catalogue.ts.
+//
+// IDs are plain strings, checked by the script, as the curriculum routes are.
+// Method: Code198x docs/198x-game-concepts.md (premise, two pulls, an arc,
+// machine fit; small/middle/capstone; early/peak/late).
+// ---------------------------------------------------------------------------
+
+const catalogueSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date as YYYY-MM-DD');
+
+// A dated check, and what it was checked with. `with` names the tool and
+// version (an Emu198x build, Asm198x); `against` names the source. Long-standing
+// references and emulators can be wrong, so record which was used.
+const catalogueCheck = z.object({
+  on: isoDate,
+  with: z.string().min(1).optional(),
+  against: z.string().min(1).optional(),
+  note: z.string().optional(),
+}).strict();
+
+const catalogueStatus = z.enum(['idea', 'designed', 'prototype', 'complete', 'published', 'retired']);
+
+// The vocabularies share one shape: a flat list with optional parent.
+const catalogueTerm = z.object({
+  id: catalogueSlug,
+  name: z.string(),
+  broader: catalogueSlug.optional(),
+  vault: z.string().regex(/^[a-z-]+\/[a-z0-9-]+$/).optional(),
+  description: z.string().optional(),
+}).strict();
+
+const catalogueGenres = defineCollection({
+  loader: file('src/content/catalogue/genres.yaml'),
+  // Genres come from the genre coverage matrix: `group` is its family column,
+  // `design` its elementary design, `classics` and `keep` its classics sheet.
+  schema: catalogueTerm.extend({
+    group: z.string().optional(),
+    design: z.string().optional(),
+    classics: z.string().optional(),
+    keep: z.string().optional(),
+  }),
+});
+const catalogueVerbs = defineCollection({
+  loader: file('src/content/catalogue/verbs.yaml'),
+  schema: catalogueTerm,
+});
+const catalogueThemes = defineCollection({
+  loader: file('src/content/catalogue/themes.yaml'),
+  schema: catalogueTerm,
+});
+const catalogueFeatures = defineCollection({
+  loader: file('src/content/catalogue/features.yaml'),
+  schema: catalogueTerm.extend({ system: z.string() }),
+});
+const catalogueFamilies = defineCollection({
+  loader: file('src/content/catalogue/families.yaml'),
+  schema: z.object({
+    id: catalogueSlug,
+    name: z.string(),
+    systems: z.array(z.string()).min(2),
+    note: z.string(),
+  }).strict(),
+});
+const catalogueRosetta = defineCollection({
+  loader: file('src/content/catalogue/rosetta.yaml'),
+  schema: z.object({
+    id: catalogueSlug,
+    name: z.string(),
+    purpose: z.string(),
+  }).strict(),
+});
+
+const catalogueGames = defineCollection({
+  loader: glob({ pattern: '**/*.yaml', base: 'src/content/catalogue/games' }),
+  // An idea can be rough: title, system, kind and primary genre. From
+  // `designed` on, the whole concept method and the identity axes are required,
+  // because that is when uniqueness has to be checkable.
+  schema: z.object({
+    title: z.string(),
+    system: z.string(),                       // systems collection id
+    kind: z.enum(['signature', 'rosetta']),   // signature: unique to this machine
+    rosetta: catalogueSlug.optional(),        // rosetta set id, for kind: rosetta
+    status: catalogueStatus,
+    alternatives: z.array(z.string()).default([]),  // other systems it would suit
+
+    // The concept method (Code198x docs/198x-game-concepts.md).
+    premise: z.string().optional(),           // a situation and a role for the player
+    pulls: z.string().optional(),             // the two systems competing for attention
+    arc: z.string().optional(),               // what changes over a session or campaign
+    machineFit: z.string().optional(),        // what the machine does that the game needs
+    hook: z.string().optional(),              // one sentence: why play this over similar games
+    size: z.enum(['small', 'middle', 'capstone']).optional(),
+    era: z.enum(['early', 'peak', 'late', 'today']).optional(),
+    eraNote: z.string().optional(),
+    track: z.enum(['basic', 'assembly', 'either', 'amos', 'blitz']).optional(),
+    teaches: z.array(z.string()).default([]), // tree techniques, as the concept names them
+    risks: z.string().optional(),
+
+    // Period context, for reviews: the year it is pitched as released, and price.
+    year: z.number().int().min(1960).max(2010).optional(),
+    price: z.enum(['budget', 'mid-price', 'full-price']).optional(),
+
+    // Identity axes. Genres, verbs, themes and features are vocabulary ids.
+    genre: catalogueSlug,                     // primary genre: the most specific that fits
+    blends: z.array(catalogueSlug).default([]),
+    verbs: z.array(catalogueSlug).default([]),
+    themes: z.array(catalogueSlug).default([]),
+    showcases: z.array(catalogueSlug).default([]),
+    constraintMechanic: z.string().optional(),
+
+    // Segments: minigames, puzzles, modes and genre sections. Each must say
+    // how it improves the whole game; one that can't should be cut.
+    segments: z.array(z.object({
+      name: z.string(),
+      role: z.enum(['core', 'minigame', 'puzzle', 'mode', 'interlude']),
+      genre: catalogueSlug,
+      verbs: z.array(catalogueSlug).default([]),
+      addsDepth: z.string().min(1),
+    }).strict()).default([]),
+
+    patterns: z.array(z.string()).default([]),       // Pattern Library ids
+    module: z.string().optional(),                   // modules `game` slug, once it is taught
+
+    // Games ours honours. `vault` is a Vault games entry; otherwise `title`,
+    // and the check script lists it as a Vault candidate. `aspect` is the
+    // design lesson honoured, never assets, names or layouts.
+    inspirations: z.array(z.object({
+      vault: z.string().regex(/^games\/[a-z0-9-]+$/).optional(),
+      title: z.string().optional(),
+      sources: z.array(z.string()).default([]),
+      aspect: z.string(),
+      differs: z.string().optional(),
+      closeness: z.enum(['influence', 'strong', 'too-close']),
+      intended: z.boolean(),
+    }).strict().refine((i) => i.vault || i.title, {
+      message: 'an inspiration needs a Vault games entry or a title',
+    })).default([]),
+
+    checks: z.object({
+      platformFit: catalogueCheck.optional(),
+      uniqueness: catalogueCheck.optional(),
+      design: catalogueCheck.optional(),
+      art: catalogueCheck.optional(),
+      audio: catalogueCheck.optional(),
+      period: catalogueCheck.optional(),
+    }).strict().default({}),
+
+    source: z.string().optional(),            // where the concept was first written down
+    toReview: z.array(z.string()).default([]),// fields drafted by migration, awaiting a person
+    notes: z.string().optional(),
+  }).strict()
+    .refine((g) => ['idea', 'retired'].includes(g.status)
+      || (g.premise && g.pulls && g.arc && g.machineFit && g.hook && g.size && g.era && g.track
+        && g.verbs.length > 0 && g.themes.length > 0), {
+      message: 'past idea, a game needs premise, pulls, arc, machineFit, hook, size, era, track, verbs and themes',
+    })
+    .refine((g) => ['idea', 'retired'].includes(g.status) || g.kind !== 'signature' || g.showcases.length > 0, {
+      message: 'past idea, a signature game must showcase at least one hardware feature',
+    })
+    .refine((g) => ['idea', 'retired'].includes(g.status) || g.inspirations.every((i) => i.differs), {
+      message: 'past idea, every inspiration says how this game differs',
+    })
+    .refine((g) => ['idea', 'retired'].includes(g.status) || g.toReview.length === 0, {
+      message: 'fields drafted by migration must be reviewed before a game moves past idea',
+    })
+    .refine((g) => (g.kind === 'rosetta') === (g.rosetta != null), {
+      message: 'rosetta games need a rosetta set, and only rosetta games have one',
+    })
+    .refine((g) => !g.blends.includes(g.genre), {
+      message: 'blends list genres beyond the primary one',
+    })
+    .refine((g) => g.status !== 'published'
+      || ['platformFit', 'uniqueness', 'design', 'art', 'audio'].every((k) => g.checks[k as keyof typeof g.checks]), {
+      message: 'a published game needs dated platform fit, uniqueness, design, art and audio checks',
+    })
+    .refine((g) => g.inspirations.every((i) => i.closeness !== 'too-close') || ['idea', 'retired'].includes(g.status), {
+      message: 'a game marked too close to an inspiration cannot move past idea until it changes',
+    }),
+});
+
+// Slices: the runnable development sequence, one entry per slice. Each slice
+// builds and runs on its own and teaches one technique; order is advice.
+// A slice can serve several games, or none (a technique-only lesson).
+const catalogueSlices = defineCollection({
+  loader: glob({ pattern: '**/*.yaml', base: 'src/content/catalogue/slices' }),
+  schema: z.object({
+    title: z.string(),
+    system: z.string(),
+    status: catalogueStatus,
+    teaches: z.array(z.string()).min(1),      // Pattern Library ids or curriculum skills
+    demonstrates: z.string().min(1),          // what the learner sees or hears when it runs
+    games: z.array(z.string()).default([]),   // catalogue game ids
+    buildsOn: z.array(z.string()).default([]),// slice ids; advice only
+    order: z.number().int().positive().optional(),
+    source: z.string().optional(),            // code-samples path
+    run: catalogueCheck.optional(),           // last built from clean and run
+  }).strict()
+    .refine((s) => !['complete', 'published'].includes(s.status) || (s.source && s.run?.with), {
+      message: 'a complete slice needs a source path and a dated run with the tool used',
+    }),
+});
+
+// Genre fit: how well each genre suits a system, and why. The reason is the
+// teaching content. Unverified rows are allowed and reported.
+const catalogueGenreFit = defineCollection({
+  loader: glob({ pattern: '**/*.yaml', base: 'src/content/catalogue/genre-fit' }),
+  schema: z.object({
+    system: z.string(),
+    fits: z.array(z.object({
+      genre: catalogueSlug,
+      level: z.enum(['natural', 'workable', 'challenging', 'impractical']),
+      reason: z.string().min(1).optional(),   // the matrix rates without reasons; add them as checked
+      patterns: z.array(z.string()).default([]),
+      verified: catalogueCheck.optional()
+        .refine((v) => !v || v.with || v.against, 'a verified fit names the tool or source used'),
+    }).strict()),
+    blends: z.array(z.object({
+      genres: z.array(catalogueSlug).min(2),
+      why: z.string(),
+    }).strict()).default([]),
+    notes: z.string().optional(),            // the matrix's coverage notes for the system
+    capstones: z.string().optional(),        // the matrix's signature capstones
+    source: z.string().optional(),
+  }).strict(),
+});
+
 export const collections = {
   systems,
   updates,
@@ -769,4 +1003,13 @@ export const collections = {
   'unit-pages': unitPages,
   'module-pages': modulePages,
   'getting-started-pages': gettingStartedPages,
+  'catalogue-games': catalogueGames,
+  'catalogue-slices': catalogueSlices,
+  'catalogue-genre-fit': catalogueGenreFit,
+  'catalogue-genres': catalogueGenres,
+  'catalogue-verbs': catalogueVerbs,
+  'catalogue-themes': catalogueThemes,
+  'catalogue-features': catalogueFeatures,
+  'catalogue-families': catalogueFamilies,
+  'catalogue-rosetta': catalogueRosetta,
 };
