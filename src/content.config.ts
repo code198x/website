@@ -448,6 +448,12 @@ const patterns = defineCollection({
       patterns: z.array(z.string()).default([]),
       vault: z.array(z.string()).default([]),
     }).optional(),
+    // Selection metadata for the pattern library: what the pattern spends,
+    // and the competing techniques an implementer (human or agent) should
+    // weigh. Names in consider_instead are pattern names and are checked by
+    // scripts/check-pattern-alternatives.mjs.
+    costs: z.array(z.string()).default([]),
+    consider_instead: z.array(z.string()).default([]),
   }),
 });
 
