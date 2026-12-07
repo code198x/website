@@ -20,6 +20,9 @@ import {
   MACHINE_FOLDER,
 } from './check-pattern-evidence.mjs';
 
+// Behaviour strength, shared with the floor check's ordering.
+const TIER_RANK = { inputs: 0, session: 1, oracle: 2 };
+
 const walk = (d) => readdirSync(d).flatMap((e) => {
   const p = join(d, e);
   return statSync(p).isDirectory() ? walk(p) : p.endsWith('.mdx') ? [p] : [];
@@ -73,14 +76,14 @@ for (const file of files) {
   let recordCount = 0;
   if (fm.platform === 'cross-platform') {
     const records = recordsForFamily(slug, samples);
-    const tiers = new Set(
-      records.map((r) => classify(JSON.parse(readFileSync(r, 'utf8')))),
+    const ranks = records.map(
+      (r) => TIER_RANK[classify(JSON.parse(readFileSync(r, 'utf8'))) ?? 'inputs'],
     );
-    if (records.length && tiers.size === 1 && (tiers.has('oracle') || tiers.has('session') || tiers.has('inputs'))) {
-      tier = [...tiers][0];
+    if (records.length) {
+      // The contract's claim is the weakest tier its ports actually reach.
+      const weakest = Math.min(...ranks);
+      tier = ['inputs', 'session', 'oracle'][weakest];
       recordCount = records.length;
-    } else if (records.length) {
-      tier = null; // mixed port tiers need a human decision
     }
   } else {
     const candidates = [];
