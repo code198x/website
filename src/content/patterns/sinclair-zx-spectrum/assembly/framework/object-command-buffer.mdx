@@ -6,6 +6,19 @@ category: "framework"
 difficulty: "intermediate"
 tags: ["reusable", "object-command-buffer"]
 evidence: inputs
+costs:
+  - "Compared with immediate mutation it needs queue storage and a distinct flush phase: 736 code bytes, 25 public bytes and 8 private scratch in this layout"
+  - "At most four pending commands: a full queue returns FULL=1 and keeps its commands, so the caller must flush or clear before queueing more"
+  - "The component owns occupancy and generations only; payloads of newly live slots must be initialised after a flush, and per-command payload data stays external"
+  - "The generation byte wraps after 256 reuses of a slot, so ancient handles need a stronger lifetime policy"
+  - "One update owner only: interrupt producers need separately designed synchronisation"
+consider_instead:
+  - event-queue
+  - object-pool
+choose_when:
+  - "Spawning or deleting during a traversal would make the traversal see a changed object set"
+  - "Deferred changes must apply in insertion order, with stale removals rejected by generation"
+  - "Queueing and flushing should be separate mutation boundaries under one owner"
 ---
 
 import CodeFromFile from '@components/CodeFromFile.astro';
@@ -86,3 +99,9 @@ The records retain loaded immutable code, completion, register sentinels, full p
 [Generation handles](/patterns/sinclair-zx-spectrum/assembly/framework/generation-handles/): Use the same lifetime rule for references outside the command buffer and keep payload ownership explicit.
 
 [The Craft](/craft/) · [Maths for Games](/craft/maths-for-games/) · [Source and native evidence](https://github.com/code198x/code-samples/tree/608fc9b7fbca0f5b701cd9ebbc40ad2dff861916/sinclair-zx-spectrum/patterns/assembly/framework/object-command-buffer).
+
+## When not to use this
+
+If the traversal never creates or destroys objects while it runs, immediate mutation needs no queue and no flush: an [object pool](/patterns/sinclair-zx-spectrum/assembly/framework/object-pool/) stores the objects and the caller changes them in place. When the deferred data is plain byte event IDs rather than slot changes, the [event queue](/patterns/sinclair-zx-spectrum/assembly/framework/event-queue/) is the smaller component for the same hold-until-later shape.
+
+The buffer is also not a payload system: what a newly spawned object contains, and what became of each command's side effects, live in the caller's own structures keyed by slot and generation.
