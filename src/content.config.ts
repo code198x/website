@@ -451,9 +451,21 @@ const patterns = defineCollection({
     // Selection metadata for the pattern library: what the pattern spends,
     // and the competing techniques an implementer (human or agent) should
     // weigh. Names in consider_instead are pattern names and are checked by
-    // scripts/check-pattern-alternatives.mjs.
+    // scripts/check-pattern-alternatives.mjs; choose_when states the positive
+    // conditions that select this pattern over its alternatives.
     costs: z.array(z.string()).default([]),
     consider_instead: z.array(z.string()).default([]),
+    choose_when: z.array(z.string()).default([]),
+    // How far the pattern's claims have been exercised, judged against the
+    // retained record in code-samples and floored by
+    // scripts/check-pattern-evidence.mjs: `oracle` replays every call against
+    // an independent model and rejects deliberately faulty builds; `session`
+    // is a live machine run with per-call checks but no fault controls;
+    // `inputs` proves recorded inputs and rebuilds, not behaviour;
+    // `documented` has no executable record. oracle and session claims must
+    // carry evidence_note scoping what was and was not proven.
+    evidence: z.enum(['oracle', 'session', 'inputs', 'documented']).default('documented'),
+    evidence_note: z.string().optional(),
   }),
 });
 
