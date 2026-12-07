@@ -1,0 +1,83 @@
+---
+title: "Drive ColecoVision's TMS9918 Sprites"
+summary: "Place, pattern, hide, resize and read the status of TMS9918A sprites from an original ColecoVision ROM, with reusable Z80 commands, a write-only register image and verified native output."
+platform: "colecovision"
+category: "rendering"
+difficulty: "intermediate"
+tags: ["sprites", "tms9918", "vdp", "sat", "assembly"]
+related:
+  patterns: ["custom-glyphs", "tile-region", "sprite-animation"]
+  vault: ["sprites", "sprite-multiplexing"]
+costs:
+  - "Four per line: the TMS9918 evaluates sprites until the fifth on a scanline and then drops the rest — a crowded line loses sprites silently unless you read the fifth-sprite flag"
+  - "Frontmost-wins: the lowest sprite number covers the others, so layering means ordering SAT entries, not choosing a priority bit"
+  - "Global size: 8x8 vs 16x16 and magnification are single register bits for every sprite, so mixed sizes mean mixed 16x16 quadrant art, not per-sprite configuration"
+  - "Colour is per-sprite: one colour per entry, colour 0 transparent; a multicolour object costs multiple entries"
+consider_instead:
+  - custom-glyphs
+  - tile-region
+  - sprites
+---
+
+import CodeFromFile from '@components/CodeFromFile.astro';
+import Figure from '@components/Figure.astro';
+
+A player walks across the room. The TMS9918 composites up to thirty-two sprite entries over the name table without the CPU touching playfield bytes — but only the first four on any scanline, with one colour each and a size register shared by everyone. This component gives you seven small commands over a 24-byte context: place an entry, upload its pattern, hide it, change the global size, and read the status flags that tell you what the hardware did behind your back.
+
+<Figure src="/images/colecovision/patterns/hardware-sprites.png" kind="capture" alt="ColecoVision native output: a magnified 16x16 sprite over seeded background glyphs" caption="Original diagnostic in Emu198x. Background glyphs stand in front of nothing; the sprite layer composites over them with frontmost-wins ordering and colour-0 transparency." />
+
+## Include and initialise
+
+Reserve 24 private bytes at `S`, define the sprite attribute table base `SAT_BASE` and sprite pattern table base `SPG_BASE`, and include the routine. Set `S+10` to the data-write port and `S+11` to the control port. Initialise `S+13` to the R1 value you wrote: VDP registers are write-only, so the kernel keeps a caller-owned image of the size/magnify bits instead of reading them back.
+
+<CodeFromFile src="coleco-colecovision/patterns/assembly/rendering/hardware-sprites/demo.asm" from="start:" to="; Blank all VRAM once" lang="z80" title="Configure the VDP with the display blanked" />
+
+This caller writes registers `00 $80 06 $80 00 $36 07 $F1` — names $1800, colours $2000, SAT $1B00, sprite patterns $3800 — and deliberately **leaves R1=$80**, which blanks the display. Only after parking all 32 SAT entries at Y=$D0 and seeding the background does it write R1=$C0 to enable the display. The reason is in the status register: a cold table evaluates thirty-two Y=0 sprites on line 0, the fifth-sprite latch records a stale sprite number, and no status read ever clears the number field — only the flags. Setup frames must not evaluate an unparked sprite table.
+
+The caller also parks **every** unused entry's Y byte at $D0, not just entry 0. `sprite_blank` writes a single terminator at entry 0, which ends evaluation — but that means a later `sprite_place` on entry 5 is unreachable while entries 0–4 still hold $D0. Park per entry if you want to place in any order.
+
+<CodeFromFile src="coleco-colecovision/patterns/assembly/rendering/hardware-sprites/demo.asm" from="; Park every unused sprite entry" to="; Background seed" lang="z80" title="Park the sprite list before anything evaluates it" />
+
+## The background stands in front of nothing
+
+Sprites composite over the name table, so the verification seeds a small background: four glyph slots in separate colour groups and six name-table cells. One detail the seed encodes on purpose: Graphics I colour 0 renders as the backdrop, so colour group 0 must carry a visible foreground nibble or every cell using it disappears.
+
+<CodeFromFile src="coleco-colecovision/patterns/assembly/rendering/hardware-sprites/demo.asm" from="; Background seed" to="; Read the status" lang="z80" title="Seed glyphs, colour groups and name cells" />
+
+## Place, pattern, size, status
+
+Set the input bytes at `S+0..6` (source pointer, entry, name, Y, X, attribute), write a command number, and check `S+7` for acceptance and `S+8/9` for how many data bytes were written. `sprite_place` writes Y, X, name and attribute to the entry; attribute bit 7 shifts the sprite 32 columns left (early clock), bits 3–0 select its one colour, and colour 0 renders nothing while the sprite still counts against the per-line budget and still collides.
+
+<CodeFromFile src="cross-platform/patterns/rendering/tms-sprites/sprites.inc" from="sprite_place:" to="sprite_hide:" lang="z80" title="Checked placement: one entry, four VRAM bytes" />
+
+`sprite_pattern16` uploads a 32-byte block at `(name & $FC)*8`. A 16x16 sprite reads four slots in column-major order — top-left rows 0–7, bottom-left rows 8–15, top-right rows 16–23, bottom-right rows 24–31 — so the block's byte order is not the screen order. `sprite_size` writes the selector's low two bits into the caller's R1 image and out to the register: bit 1 selects 16x16, bit 0 magnifies, for **every** sprite at once.
+
+<CodeFromFile src="cross-platform/patterns/rendering/tms-sprites/sprites.inc" from="sprite_size:" to="spr_zero:" lang="z80" title="Size through a write-only register image" />
+
+`sprite_status` reads the status port once into `S+12`. That read clears the frame (F), fifth-sprite (5S) and coincidence (C) flags, so it reports what rendering latched since the previous read — and the fifth-sprite report only records while F is clear. A program that never reads status stops being told about overflow; a program that reads it at the wrong moment sees yesterday's flags. The verification pins these behaviours: the overlapping pair reads $A0 (frame + coincidence), the five-on-a-line placement still reads $A0 because F blocks the report, and the next read shows $EB — frame, fifth-sprite entry 11, coincidence — once the flags are clear.
+
+AF, BC, DE and HL are clobbered. Ten bytes of stack are needed at the deepest point including the direct call. The caller owns the VDP address latch, register configuration and R1 image for the whole call; an interrupt that issues control-port writes between the two bytes of a register write or address latch changes what the pair selects. Disable or coordinate every VDP user; DI alone does not mask a console NMI.
+
+## Fit it into your renderer
+
+Keep the game object separate from its SAT entry. World position, behaviour and collision do not need to fit Y/X/attribute bytes; subtract the camera, clip, then narrow to the hardware fields. Changing an entry's X is a one-byte write — that is the hardware sprite advantage — but the four-per-line rule means a crowded scanline needs entry reordering or fewer, larger sprites, not hope.
+
+The Y coordinate wraps: Y=255 displays on lines 0–7, which the verification exercises deliberately. The early clock exists for sprites sliding in from the left edge. X has no early-clock equivalent on the right — a sprite at X=250 simply hangs off-screen.
+
+## What was checked
+
+All **24 calls** completed on this ColecoVision target: blank, both pattern uploads, fourteen placements (overlap, left edge, early clock, Y=255 wrap, right edge, transparent colour 0, five on one line, two 16x16 quadrant placements), three size changes, three status reads and a hide. After each call the observer compares the full 16 KiB of VRAM, the public inputs and ports, acceptance, write count, the R1 image, CPU guards and the untouched source block; five full native frames are compared pixel-for-pixel with an independent compositor implementing the manual's rules, borders included.
+
+Two completed faulty builds are also executed and rejected: one makes placement read the pattern name as the attribute byte, the other shifts the 16x16 quadrant mask from $FC to $F8. The quadrant control also demonstrates that a wrong pattern base can erase sprite coincidence entirely — the faulty build's status flags legitimately differ, which is why the status expectations pin only the correct kernel.
+
+The qualification is this original reset diagnostic in the selected Emu198x 0.48.8 default machine/video configuration, built with Asm198x 0.0.90. It establishes these VRAM writes and this native picture. Original hardware, stock-OS loading, concurrent interrupt use and frame throughput remain separate checks.
+
+- [Calling contract, ports, sources and alternatives](https://github.com/code198x/code-samples/blob/e0492b2be95f2bda/cross-platform/patterns/rendering/tms-sprites/README.md)
+- [Complete caller and retained execution evidence](https://github.com/code198x/code-samples/tree/e0492b2be95f2bda/coleco-colecovision/patterns/assembly/rendering/hardware-sprites)
+- [Sprite family and other machines](/patterns/cross-platform/rendering/sprites/)
+
+## When not to use this
+
+Do not draw the scenery with sprites: anything attached to the world belongs in the name table, which the sprite layer composites over for free. When a shared picture appears in many cells, [custom characters](/patterns/colecovision/assembly/rendering/custom-glyphs/) installs it once and selects per cell. When the view scrolls or a changed patch of map needs redrawing, the [tile region](/patterns/colecovision/assembly/rendering/tile-region/) routine moves name-table bytes, not SAT entries. And when a scene needs more than four sprites on a scanline, no variant of this component fixes it — reordering entries, splitting objects across lines or multiplexing is a design decision, and the [sprite family](/patterns/cross-platform/rendering/sprites/) shows the shapes it can take.
+
+The single colour per entry is a hardware rule, not a limitation of this code: a multicolour object costs multiple SAT entries, and the four-per-line budget collects them on every scanline they share.
