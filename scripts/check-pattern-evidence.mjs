@@ -107,11 +107,14 @@ export const recordsForFamily = (slug, samples) => {
 };
 
 // The shapes a retained record can take. An oracle record carries the
-// completed builds it judges -- a `variants` object, or a `positive` section
-// beside a `fault` section -- at least one of which records fault counts. A
-// recorded-inputs record lists topics/cases rather than a live run. Anything
-// else naming a machine is a session record. Exported for the tier assigner,
-// which shares this one classification with the floor check.
+// completed builds it judges -- a `variants` object, a `positive` section
+// beside a `fault` section, or a `negative_control` / rejected mutant whose
+// record shows a deliberately faulty build being caught. A recorded-inputs
+// record lists topics/cases rather than a live run. A live run that names
+// its target but no machine identity (host-side or snapshot-start records)
+// is still a session. Anything else naming a machine is a session too.
+// Exported for the tier assigner, which shares this one classification with
+// the floor check.
 export const variantSections = (r) => {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   if (r.variants && typeof r.variants === 'object' && !Array.isArray(r.variants)) {
@@ -130,6 +133,11 @@ export const classify = (r) => {
       && Object.keys(v).some((k) => /fault|mismatch/i.test(k)))) {
     return 'oracle';
   }
+  if (r && typeof r === 'object' && !Array.isArray(r)
+    && (('negative_control' in r && r.negative_control)
+      || r.extra_word_mutant_rejected === true)) {
+    return 'oracle';
+  }
   if (Array.isArray(r) || (r && typeof r === 'object'
     && ('topic' in r || ('cases' in r && 'language' in r)))) {
     return 'inputs';
@@ -138,8 +146,18 @@ export const classify = (r) => {
     && ['machine_id', 'system', 'machine'].some((k) => k in r)) {
     return 'session';
   }
+  if (r && typeof r === 'object' && r.status === 'passed'
+    && typeof r.target === 'string' && r.target) {
+    return 'session';
+  }
   return null;
 };
+
+// Behaviour strength: an oracle record is a live run plus fault controls, a
+// session record is a live run, an inputs record proves structure only. A
+// claim is floored at its own tier, so a family page may claim the weakest
+// tier its ports actually reach.
+const TIER_RANK = { inputs: 0, session: 1, oracle: 2 };
 
 const main = () => {
   const samples = samplesRoot();
@@ -215,7 +233,8 @@ const main = () => {
         continue;
       }
       const actual = classify(parsed);
-      if (actual !== claim) {
+      if (claim !== 'documented'
+        && (actual === null || TIER_RANK[actual] < TIER_RANK[claim])) {
         problems.push(`${file}: claims ${claim} but the retained record is ${actual ?? 'unclassifiable'} (${record})`);
       }
     }
