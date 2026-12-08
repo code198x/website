@@ -58,7 +58,7 @@ test('first editor exports edits and takes a readable error back to the correct 
   await source.fill(original.replace('ld a,2', 'ld a,not_a_label'));
   await drawer.locator('summary').click();
   await page.locator('.sandbox-run').click();
-  await expect(page.locator('.sandbox-diagnostics')).toHaveText('Line 6: undefined symbol `not_a_label`');
+  await expect(page.locator('.sandbox-diagnostics')).toHaveText("Line 6: Symbol 'not_a_label' is undefined");
   await expect(page.locator('.sandbox-diagnostics')).not.toContainText('expansion_frames');
   expect((await new AxeBuilder({ page }).include('.sandbox').analyze()).violations).toEqual([]);
   const editLine = page.getByRole('button', { name: 'Edit line 6', exact: true });
