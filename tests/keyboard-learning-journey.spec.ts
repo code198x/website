@@ -43,7 +43,7 @@ test('keyboard menu closes, releases the page and works after navigation', async
   await tabTo(page, toggle);
   await page.keyboard.press('Enter');
   await expect(page.locator('main')).toHaveJSProperty('inert', true);
-  const systems = page.locator('.site-menu a[href="/systems"]');
+  const systems = page.locator('.site-menu .systems-toggle');
   await tabTo(page, systems);
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
@@ -53,7 +53,10 @@ test('keyboard menu closes, releases the page and works after navigation', async
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.site-menu')))).toBe(false);
   await tabTo(page, toggle, true);
   await page.keyboard.press('Space');
+  // Systems expands in place; its directory link is the way to the page.
   await tabTo(page, systems);
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.locator('#systems-panel-menu a[href="/systems"]'));
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/systems\/?$/);
   await expect(page.locator('main')).toHaveJSProperty('inert', false);

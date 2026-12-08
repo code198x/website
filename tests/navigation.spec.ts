@@ -10,14 +10,16 @@ test('mobile menu remains usable after client navigation and closes with Escape'
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   // The page behind the open menu is out of reach.
   await expect(page.locator('main')).toHaveJSProperty('inert', true);
-  await menu.getByRole('link', { name: 'Systems', exact: true }).click();
+  // Systems expands in place; its directory link is the way to the page.
+  await menu.getByRole('button', { name: 'Systems', exact: true }).click();
+  await menu.locator('#systems-panel-menu a[href="/systems"]').click();
   await expect(page).toHaveURL(/\/systems\/?$/);
   await expect(page.locator('main')).toHaveJSProperty('inert', false);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   // The section the reader is in is marked current, in the menu as in the bar.
-  await expect(menu.getByRole('link', { name: 'Systems', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(menu.getByRole('button', { name: 'Systems', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toBeFocused();
@@ -40,9 +42,9 @@ for (const width of [1280, 1101, 1100, 1000, 900, 861, 860, 600]) {
     const toggle = bar.getByRole('button', { name: 'Menu', exact: true });
     if (await toggle.isVisible()) {
       await toggle.click();
-      await expect(page.locator('.site-menu').getByRole('link', { name: 'Systems', exact: true })).toBeVisible();
+      await expect(page.locator('.site-menu').getByRole('button', { name: 'Systems', exact: true })).toBeVisible();
     } else {
-      await expect(bar.locator('.nav-links').getByRole('link', { name: 'Systems', exact: true })).toBeVisible();
+      await expect(bar.locator('.nav-links').getByRole('button', { name: 'Systems', exact: true })).toBeVisible();
     }
   });
 }
@@ -54,7 +56,7 @@ for (const width of [390, 1000]) {
     await page.goto('/about/');
     const toggle = page.getByRole('banner').getByRole('button', { name: 'Menu', exact: true });
     await toggle.click();
-    await expect(page.locator('.site-menu').getByRole('link', { name: 'Systems', exact: true })).toBeVisible();
+    await expect(page.locator('.site-menu').getByRole('button', { name: 'Systems', exact: true })).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('.site-menu')).toBeHidden();
