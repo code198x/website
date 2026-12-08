@@ -104,10 +104,12 @@ export const SURFACE_LIGHT = '#f5e2d8';
 export const SURFACE_DARK = '#3d2c21';
 
 /**
- * The paper ground (family-visual-identity.md §3a). A spot ink is derived
- * against this: the darkest light surface text on the page meets.
+ * The derivation surface (family-visual-identity.md §3a): the panel, which is
+ * the darkest light surface text meets now that the page is white. A spot ink
+ * derived against it clears the floor on the page as well. Matches the kit's
+ * --h-ground, which --h-derive-on-light aliases.
  */
-export const PAPER = '#f6f4ee';
+export const DERIVE_ON_LIGHT = '#f6f6f4';
 
 /**
  * Build the `--ink-l` / `--ink-d` custom-property pair for a brand colour,
@@ -177,7 +179,7 @@ export function whiteSafeFill(color: string): string {
  */
 export function spotStyle(primaryHex?: string): string {
   if (!primaryHex || !/^#[0-9a-fA-F]{6}$/.test(primaryHex)) return '';
-  return `--h-spot: ${whiteSafeFill(primaryHex)}; --h-spot-ink: ${accessibleInk(primaryHex, PAPER)}`;
+  return `--h-spot: ${whiteSafeFill(primaryHex)}; --h-spot-ink: ${accessibleInk(primaryHex, DERIVE_ON_LIGHT)}`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { load } from 'js-yaml';
-import { spotStyle, contrastRatio, PAPER } from './contrast';
+import { spotStyle, contrastRatio, DERIVE_ON_LIGHT } from './contrast';
 import { primaryColour, type MachineColour } from './machine-colours';
 
 const read = (style: string, name: string) => style.match(new RegExp(`${name}: (#[0-9a-f]{6})`, 'i'))?.[1] ?? '';
@@ -12,9 +12,9 @@ describe('spotStyle', () => {
     expect(spotStyle('firebrick')).toBe('');
   });
 
-  it.each(['#ff6600', '#e30613', '#4a4dff', '#cc0000', '#f2d22e'])('derives a readable spot from %s', (hex) => {
+  it.each(['#ff6600', '#e30613', '#4a4dff', '#cc0000', '#ffcb05'])('derives a readable spot from %s', (hex) => {
     const style = spotStyle(hex);
-    expect(contrastRatio(read(style, '--h-spot-ink'), PAPER)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(read(style, '--h-spot-ink'), DERIVE_ON_LIGHT)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#ffffff', read(style, '--h-spot'))).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -40,7 +40,7 @@ describe.each(LAUNCH)('%s curated spot ink', (id) => {
     const primary = primaryColour(data.colours);
     expect(primary, `${id} has no primary colour`).toBeDefined();
     const style = spotStyle(primary!.hex);
-    expect(contrastRatio(read(style, '--h-spot-ink'), PAPER)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(read(style, '--h-spot-ink'), DERIVE_ON_LIGHT)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#ffffff', read(style, '--h-spot'))).toBeGreaterThanOrEqual(4.5);
   });
 });

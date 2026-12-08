@@ -43,8 +43,8 @@ test('a Spectrum lesson takes the Spectrum spot ink at the root', async ({ page 
 test('prediction panel is yellow with readable ink', async ({ page }) => {
   await page.goto(GATE[0]);
   const q = page.locator('.question').first();
-  expect(await q.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(242, 210, 46)');
-  expect(await q.locator('.question-prompt').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(27, 26, 23)');
+  expect(await q.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 203, 5)');
+  expect(await q.locator('.question-prompt').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(22, 22, 22)');
   // Spot reds measure ~4.3:1 on the yellow; inside the panel the accent is ink.
   const { accent, ink } = await q.evaluate((el) => {
     const cs = getComputedStyle(el);
