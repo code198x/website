@@ -36,7 +36,7 @@ for (const path of GATE) {
 test('a Spectrum lesson takes the Spectrum spot ink at the root', async ({ page }) => {
   await page.goto(GATE[0]);
   const root = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h-accent-ink').trim());
-  expect(root).not.toBe('#a93800'); // not the Code198x project colour: the machine wins
+  expect(root).not.toBe('#b92c23'); // not the Code198x project colour: the machine wins
   expect(root).toMatch(/^#[0-9a-f]{6}$/i);
 });
 
