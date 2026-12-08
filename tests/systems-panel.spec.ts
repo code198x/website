@@ -34,7 +34,7 @@ test.describe('Systems panel under the bar', () => {
     await page.locator('.nav-links .systems-toggle').click();
     const panel = page.locator('#systems-panel');
     await expect(panel.locator('.systems-live > li').first()).toBeVisible();
-    const total = Number(await panel.getByRole('searchbox').getAttribute('data-total'));
+    const total = Number(await panel.getByRole('searchbox').getAttribute('data-systems-total'));
     expect(total).toBeGreaterThan(100);
     // Whatever the catalogue grows to, the panel links to a few dozen pages.
     expect(await panel.locator('a[href^="/systems/"]').count()).toBeLessThan(40);
