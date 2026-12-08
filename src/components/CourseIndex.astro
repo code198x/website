@@ -1,41 +1,109 @@
 ---
 /**
- * A course's stages, grouped by arc where it has arcs, each with the learner's
- * progress: passed, answer shown, skipped, or not started. Progress lives in
- * the browser (src/lib/course-progress.ts), so the states are filled in there;
- * with storage blocked the list still works and shows none. A start link
- * points at the first stage not yet passed.
+ * A course's front page: what you'll make, the projects (arcs) with their
+ * stages as a path, and an informal skill tree, where each stage's skill
+ * sits on its family-wide branch and lights up when the stage is passed.
+ *
+ * Progress lives in the browser (src/lib/course-progress.ts), so states are
+ * filled in there; with storage blocked the page still works and shows none.
+ * Planned stages are listed, greyed, without links.
  */
-interface Stage { id: string; title: string; arc?: string; href: string }
+import { BRANCHES, type Branch } from '../lib/courses';
+
+interface Stage { id: string; title: string; arc?: string; skill: string; branch: Branch; planned: boolean; href?: string }
+interface Arc { id: string; name: string; strap: string; picture?: string }
 interface Props {
+  title: string;
+  strap: string;
   /** The course's skill-tree id, which progress is stored under. */
   course: string;
-  arcs: { id: string; name: string; strap: string }[];
+  arcs: Arc[];
   stages: Stage[];
+  leadsTo?: { title: string; strap: string; picture?: string; href?: string };
 }
-const { course, arcs, stages } = Astro.props;
-const groups = arcs.length
-  ? arcs.map((arc) => ({ arc, stages: stages.filter((stage) => stage.arc === arc.id) })).filter((group) => group.stages.length)
-  : [{ arc: undefined, stages }];
+const { title, strap, course, arcs, stages, leadsTo } = Astro.props;
+const built = stages.filter((stage) => !stage.planned);
+const first = built[0];
+const projects = arcs.length
+  ? arcs.map((arc, at) => ({ arc, at, stages: stages.filter((stage) => stage.arc === arc.id) }))
+  : [{ arc: undefined, at: 0, stages }];
 const numberOf = (stage: Stage) => stages.indexOf(stage) + 1;
+const used = (Object.keys(BRANCHES) as Branch[]).filter((branch) => stages.some((stage) => stage.branch === branch));
 ---
 
-<div class="course-index" data-course={course}>
-  <p class="course-start"><a class="control course-start-link" href={stages[0].href} data-first={stages[0].href}>Start with {stages[0].title}</a></p>
-  {groups.map(({ arc, stages: inArc }) => (
-    <section class="course-arc">
-      {arc && <h2>{arc.name}</h2>}
-      {arc && <p class="course-arc-strap">{arc.strap}</p>}
-      <ol class="course-stages">
-        {inArc.map((stage) => (
-          <li value={numberOf(stage)} data-stage={stage.id} data-href={stage.href} data-title={stage.title}>
-            <a href={stage.href}>{stage.title}</a>
-            <span class="course-stage-state" aria-live="off"></span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  ))}
+<div class="ci" data-course={course}>
+  <header class="ci-hero">
+    <div class="ci-hero-text">
+      <p class="ci-eyebrow">A course · {stages.length} stages in {projects.length} projects</p>
+      <h1>{title}</h1>
+      <p class="ci-strap">{strap}</p>
+      <div class="ci-meter" role="img" aria-label={`Progress: 0 of ${built.length} stages passed`} data-built={built.length}>
+        <span class="ci-meter-fill"></span>
+      </div>
+      <p class="ci-meter-text"><span class="ci-passed">0</span> of {built.length} stages passed{built.length < stages.length && ` · ${stages.length - built.length} more on the way`}</p>
+      {first && <a class="ci-start" href={first.href} data-first={first.href}>Start with {first.title}</a>}
+    </div>
+    <ul class="ci-hero-screens" aria-label="What you'll make">
+      {projects.filter(({ arc }) => arc?.picture).map(({ arc }) => (
+        <li><img src={arc!.picture} alt={`${arc!.name}, finished`} width="352" height="296" loading="eager" /><span>{arc!.name}</span></li>
+      ))}
+    </ul>
+  </header>
+
+  <section class="ci-projects" aria-labelledby="ci-projects-heading">
+    <h2 id="ci-projects-heading" class="ci-section-heading">The projects</h2>
+    {projects.map(({ arc, at, stages: inArc }) => (
+      <article class="ci-arc" data-arc={arc?.id}>
+        {arc?.picture && <img class="ci-arc-picture" src={arc.picture} alt="" width="352" height="296" loading="lazy" />}
+        <div class="ci-arc-body">
+          {arc && <p class="ci-eyebrow">Project {at + 1}</p>}
+          {arc && <h3>{arc.name}</h3>}
+          {arc && <p class="ci-arc-strap">{arc.strap}</p>}
+          <ol class="ci-path">
+            {inArc.map((stage) => (
+              <li class="ci-step" data-stage={stage.id} data-planned={stage.planned ? 'true' : undefined} data-href={stage.href} data-title={stage.title}>
+                <span class="ci-step-number" aria-hidden="true">{numberOf(stage)}</span>
+                {stage.href ? <a href={stage.href}>{stage.title}</a> : <span class="ci-step-title">{stage.title}</span>}
+                <span class="ci-step-state">{stage.planned ? 'Coming soon' : ''}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </article>
+    ))}
+  </section>
+
+  <section class="ci-tree" aria-labelledby="ci-tree-heading">
+    <h2 id="ci-tree-heading" class="ci-section-heading">Your skill tree</h2>
+    <p class="ci-tree-intro">Every stage adds a skill, and every skill grows a branch. The same branches run through every game, on every machine, on Code198x, so what you learn here keeps growing. Pass a stage and its skill lights up.</p>
+    {leadsTo && (
+      <div class="ci-leads">
+        {leadsTo.picture && <img src={leadsTo.picture} alt={`${leadsTo.title}, in play`} width="352" height="296" loading="lazy" />}
+        <div>
+          <p class="ci-eyebrow">Where it leads</p>
+          <h3>{leadsTo.href ? <a href={leadsTo.href}>{leadsTo.title}</a> : leadsTo.title}</h3>
+          <p>{leadsTo.strap}</p>
+          <p class="ci-leads-uses">It grows the same branches: {used.map((branch) => BRANCHES[branch].name).join(', ')}.</p>
+        </div>
+      </div>
+    )}
+    <div class="ci-branches">
+      {used.map((branch) => (
+        <section class={`ci-branch ci-colour-${BRANCHES[branch].colour}`} aria-label={BRANCHES[branch].name}>
+          <ol class="ci-skills">
+            {stages.filter((stage) => stage.branch === branch).map((stage) => (
+              <li class="ci-skill" data-stage={stage.id} data-planned={stage.planned ? 'true' : undefined}>
+                <span class="ci-node" aria-hidden="true"></span>
+                <span class="ci-skill-name">{stage.skill}</span>
+                <span class="visually-hidden ci-skill-state"></span>
+              </li>
+            ))}
+          </ol>
+          <h3 class="ci-branch-name">{BRANCHES[branch].name}</h3>
+        </section>
+      ))}
+    </div>
+  </section>
 </div>
 
 <script>
@@ -43,19 +111,34 @@ const numberOf = (stage: Stage) => stages.indexOf(stage) + 1;
 
   const LABELS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
 
-  for (const root of document.querySelectorAll<HTMLElement>('.course-index')) {
+  for (const root of document.querySelectorAll<HTMLElement>('.ci')) {
     const course = root.dataset.course!;
     const progress = pageProgress();
-    let firstUnpassed: HTMLElement | undefined;
+    let passed = 0;
     let anyStarted = false;
-    for (const item of root.querySelectorAll<HTMLElement>('li[data-stage]')) {
-      const state = progress.stage(course, item.dataset.stage!);
-      item.dataset.state = state ?? 'not-started';
-      item.querySelector('.course-stage-state')!.textContent = state ? LABELS[state] : '';
+    let firstUnpassed: HTMLElement | undefined;
+    for (const step of root.querySelectorAll<HTMLElement>('.ci-step')) {
+      if (step.dataset.planned) continue;
+      const state = progress.stage(course, step.dataset.stage!);
+      step.dataset.state = state ?? 'not-started';
+      step.querySelector('.ci-step-state')!.textContent = state ? LABELS[state] : '';
       if (state) anyStarted = true;
-      if (state !== 'passed' && !firstUnpassed) firstUnpassed = item;
+      if (state === 'passed') passed++;
+      else firstUnpassed ??= step;
     }
-    const start = root.querySelector<HTMLAnchorElement>('.course-start-link')!;
+    for (const skill of root.querySelectorAll<HTMLElement>('.ci-skill')) {
+      if (skill.dataset.planned) { skill.querySelector('.ci-skill-state')!.textContent = '(coming soon)'; continue; }
+      const state = progress.stage(course, skill.dataset.stage!);
+      skill.dataset.state = state ?? 'not-started';
+      skill.querySelector('.ci-skill-state')!.textContent = state === 'passed' ? '(learned)' : '(not yet)';
+    }
+    const meter = root.querySelector<HTMLElement>('.ci-meter')!;
+    const total = Number(meter.dataset.built);
+    meter.style.setProperty('--done', String(total ? passed / total : 0));
+    meter.setAttribute('aria-label', `Progress: ${passed} of ${total} stages passed`);
+    root.querySelector('.ci-passed')!.textContent = String(passed);
+    const start = root.querySelector<HTMLAnchorElement>('.ci-start');
+    if (!start) continue;
     if (!firstUnpassed) {
       start.textContent = 'Every stage passed';
       start.removeAttribute('href');
@@ -67,10 +150,75 @@ const numberOf = (stage: Stage) => stages.indexOf(stage) + 1;
 </script>
 
 <style>
-  .course-arc h2 { margin-bottom: 0.25rem; }
-  .course-arc-strap { margin-top: 0; max-width: 60ch; }
-  .course-stages { padding-left: 1.5rem; }
-  .course-stages li { margin-block: 0.35rem; }
-  .course-stage-state { margin-left: 0.5rem; font-size: 0.85rem; color: var(--text-muted, #555); }
-  .course-stages li[data-state='passed'] .course-stage-state::before { content: '✓ '; }
+  .ci {
+    --zx-black: #000; --zx-blue: #0000d7; --zx-red: #d70000; --zx-magenta: #d700d7;
+    --zx-green: #00d700; --zx-cyan: #00d7d7; --zx-yellow: #d7d700; --zx-white: #d7d7d7;
+    --ci-ink: #1d1d1f; --ci-muted: #5c5c66; --ci-rule: #d9d6cf;
+  }
+  .ci img { image-rendering: pixelated; display: block; height: auto; }
+  .ci-eyebrow { margin: 0 0 0.25rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ci-muted); }
+  .ci-section-heading { font-size: 1.6rem; margin: 3rem 0 1rem; }
+
+  /* Hero: the course and what you'll make */
+  .ci-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2.5rem; align-items: center; }
+  .ci-hero h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); margin: 0.2rem 0 0.75rem; }
+  .ci-strap { font-size: 1.15rem; max-width: 42ch; margin: 0 0 1.25rem; }
+  .ci-meter { --done: 0; position: relative; height: 0.9rem; max-width: 26rem; background: repeating-linear-gradient(90deg, #ece9e2 0 calc(100% / 8 - 2px), transparent 0 calc(100% / 8)); border: 2px solid var(--ci-ink); }
+  .ci-meter-fill { position: absolute; inset: 0; width: calc(var(--done) * 100%); background: linear-gradient(90deg, var(--zx-red) 0 25%, var(--zx-yellow) 0 50%, var(--zx-green) 0 75%, var(--zx-cyan) 0); transition: width 0.4s ease; }
+  .ci-meter-text { margin: 0.4rem 0 1.25rem; font-size: 0.9rem; color: var(--ci-muted); }
+  .ci-start { display: inline-block; padding: 0.7rem 1.2rem; background: var(--ci-ink); color: #fff; font-weight: 700; text-decoration: none; box-shadow: 4px 4px 0 var(--zx-red); }
+  .ci-start:hover, .ci-start:focus-visible { box-shadow: 6px 6px 0 var(--zx-cyan); }
+  .ci-start:not([href]) { box-shadow: 4px 4px 0 var(--zx-green); }
+  .ci-hero-screens { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .ci-hero-screens li { position: relative; }
+  .ci-hero-screens img { width: 100%; border: 3px solid var(--ci-ink); }
+  .ci-hero-screens span { position: absolute; left: 0.5rem; bottom: 0.5rem; padding: 0.1rem 0.4rem; background: var(--ci-ink); color: #fff; font-size: 0.8rem; font-weight: 700; }
+
+  /* Projects: each arc with its picture and its stages as a path */
+  .ci-arc { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 1.75rem; padding: 1.5rem 0; border-top: 1px solid var(--ci-rule); }
+  .ci-arc-picture { width: 100%; border: 3px solid var(--ci-ink); }
+  .ci-arc h3 { font-size: 1.4rem; margin: 0 0 0.25rem; }
+  .ci-arc-strap { margin: 0 0 1rem; max-width: 60ch; }
+  .ci-path { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .ci-step { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.7rem 0.35rem 0.35rem; border: 2px solid var(--ci-ink); background: #fff; }
+  .ci-step a { color: inherit; font-weight: 600; text-decoration: none; }
+  .ci-step a:hover { text-decoration: underline; }
+  .ci-step-number { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; background: var(--ci-ink); color: #fff; font-size: 0.85rem; font-weight: 700; }
+  .ci-step-state { font-size: 0.75rem; color: var(--ci-muted); }
+  .ci-step-state:empty { display: none; }
+  .ci-step[data-state='passed'] { border-color: var(--zx-green); }
+  .ci-step[data-state='passed'] .ci-step-number { background: var(--zx-green); color: #000; }
+  .ci-step[data-state='shown'] .ci-step-number, .ci-step[data-state='skipped'] .ci-step-number { background: var(--zx-yellow); color: #000; }
+  .ci-step[data-planned] { border-style: dashed; border-color: #a8a59d; color: var(--ci-muted); background: transparent; }
+  .ci-step[data-planned] .ci-step-number { background: #a8a59d; }
+
+  /* Skill tree: branches grow upwards, one skill per stage */
+  .ci-tree-intro { max-width: 65ch; }
+  .ci-leads { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 1.5rem; align-items: center; margin: 1.5rem 0 0; padding: 1.25rem; background: #000; color: #fff; border: 3px solid var(--ci-ink); }
+  .ci-leads img { width: 100%; }
+  .ci-leads .ci-eyebrow { color: var(--zx-yellow); }
+  .ci-leads h3 { margin: 0 0 0.25rem; font-size: 1.5rem; }
+  .ci-leads a { color: #fff; }
+  .ci-leads-uses { font-size: 0.9rem; color: #c8c8c8; }
+  .ci-branches { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 2rem 1.25rem; align-items: end; padding: 1.75rem 0 0.5rem; }
+  .ci-branch { --branch: var(--zx-white); display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
+  .ci-colour-cyan { --branch: var(--zx-cyan); } .ci-colour-magenta { --branch: var(--zx-magenta); }
+  .ci-colour-green { --branch: var(--zx-green); } .ci-colour-red { --branch: var(--zx-red); }
+  .ci-colour-yellow { --branch: var(--zx-yellow); } .ci-colour-blue { --branch: var(--zx-blue); }
+  .ci-colour-white { --branch: #9a9a9a; }
+  .ci-skills { list-style: none; margin: 0; padding: 0 0 0.5rem; display: flex; flex-direction: column-reverse; gap: 0.6rem; position: relative; }
+  .ci-skills::before { content: ''; position: absolute; left: 0.6rem; top: -0.75rem; bottom: 0; width: 3px; background: var(--branch); }
+  .ci-skill { display: flex; align-items: center; gap: 0.6rem; position: relative; font-size: 0.95rem; line-height: 1.25; }
+  .ci-node { flex: none; width: 1.3rem; height: 1.3rem; border: 3px solid var(--branch); background: #fff; position: relative; z-index: 1; }
+  .ci-skill[data-state='passed'] .ci-node { background: var(--branch); box-shadow: 0 0 0 3px #fff, 0 0 10px 2px var(--branch); }
+  .ci-skill[data-state='passed'] .ci-skill-name { font-weight: 700; }
+  .ci-skill[data-planned] { color: var(--ci-muted); }
+  .ci-skill[data-planned] .ci-node { border-style: dashed; }
+  .ci-branch-name { margin: 0; padding: 0.45rem 0.6rem; border-top: 3px solid var(--branch); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; background: #f3f1ec; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 52rem) {
+    .ci-hero, .ci-arc, .ci-leads { grid-template-columns: 1fr; }
+    .ci-arc-picture { max-width: 18rem; }
+  }
 </style>

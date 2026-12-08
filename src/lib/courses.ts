@@ -16,9 +16,39 @@ export interface CourseData {
   strap: string;
   tree: string;
   draft: boolean;
-  arcs: { id: string; name: string; strap: string }[];
-  stages: { id: string; title: string; arc?: string; check: string }[];
+  arcs: { id: string; name: string; strap: string; picture?: string }[];
+  stages: Stage[];
+  leadsTo?: { title: string; strap: string; picture?: string; href?: string };
 }
+
+export interface Stage {
+  id: string;
+  title: string;
+  arc?: string;
+  skill: string;
+  branch: Branch;
+  planned: boolean;
+  check?: string;
+}
+
+/** The family-wide skill branches, in the order a course's skill tree shows them, with a Spectrum colour each. */
+export const BRANCHES = {
+  drawing: { name: 'Drawing the screen', colour: 'cyan' },
+  words: { name: 'Words and text', colour: 'magenta' },
+  data: { name: 'Where the data lives', colour: 'green' },
+  numbers: { name: 'Numbers', colour: 'red' },
+  rules: { name: 'Rules and their order', colour: 'yellow' },
+  input: { name: 'Input', colour: 'blue' },
+  moving: { name: 'Moving in real time', colour: 'green' },
+  sound: { name: 'Sound', colour: 'magenta' },
+  time: { name: 'Time and coordination', colour: 'yellow' },
+  world: { name: 'Reading a world', colour: 'green' },
+  minds: { name: 'Minds', colour: 'red' },
+  interfaces: { name: 'Interfaces', colour: 'cyan' },
+  system: { name: 'The system underneath', colour: 'blue' },
+  beyond: { name: 'Beyond the machine', colour: 'white' },
+} as const;
+export type Branch = keyof typeof BRANCHES;
 
 export interface Place {
   system: string;
@@ -57,6 +87,7 @@ export const stagePageId = (place: Place, stage: string) => `${place.system}/${p
 export function problemsWith(place: Place, data: CourseData, pageIds: Set<string>, root = process.cwd()): string[] {
   const problems: string[] = [];
   for (const stage of data.stages) {
+    if (stage.planned || !stage.check) continue;
     const folder = path.resolve(root, 'src/courses', stage.check);
     const named = `${place.course} stage ${stage.id}`;
     if (!fs.existsSync(path.join(folder, 'check.ts'))) problems.push(`${named}: no check.ts in src/courses/${stage.check}`);

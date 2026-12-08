@@ -28,6 +28,7 @@ export async function getStaticPaths() {
     const params = { system: place.system, track: place.track, course: servedSlug(place, data) };
     paths.push({ params: { ...params, stage: undefined }, props: { place, data } });
     data.stages.forEach((stage, at) => {
+      if (stage.planned) return;
       const page = pages.find((candidate) => candidate.id === stagePageId(place, stage.id))!;
       paths.push({
         params: { ...params, stage: stage.arc ? `${stage.arc}/${stage.id}` : stage.id },
@@ -58,8 +59,11 @@ const crumbs = [
 
 const stage = at === undefined ? undefined : data.stages[at];
 const arc = stage?.arc ? data.arcs.find((candidate) => candidate.id === stage.arc) : undefined;
-const previous = at === undefined || at === 0 ? undefined : data.stages[at - 1];
-const next = at === undefined ? undefined : data.stages[at + 1];
+// Links run between built stages, past any that are still planned.
+const built = data.stages.filter((item) => !item.planned);
+const position = stage ? built.indexOf(stage) : -1;
+const previous = position > 0 ? built[position - 1] : undefined;
+const next = position >= 0 ? built[position + 1] : undefined;
 const hrefOf = (target: { id: string; arc?: string }) => stageHref(place, data, target);
 const { Content } = page ? await render(page) : { Content: undefined };
 const draftNote = data.draft ? 'A draft course: it builds only in development, at this -draft address, until it replaces the published module.' : undefined;
@@ -76,7 +80,7 @@ const draftNote = data.draft ? 'A draft course: it builds only in development, a
       <div class="stage-explanation">
         <Content />
       </div>
-      <CourseStage course={data.tree} stage={stage.id} check={stage.check} next={next ? hrefOf(next) : undefined}>
+      <CourseStage course={data.tree} stage={stage.id} check={stage.check!} next={next ? hrefOf(next) : undefined}>
         <p slot="answer" set:html={inlineMarkdown(page.data.answer)} />
       </CourseStage>
       <nav class="stage-pager" aria-label="Stages">
@@ -89,10 +93,9 @@ const draftNote = data.draft ? 'A draft course: it builds only in development, a
 ) : (
   <Layout title={data.title} description={data.strap} breadcrumbs={[...crumbs, { label: data.title }]} noindex={data.draft}>
     <PageFrame as="article">
-      <h1>{data.title}</h1>
-      <p class="course-strap">{data.strap}</p>
       {draftNote && <p class="stage-draft">{draftNote}</p>}
-      <CourseIndex course={data.tree} arcs={data.arcs} stages={data.stages.map((item) => ({ ...item, href: hrefOf(item) }))} />
+      <CourseIndex title={data.title} strap={data.strap} course={data.tree} arcs={data.arcs} leadsTo={data.leadsTo}
+        stages={data.stages.map((item) => ({ ...item, href: item.planned ? undefined : hrefOf(item) }))} />
     </PageFrame>
   </Layout>
 )}

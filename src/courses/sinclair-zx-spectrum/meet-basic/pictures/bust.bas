@@ -1,0 +1,12 @@
+  10 REM Bust: a dice game for two
+  20 BORDER 4: PAPER 4: INK 0: CLS
+  30 PRINT AT 1,12; PAPER 7;" B U S T "
+  40 PRINT AT 4,2;"Ada";AT 4,24;"Alan"
+  50 PRINT AT 5,2; INK 7; BRIGHT 1;"23";AT 5,24;"31"
+  60 FOR r=8 TO 12
+  70 PRINT AT r,13; PAPER 7;"     "
+  80 NEXT r
+  90 PRINT AT 8,13; PAPER 7;CHR$ 143;AT 8,17;CHR$ 143;AT 10,15;CHR$ 143;AT 12,13;CHR$ 143;AT 12,17;CHR$ 143
+ 100 PRINT AT 16,6;"Ada's turn: 14 so far"
+ 110 PRINT AT 18,8; FLASH 1;"Roll or bank?"
+ 999 GO TO 999

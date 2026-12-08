@@ -648,6 +648,10 @@ const unitPages = defineCollection({
 // specifications/course.md ("Where a course lives") and
 // docs/plans/2026-12-08-course-pages.md.
 const stableId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+// The family-wide skill branches (code198x/docs specifications/skill-branches.toml).
+// A course's index draws each stage's skill on its branch, an informal view of
+// the skill tree.
+const skillBranch = z.enum(['moving', 'drawing', 'world', 'data', 'rules', 'input', 'numbers', 'words', 'minds', 'sound', 'time', 'interfaces', 'system', 'beyond']);
 const courses = defineCollection({
   loader: glob({ pattern: '**/course.yaml', base: 'src/content/courses' }),
   schema: z.object({
@@ -658,14 +662,33 @@ const courses = defineCollection({
     // A draft course builds only in development, at <slug>-draft, so it can
     // sit beside a published module it will replace.
     draft: z.boolean().default(false),
-    arcs: z.array(z.object({ id: stableId, name: z.string(), strap: z.string() })).default([]),
+    arcs: z.array(z.object({
+      id: stableId,
+      name: z.string(),
+      strap: z.string(),
+      // What the arc's finished program looks like: a capture under public/,
+      // made from a listing under src/courses/ (see the course's pictures folder).
+      picture: z.string().startsWith('/').optional(),
+    })).default([]),
     stages: z.array(z.object({
       id: stableId,
       title: z.string(),
       arc: stableId.optional(),
+      // The skill the stage adds, in a learner's words, and the branch it grows.
+      skill: z.string(),
+      branch: skillBranch,
+      // A planned stage is listed, greyed, but has no page or check yet.
+      planned: z.boolean().default(false),
       // The folder under src/courses/ holding the stage's check and fixtures.
-      check: z.string(),
-    })).min(1),
+      check: z.string().optional(),
+    }).refine((stage) => stage.planned || stage.check !== undefined, { message: 'A stage that isn\'t planned needs its check folder.' })).min(1),
+    // The game, demo or tool the course feeds, shown where its skills lead.
+    leadsTo: z.object({
+      title: z.string(),
+      strap: z.string(),
+      picture: z.string().startsWith('/').optional(),
+      href: z.string().startsWith('/').optional(),
+    }).optional(),
   }).refine((course) => new Set(course.stages.map((stage) => stage.id)).size === course.stages.length,
     { message: 'Two stages share an id; a stage id must be unique within its course.' })
     .refine((course) => course.stages.every((stage) => (course.arcs.length === 0) === (stage.arc === undefined)

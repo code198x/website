@@ -21,16 +21,21 @@ it('serves a draft at -draft, and addresses stages by arc and id', () => {
 });
 
 it('finds nothing wrong with a stage that has its check, start program and page', () => {
-  const stages = [{ id: 'print-at', title: 'A place on the screen', check: 'sinclair-zx-spectrum/meet-basic/print-at' }];
+  const stages = [{ id: 'print-at', title: 'A place on the screen', skill: 'Rows and columns', branch: 'drawing' as const, planned: false, check: 'sinclair-zx-spectrum/meet-basic/print-at' }];
   expect(problemsWith(place, course(stages), new Set(['sinclair-zx-spectrum/basic/meet-basic/print-at']))).toEqual([]);
 });
 
 it('names a missing check folder and a missing page', () => {
-  const stages = [{ id: 'nowhere', title: 'Nowhere', check: 'sinclair-zx-spectrum/meet-basic/nowhere' }];
+  const stages = [{ id: 'nowhere', title: 'Nowhere', skill: 'Nowhere', branch: 'rules' as const, planned: false, check: 'sinclair-zx-spectrum/meet-basic/nowhere' }];
   const problems = problemsWith(place, course(stages), new Set());
   expect(problems).toEqual(expect.arrayContaining([
     expect.stringMatching(/no check\.ts in src\/courses\/sinclair-zx-spectrum\/meet-basic\/nowhere/),
     expect.stringMatching(/no start\.bas or start\.asm/),
     expect.stringMatching(/no page at src\/content\/courses\/sinclair-zx-spectrum\/basic\/meet-basic\/nowhere\.mdx/),
   ]));
+});
+
+it('skips a planned stage, which has no check or page yet', () => {
+  const stages = [{ id: 'rattle', title: 'A sound', skill: 'BEEP', branch: 'sound' as const, planned: true }];
+  expect(problemsWith(place, course(stages), new Set())).toEqual([]);
 });
