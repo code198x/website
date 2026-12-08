@@ -1,6 +1,6 @@
 # Course pages
 
-Status: proposal, 8 December 2026. The owner decided the structure the same day; it is recorded in the docs repo's [course specification](https://github.com/code198x/docs/blob/proposal/meet-basic-fresh/specifications/course.md#where-a-course-lives) and `website.md`. This plan builds it. Meet BASIC is the first course to use it; the sprite course follows.
+Status: in progress, 8 December 2026. Tasks 1–3 built the same day: the `courses` and `course-stage-pages` collections, `src/pages/systems/[system]/[track]/[course]/[...stage].astro`, `CourseIndex.astro`, and Meet BASIC's first two arcs as a draft at `meet-basic-draft`, covered by `tests/course-pages.spec.ts`. Task 6 is done for Meet BASIC. The owner decided the structure the same day; it is recorded in the docs repo's [course specification](https://github.com/code198x/docs/blob/proposal/meet-basic-fresh/specifications/course.md#where-a-course-lives) and `website.md`. This plan builds it. Meet BASIC is the first course to use it; the sprite course follows.
 
 ## Decisions
 
@@ -13,7 +13,7 @@ Status: proposal, 8 December 2026. The owner decided the structure the same day;
 ## Tasks
 
 1. **Schema.** `modules` accepts `kind: course`. A new `courses` collection, `src/content/courses/<system>/<track>/<course>.yaml`, records the course's tree id (`basic/meet-basic-rewritten`), its arcs (id, name, strap) and its stages in order (id, title, arc, and the check folder under `src/courses/`). The build fails if a stage's check folder, `check.ts` or start program is missing, or if two stages share an id. *Verified by* schema tests with a missing folder and a duplicate id.
-2. **Stage pages.** Authored MDX at `src/content/curriculum/<system>/<track>/<course>/[<arc>/]<stage>.mdx`: what we are doing and why, the explanation, then `CourseStage` with its "Show me" answer. Neighbours (previous and next stage, across arcs) are derived from the course's order. *Verified by* a page for each stage of the first arc, and links that follow the order.
+2. **Stage pages.** Authored MDX beside the course file, `src/content/courses/<system>/<track>/<course>/<stage>.mdx`: what we are doing and why, and the explanation, with the "Show me" answer in its frontmatter; the route adds `CourseStage`. (Kept out of `src/content/curriculum/`, whose collections match file names by pattern.) Neighbours (previous and next stage, across arcs) are derived from the course's order. *Verified by* a page for each stage of the first arc, and links that follow the order.
 3. **The course index.** The module's index page lists arcs with their straps and stages, with each stage's state read from `code198x-courses` in the browser (passed, shown, skipped, not started) and a start-or-continue link. It works with storage blocked, showing no states. *Verified by* Playwright: pass a stage, return to the index, see it marked.
 4. **Test out.** `/systems/{system}/{track}/{course}/test-out/` lists every stage's challenge without its explanation, one machine running at a time; passing them all marks the course passed, as the specification says. *Verified by* Playwright on a two-stage fixture course.
 5. **Track pages.** The track landing and curriculum views show a course with its kind and arc count, derived from the catalogue. *Verified by* `npm run check:content`.

@@ -1,0 +1,76 @@
+---
+/**
+ * A course's stages, grouped by arc where it has arcs, each with the learner's
+ * progress: passed, answer shown, skipped, or not started. Progress lives in
+ * the browser (src/lib/course-progress.ts), so the states are filled in there;
+ * with storage blocked the list still works and shows none. A start link
+ * points at the first stage not yet passed.
+ */
+interface Stage { id: string; title: string; arc?: string; href: string }
+interface Props {
+  /** The course's skill-tree id, which progress is stored under. */
+  course: string;
+  arcs: { id: string; name: string; strap: string }[];
+  stages: Stage[];
+}
+const { course, arcs, stages } = Astro.props;
+const groups = arcs.length
+  ? arcs.map((arc) => ({ arc, stages: stages.filter((stage) => stage.arc === arc.id) })).filter((group) => group.stages.length)
+  : [{ arc: undefined, stages }];
+const numberOf = (stage: Stage) => stages.indexOf(stage) + 1;
+---
+
+<div class="course-index" data-course={course}>
+  <p class="course-start"><a class="control course-start-link" href={stages[0].href} data-first={stages[0].href}>Start with {stages[0].title}</a></p>
+  {groups.map(({ arc, stages: inArc }) => (
+    <section class="course-arc">
+      {arc && <h2>{arc.name}</h2>}
+      {arc && <p class="course-arc-strap">{arc.strap}</p>}
+      <ol class="course-stages">
+        {inArc.map((stage) => (
+          <li value={numberOf(stage)} data-stage={stage.id} data-href={stage.href} data-title={stage.title}>
+            <a href={stage.href}>{stage.title}</a>
+            <span class="course-stage-state" aria-live="off"></span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  ))}
+</div>
+
+<script>
+  import { pageProgress } from '../lib/course-progress';
+
+  const LABELS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
+
+  for (const root of document.querySelectorAll<HTMLElement>('.course-index')) {
+    const course = root.dataset.course!;
+    const progress = pageProgress();
+    let firstUnpassed: HTMLElement | undefined;
+    let anyStarted = false;
+    for (const item of root.querySelectorAll<HTMLElement>('li[data-stage]')) {
+      const state = progress.stage(course, item.dataset.stage!);
+      item.dataset.state = state ?? 'not-started';
+      item.querySelector('.course-stage-state')!.textContent = state ? LABELS[state] : '';
+      if (state) anyStarted = true;
+      if (state !== 'passed' && !firstUnpassed) firstUnpassed = item;
+    }
+    const start = root.querySelector<HTMLAnchorElement>('.course-start-link')!;
+    if (!firstUnpassed) {
+      start.textContent = 'Every stage passed';
+      start.removeAttribute('href');
+    } else if (anyStarted) {
+      start.href = firstUnpassed.dataset.href!;
+      start.textContent = `Carry on with ${firstUnpassed.dataset.title}`;
+    }
+  }
+</script>
+
+<style>
+  .course-arc h2 { margin-bottom: 0.25rem; }
+  .course-arc-strap { margin-top: 0; max-width: 60ch; }
+  .course-stages { padding-left: 1.5rem; }
+  .course-stages li { margin-block: 0.35rem; }
+  .course-stage-state { margin-left: 0.5rem; font-size: 0.85rem; color: var(--text-muted, #555); }
+  .course-stages li[data-state='passed'] .course-stage-state::before { content: '✓ '; }
+</style>
