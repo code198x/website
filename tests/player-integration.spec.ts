@@ -311,7 +311,7 @@ test.describe('soft navigation (Astro ClientRouter)', () => {
   test('a system page reaches the Spectrum stage from the systems index', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/systems/');
-    await page.locator('a[href="/systems/sinclair-zx-spectrum"]').first().click();
+    await page.locator('main a[href="/systems/sinclair-zx-spectrum"]').first().click();
     await expect(page.getByRole('button', { name: /Play the Spectrum/ })).toBeVisible();
   });
 
