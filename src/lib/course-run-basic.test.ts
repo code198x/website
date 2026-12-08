@@ -100,3 +100,59 @@ it('fails a listing the Spectrum would not take, before running it', () => {
   expect(result.message).toContain("wouldn't take your listing");
   expect(tested).toBe(false);
 });
+
+it('holds keys on the frames a check gives, and lets them go', () => {
+  // Counts the frames P is down, and stops counting once it has been let go.
+  const listing = '10 LET p=0: LET u=0\n20 IF INKEY$="p" THEN LET p=p+1: LET u=0: GO TO 20\n30 IF p>0 THEN LET u=u+1\n40 GO TO 20';
+  const held = seen(listing, { frames: 200, keys: [{ key: 'p', at: 20, frames: 60 }] }, (machine) => [machine.variable('p'), machine.variable('u')]);
+  expect(held.result.passed, held.result.message).toBe(true);
+  const [pressed, after] = held.reading as [number, number];
+  expect(pressed).toBeGreaterThan(0);
+  expect(after).toBeGreaterThan(0);
+  const untouched = seen(listing, { frames: 200 }, (machine) => machine.variable('p'));
+  expect(untouched.reading).toBe(0);
+});
+
+it('lets go of a key still held when the run ends', () => {
+  const { result } = seen('10 GO TO 10', { frames: 30, keys: [{ key: 'p', at: 0, frames: 1000 }] });
+  expect(result.passed, result.message).toBe(true);
+});
+
+it('refuses to hold a key the Spectrum has no single key for', () => {
+  expect(() => seen('10 GO TO 10', { frames: 10, keys: [{ key: 'pq', at: 0, frames: 5 }] })).toThrow(/can't hold/);
+});
+
+it('hears each BEEP as a note with its pitch and length', () => {
+  const { result, reading } = seen(
+    '10 PAUSE 10\n20 BEEP .2,0\n30 PAUSE 10\n40 BEEP .4,12',
+    { frames: 100, listen: true },
+    (machine) => machine.sound(),
+  );
+  expect(result.passed, result.message).toBe(true);
+  const notes = reading as { start: number; frames: number; hz: number }[];
+  expect(notes).toHaveLength(2);
+  expect(notes[0].hz).toBeGreaterThan(255);
+  expect(notes[0].hz).toBeLessThan(270);
+  expect(notes[0].frames).toBeGreaterThanOrEqual(9);
+  expect(notes[0].frames).toBeLessThanOrEqual(11);
+  expect(notes[1].hz).toBeGreaterThan(510);
+  expect(notes[1].hz).toBeLessThan(540);
+  expect(notes[1].frames).toBeGreaterThanOrEqual(19);
+  expect(notes[1].frames).toBeLessThanOrEqual(21);
+  expect(notes[1].start).toBeGreaterThan(notes[0].start + notes[0].frames);
+});
+
+it('hears nothing from a silent program', () => {
+  const { reading } = seen('10 PAUSE 50', { frames: 60, listen: true }, (machine) => machine.sound());
+  expect(reading).toEqual([]);
+});
+
+it('fails a check that asks for sound without listening, blaming the check', () => {
+  const result = runBasicStage(tools, '10 BEEP .1,0', check({
+    language: 'basic',
+    run: { frames: 20 },
+    test: (machine) => (machine.sound().length ? pass('heard') : pass('quiet')),
+  }));
+  expect(result.passed).toBe(false);
+  expect(result.message).toMatch(/fault in the check/);
+});

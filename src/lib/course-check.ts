@@ -40,6 +40,16 @@ export interface Report {
   statement: number;
 }
 
+/** One note the beeper played while a check listened. */
+export interface Note {
+  /** The frame it started in, counted from the start of the check's run. */
+  start: number;
+  /** How many frames it sounded for: 50 to a second. */
+  frames: number;
+  /** Its pitch in hertz, from the beeper's waveform. Middle C, `BEEP l,0`, is about 262. */
+  hz: number;
+}
+
 /** The machine after the learner's program has run, as a check sees it. */
 export interface StageMachine {
   /** How many frames the program ran for. */
@@ -63,6 +73,21 @@ export interface StageMachine {
   variable(name: string): BasicValue | undefined;
   /** The report a BASIC program stopped with; undefined while it is still running, or waiting at INPUT. */
   report(): Report | undefined;
+  /**
+   * The notes the beeper played during the run, in order. Only a check whose
+   * `run` has `listen: true` can ask; any other fails with a CheckProblem.
+   */
+  sound(): Note[];
+}
+
+/** A key held down during a check's run, as a player would hold it. */
+export interface HeldKey {
+  /** The key: a letter, digit or space as `answers` types it, or `enter`. */
+  key: string;
+  /** The frame to press it, counted from the start of the run (after any answers). */
+  at: number;
+  /** How many frames to hold it before letting go. */
+  frames: number;
 }
 
 export interface Check {
@@ -80,6 +105,13 @@ export interface Check {
      * punctuation on the Spectrum's keys can be typed.
      */
     answers?: string[];
+    /**
+     * Keys held during the run, so a program that polls with INKEY$ or reads
+     * the keyboard port can be driven. They act after any answers are typed.
+     */
+    keys?: HeldKey[];
+    /** Listen to the beeper during the run, so `machine.sound()` can say what it played. */
+    listen?: boolean;
   };
   test(machine: StageMachine): Result;
 }
