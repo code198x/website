@@ -4,7 +4,7 @@
 set -euo pipefail
 
 REPO="https://github.com/stevehill1981/198x-ui.git"
-REF="${UI_REF:-cd7d819a8e05036a975ef24b9431450ad38900c4}"
+REF="${UI_REF:-f42958dc0bd9560f78d06461da119a19904fba54}"
 DIR="_198x-ui"
 
 if [ -d "$DIR/.git" ]; then
