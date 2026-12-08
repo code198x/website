@@ -219,3 +219,27 @@ export function explain(finding: Finding): string {
       return `In cell ${finding.cell.column},${finding.cell.row}, ${counted(finding.pixels, 'sprite pixel')} ${finding.pixels === 1 ? 'has' : 'have'} white in the mask, so the background would show through the sprite. Make the mask black under ${finding.pixels === 1 ? 'it' : 'them'}.`;
   }
 }
+
+/**
+ * The block graphic in a cell, as its character code 128–143, or undefined if
+ * the cell's pixels aren't one of the sixteen quarter-block shapes. Screen
+ * text can't tell block graphics apart (they read as `?`), so this reads the
+ * cell's eight pixel rows: each quarter is 4 × 4 pixels, all ink or all
+ * paper. An empty cell reads as 128, like a space. The code adds 1 for the
+ * top right quarter, 2 top left, 4 bottom right and 8 bottom left.
+ */
+export function blockAt(machine: StageMachine, row: number, column: number): number | undefined {
+  const pixels = Array.from({ length: 8 }, (_, line) =>
+    machine.byte(0x4000 + ((row & 0x18) << 8) + (line << 8) + ((row & 7) << 5) + column));
+  const quarter = (lines: number[], mask: number) => {
+    const values = lines.map((line) => pixels[line] & mask);
+    if (values.every((value) => value === mask)) return 1;
+    if (values.every((value) => value === 0)) return 0;
+    return undefined;
+  };
+  const top = [0, 1, 2, 3];
+  const bottom = [4, 5, 6, 7];
+  const parts = [quarter(top, 0x0f), quarter(top, 0xf0), quarter(bottom, 0x0f), quarter(bottom, 0xf0)];
+  if (parts.some((part) => part === undefined)) return undefined;
+  return 128 + parts[0]! + 2 * parts[1]! + 4 * parts[2]! + 8 * parts[3]!;
+}
