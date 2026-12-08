@@ -31,3 +31,14 @@ Status: agreed 2 December 2026; built, in review. This is step 4b of the docs [c
 ## Checks before the pull request
 
 `npm run check`, the course-stage Playwright spec, a look at both widths with the keyboard only, and `npm run check:release` before merging.
+
+## Added on 8 December 2026: held keys and the beeper
+
+The [Meet BASIC course brief](https://github.com/code198x/docs/blob/proposal/meet-basic-fresh/platforms/sinclair-zx-spectrum/courses/meet-basic/brief.md) needs both, and the owner asked for them because later courses will too.
+
+- **Held keys.** A check's `run.keys` lists keys to hold, each with the frame to press it (counted from the start of the run, after any answers) and how many frames to hold it. Keys use the same names `answers` types, plus `enter`. A key still down when the run ends is let go. This drives programs that poll with `INKEY$`, which `answers` can't.
+- **The beeper.** With `run.listen`, the check's machine turns on its audio as soon as it exists, since a listing starts running before the check's own frames. `machine.sound()` hands back the notes it played: each note's start frame (negative if it began before the run), its length in frames and its pitch. Pitch is timed from the waveform's crossings within each frame, so a frame a note starts or ends partway through still gives the note's pitch; `BEEP .2,0` reads as one note of about ten frames at about 262 Hz. A check that asks for sound without listening fails with a message blaming the check, not the learner.
+
+Both are covered in `src/lib/course-run-basic.test.ts` on the real 48K ROM.
+
+Tape saving, the third capability the brief needs, waits for Emu198x's browser package to hand back what a `SAVE` wrote (its core already records it).
