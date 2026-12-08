@@ -87,7 +87,7 @@ for (const [name, path] of Object.entries(PAGES)) {
 
     // Paper leads: a reader who asked for dark still gets the paper ground.
     // toHaveCSS retries, so a soft navigation settling does not fail it.
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 244, 238)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

@@ -4,10 +4,10 @@ import grammar from '../syntax/sinclair-basic.tmLanguage.json';
 import {listingChanges} from './listing-changes';
 
 const highlighter=createHighlighterCore({
- themes:[{name:'lesson-paper',type:'light',colors:{'editor.foreground':'#1b1a17','editor.background':'#fcfbf8'},tokenColors:[
+ themes:[{name:'lesson-paper',type:'light',colors:{'editor.foreground':'#161616','editor.background':'#f6f6f4'},tokenColors:[
   {scope:['keyword','support.function'],settings:{foreground:'#c20000'}},
-  {scope:['constant.numeric','comment'],settings:{foreground:'#6b6559'}},
-  {scope:['string','variable'],settings:{foreground:'#1b1a17'}},
+  {scope:['constant.numeric','comment'],settings:{foreground:'#666666'}},
+  {scope:['string','variable'],settings:{foreground:'#161616'}},
  ]}],langs:[{...grammar,name:'sinclair-basic'}],engine:createOnigurumaEngine(import('shiki/wasm')),
 });
 const cleanups=new Set<()=>void>();
@@ -40,7 +40,7 @@ for(const listing of document.querySelectorAll<HTMLElement>('[data-basic-listing
     const cuts=[start,...[diff?.from,diff?.to].filter((n):n is number=>n!==undefined&&n>start&&n<end),end].sort((a,b)=>a-b);
     for(let i=0;i<cuts.length-1;i++){
      const marked=diff?.changed&&cuts[i]>=diff.from&&cuts[i]<diff.to;
-     const span=document.createElement(marked?'mark':'span');span.textContent=token.content.slice(cuts[i]-start,cuts[i+1]-start);span.style.color=token.color??'#1b1a17';fragment.append(span);
+     const span=document.createElement(marked?'mark':'span');span.textContent=token.content.slice(cuts[i]-start,cuts[i+1]-start);span.style.color=token.color??'#161616';fragment.append(span);
     }
     offset=end;
    }
