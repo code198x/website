@@ -1,0 +1,1 @@
+  10 PRINT AT 1,0; INK 1; PAPER 5; BRIGHT 1;"Grace Hopper"

@@ -569,7 +569,7 @@ const modules = defineCollection({
       // or an interval. A game can be taught by several modules (revisits) —
       // `game` ties them together, `pass` orders them. See code198x/docs
       // specifications/curriculum.md ("Guided development and multiple entry points").
-      kind: z.enum(['game', 'teaching', 'interval']).default('game'),
+      kind: z.enum(['game', 'teaching', 'interval', 'course']).default('game'),
       game: z.string().optional(),
       pass: z.number().optional(),
       tagline: z.string(),
@@ -639,6 +639,72 @@ const unitPages = defineCollection({
     // check-lesson-wants.mjs fails once a wanted entry is reviewed, so the
     // want becomes a link. See code198x/docs vault-candidates.md.
     wants: z.array(z.string().regex(/^(?:[a-z0-9-]+\/[a-z0-9-]+|VC-[0-9]{4,})$/)).default([]),
+  }),
+});
+
+// A course: a module of kind `course` whose checked stages each have a page,
+// addressed by stable id. One course.yaml per course, beside its stage pages,
+// under src/content/courses/<system>/<track>/<course>/. See code198x/docs
+// specifications/course.md ("Where a course lives") and
+// docs/plans/2026-12-08-course-pages.md.
+const stableId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+// The family-wide skill branches (code198x/docs specifications/skill-branches.toml).
+// A course's index draws each stage's skill on its branch, an informal view of
+// the skill tree.
+const skillBranch = z.enum(['moving', 'drawing', 'world', 'data', 'rules', 'input', 'numbers', 'words', 'minds', 'sound', 'time', 'interfaces', 'system', 'beyond']);
+const courses = defineCollection({
+  loader: glob({ pattern: '**/course.yaml', base: 'src/content/courses' }),
+  schema: z.object({
+    title: z.string(),
+    strap: z.string(),
+    // The course's skill-tree production id, which progress is stored under.
+    tree: z.string(),
+    // A draft course builds only in development, at <slug>-draft, so it can
+    // sit beside a published module it will replace.
+    draft: z.boolean().default(false),
+    arcs: z.array(z.object({
+      id: stableId,
+      name: z.string(),
+      strap: z.string(),
+      // What the arc's finished program looks like: a capture under public/,
+      // made from a listing under src/courses/ (see the course's pictures folder).
+      picture: z.string().startsWith('/').optional(),
+    })).default([]),
+    stages: z.array(z.object({
+      id: stableId,
+      title: z.string(),
+      arc: stableId.optional(),
+      // The skill the stage adds, in a learner's words, and the branch it grows.
+      skill: z.string(),
+      branch: skillBranch,
+      // A planned stage is listed, greyed, but has no page or check yet.
+      planned: z.boolean().default(false),
+      // The folder under src/courses/ holding the stage's check and fixtures.
+      check: z.string().optional(),
+    }).refine((stage) => stage.planned || stage.check !== undefined, { message: 'A stage that isn\'t planned needs its check folder.' })).min(1),
+    // The game, demo or tool the course feeds, shown where its skills lead.
+    leadsTo: z.object({
+      title: z.string(),
+      strap: z.string(),
+      picture: z.string().startsWith('/').optional(),
+      href: z.string().startsWith('/').optional(),
+    }).optional(),
+  }).refine((course) => new Set(course.stages.map((stage) => stage.id)).size === course.stages.length,
+    { message: 'Two stages share an id; a stage id must be unique within its course.' })
+    .refine((course) => course.stages.every((stage) => (course.arcs.length === 0) === (stage.arc === undefined)
+      && (stage.arc === undefined || course.arcs.some((arc) => arc.id === stage.arc))),
+    { message: 'In a course with arcs every stage names one of them; in a course without, none does.' }),
+});
+
+// A stage's page: the explanation before its challenge. The challenge itself,
+// with its "Show me" answer, comes from the course's stage list.
+const courseStagePages = defineCollection({
+  loader: glob({ pattern: '**/*.mdx', base: 'src/content/courses' }),
+  schema: z.object({
+    title: z.string(),
+    description: z.string().optional(),
+    // Why the reference answer works, shown by "Show me". Inline markdown.
+    answer: z.string(),
   }),
 });
 
@@ -1002,6 +1068,8 @@ export const collections = {
   'vault-categories': vaultCategories,
   'unit-pages': unitPages,
   'module-pages': modulePages,
+  courses,
+  'course-stage-pages': courseStagePages,
   'getting-started-pages': gettingStartedPages,
   'catalogue-games': catalogueGames,
   'catalogue-slices': catalogueSlices,

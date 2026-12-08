@@ -1,0 +1,110 @@
+---
+/**
+ * A course's pages: its index, and one page per checked stage.
+ *
+ * /systems/<system>/<track>/<course>/ is the index; each stage is at
+ * /systems/<system>/<track>/<course>/[<arc>/]<stage>/, addressed by the
+ * stage's stable id. A draft course builds only in development, at
+ * <course>-draft. See src/lib/courses.ts and docs/plans/2026-12-08-course-pages.md.
+ */
+import { getCollection, render } from 'astro:content';
+import Layout from '../../../../../layouts/Layout.astro';
+import PageFrame from '../../../../../components/PageFrame.astro';
+import CourseStage from '../../../../../components/CourseStage.astro';
+import CourseIndex from '../../../../../components/CourseIndex.astro';
+import { inlineMarkdown } from '../../../../../lib/inline-markdown';
+import { courseHref, placeOf, problemsWith, servedSlug, stageHref, stagePageId, type CourseData, type Place } from '../../../../../lib/courses';
+
+export async function getStaticPaths() {
+  const pages = await getCollection('course-stage-pages');
+  const pageIds = new Set(pages.map((page) => page.id));
+  const paths = [];
+  for (const entry of await getCollection('courses')) {
+    const place = placeOf(entry.id);
+    const data = entry.data as CourseData;
+    const problems = problemsWith(place, data, pageIds);
+    if (problems.length) throw new Error(`Course ${entry.id} isn't complete:\n${problems.join('\n')}`);
+    if (data.draft && import.meta.env.PROD) continue;
+    const params = { system: place.system, track: place.track, course: servedSlug(place, data) };
+    paths.push({ params: { ...params, stage: undefined }, props: { place, data } });
+    data.stages.forEach((stage, at) => {
+      if (stage.planned) return;
+      const page = pages.find((candidate) => candidate.id === stagePageId(place, stage.id))!;
+      paths.push({
+        params: { ...params, stage: stage.arc ? `${stage.arc}/${stage.id}` : stage.id },
+        props: { place, data, at, page },
+      });
+    });
+  }
+  return paths;
+}
+
+interface Props {
+  place: Place;
+  data: CourseData;
+  /** The stage's position in the course, for a stage page. */
+  at?: number;
+  page?: Awaited<ReturnType<typeof getCollection<'course-stage-pages'>>>[number];
+}
+
+const { place, data, at, page } = Astro.props;
+const index = courseHref(place, data);
+const system = place.system === 'sinclair-zx-spectrum' ? 'ZX Spectrum' : place.system;
+const track = place.track === 'basic' ? 'BASIC' : place.track.charAt(0).toUpperCase() + place.track.slice(1);
+const crumbs = [
+  { label: 'Home', href: '/' },
+  { label: system, href: `/systems/${place.system}/` },
+  { label: track, href: `/systems/${place.system}/${place.track}/` },
+];
+
+const stage = at === undefined ? undefined : data.stages[at];
+const arc = stage?.arc ? data.arcs.find((candidate) => candidate.id === stage.arc) : undefined;
+// Links run between built stages, past any that are still planned.
+const built = data.stages.filter((item) => !item.planned);
+const position = stage ? built.indexOf(stage) : -1;
+const previous = position > 0 ? built[position - 1] : undefined;
+const next = position >= 0 ? built[position + 1] : undefined;
+const hrefOf = (target: { id: string; arc?: string }) => stageHref(place, data, target);
+const { Content } = page ? await render(page) : { Content: undefined };
+const draftNote = data.draft ? 'A draft course: it builds only in development, at this -draft address, until it replaces the published module.' : undefined;
+---
+
+{stage && page && Content ? (
+  <Layout title={`${page.data.title} · ${data.title}`} description={page.data.description} breadcrumbs={[...crumbs, { label: data.title, href: index }, ...(arc ? [{ label: arc.name }] : []), { label: page.data.title }]} noindex={data.draft}>
+    <PageFrame as="article" class="course-stage-page">
+      <header class="stage-heading">
+        <p class="stage-eyebrow">{data.title}{arc ? ` · ${arc.name}` : ''} · stage {at! + 1} of {data.stages.length}</p>
+        <h1>{page.data.title}</h1>
+      </header>
+      {draftNote && <p class="stage-draft">{draftNote}</p>}
+      <div class="stage-explanation">
+        <Content />
+      </div>
+      <CourseStage course={data.tree} stage={stage.id} check={stage.check!} next={next ? hrefOf(next) : undefined}>
+        <p slot="answer" set:html={inlineMarkdown(page.data.answer)} />
+      </CourseStage>
+      <nav class="stage-pager" aria-label="Stages">
+        {previous ? <a href={hrefOf(previous)} rel="prev">← {previous.title}</a> : <a href={index}>← {data.title}</a>}
+        <a href={index}>All stages</a>
+        {next ? <a href={hrefOf(next)} rel="next">{next.title} →</a> : <a href={index}>Back to the course →</a>}
+      </nav>
+    </PageFrame>
+  </Layout>
+) : (
+  <Layout title={data.title} description={data.strap} breadcrumbs={[...crumbs, { label: data.title }]} noindex={data.draft}>
+    <PageFrame as="article">
+      {draftNote && <p class="stage-draft">{draftNote}</p>}
+      <CourseIndex title={data.title} strap={data.strap} course={data.tree} arcs={data.arcs} leadsTo={data.leadsTo}
+        stages={data.stages.map((item) => ({ ...item, href: item.planned ? undefined : hrefOf(item) }))} />
+    </PageFrame>
+  </Layout>
+)}
+
+<style>
+  .stage-eyebrow { margin: 0; font-size: 0.9rem; color: var(--text-muted, #555); }
+  .stage-heading h1 { margin-top: 0.25rem; }
+  .stage-draft { padding: 0.5rem 0.75rem; border-left: 3px solid var(--accent, #c60); background: var(--surface-2, #f6f1e7); font-size: 0.9rem; }
+  .stage-explanation { max-width: 70ch; margin-block-end: 1.5rem; }
+  .stage-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--rule, #ddd); }
+  .course-strap { font-size: 1.1rem; max-width: 60ch; }
+</style>

@@ -1,0 +1,18 @@
+  10 REM Postcard: a harbour at night
+  20 BORDER 0: PAPER 0: INK 7: CLS
+  30 PRINT AT 2,25; INK 6; BRIGHT 1;"O"
+  40 PRINT AT 1,6;".";AT 3,14;".";AT 1,20;".";AT 5,29;".";AT 4,2;"."
+  50 PRINT AT 6,5; INK 2; BRIGHT 1;CHR$ 131;CHR$ 131
+  60 FOR r=7 TO 14
+  70 PRINT AT r,5; INK 7;CHR$ 138;CHR$ 133
+  80 NEXT r
+  90 PRINT AT 9,5; PAPER 1; INK 6; BRIGHT 1; FLASH 1;CHR$ 143
+ 100 LET h=15
+ 110 PRINT AT h,0; INK 5;"--------------------------------"
+ 120 PRINT AT h-1,12; INK 7;"<=>";AT h-1,21;"<=>"
+ 130 FOR r=h+1 TO 21
+ 140 FOR c=0 TO 31
+ 150 PRINT AT r,c; INK 5; PAPER 1;"~"
+ 160 NEXT c
+ 170 NEXT r
+ 999 GO TO 999

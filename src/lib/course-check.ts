@@ -40,6 +40,16 @@ export interface Report {
   statement: number;
 }
 
+/** One note the beeper played while a check listened. */
+export interface Note {
+  /** The frame it started in, counted from the start of the check's run. */
+  start: number;
+  /** How many frames it sounded for: 50 to a second. */
+  frames: number;
+  /** Its pitch in hertz, from the beeper's waveform. Middle C, `BEEP l,0`, is about 262. */
+  hz: number;
+}
+
 /** The machine after the learner's program has run, as a check sees it. */
 export interface StageMachine {
   /** How many frames the program ran for. */
@@ -63,6 +73,21 @@ export interface StageMachine {
   variable(name: string): BasicValue | undefined;
   /** The report a BASIC program stopped with; undefined while it is still running, or waiting at INPUT. */
   report(): Report | undefined;
+  /**
+   * The notes the beeper played during the run, in order. Only a check whose
+   * `run` has `listen: true` can ask; any other fails with a CheckProblem.
+   */
+  sound(): Note[];
+}
+
+/** A key held down during a check's run, as a player would hold it. */
+export interface HeldKey {
+  /** The key: a letter, digit or space as `answers` types it, or `enter`. */
+  key: string;
+  /** The frame to press it, counted from the start of the run (after any answers). */
+  at: number;
+  /** How many frames to hold it before letting go. */
+  frames: number;
 }
 
 export interface Check {
@@ -80,6 +105,13 @@ export interface Check {
      * punctuation on the Spectrum's keys can be typed.
      */
     answers?: string[];
+    /**
+     * Keys held during the run, so a program that polls with INKEY$ or reads
+     * the keyboard port can be driven. They act after any answers are typed.
+     */
+    keys?: HeldKey[];
+    /** Listen to the beeper during the run, so `machine.sound()` can say what it played. */
+    listen?: boolean;
   };
   test(machine: StageMachine): Result;
 }
@@ -186,4 +218,28 @@ export function explain(finding: Finding): string {
     case 'mask-gap':
       return `In cell ${finding.cell.column},${finding.cell.row}, ${counted(finding.pixels, 'sprite pixel')} ${finding.pixels === 1 ? 'has' : 'have'} white in the mask, so the background would show through the sprite. Make the mask black under ${finding.pixels === 1 ? 'it' : 'them'}.`;
   }
+}
+
+/**
+ * The block graphic in a cell, as its character code 128–143, or undefined if
+ * the cell's pixels aren't one of the sixteen quarter-block shapes. Screen
+ * text can't tell block graphics apart (they read as `?`), so this reads the
+ * cell's eight pixel rows: each quarter is 4 × 4 pixels, all ink or all
+ * paper. An empty cell reads as 128, like a space. The code adds 1 for the
+ * top right quarter, 2 top left, 4 bottom right and 8 bottom left.
+ */
+export function blockAt(machine: StageMachine, row: number, column: number): number | undefined {
+  const pixels = Array.from({ length: 8 }, (_, line) =>
+    machine.byte(0x4000 + ((row & 0x18) << 8) + (line << 8) + ((row & 7) << 5) + column));
+  const quarter = (lines: number[], mask: number) => {
+    const values = lines.map((line) => pixels[line] & mask);
+    if (values.every((value) => value === mask)) return 1;
+    if (values.every((value) => value === 0)) return 0;
+    return undefined;
+  };
+  const top = [0, 1, 2, 3];
+  const bottom = [4, 5, 6, 7];
+  const parts = [quarter(top, 0x0f), quarter(top, 0xf0), quarter(bottom, 0x0f), quarter(bottom, 0xf0)];
+  if (parts.some((part) => part === undefined)) return undefined;
+  return 128 + parts[0]! + 2 * parts[1]! + 4 * parts[2]! + 8 * parts[3]!;
 }
