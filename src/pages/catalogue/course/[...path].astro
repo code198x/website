@@ -236,6 +236,10 @@ const trail = [
    * A stage passed on an earlier visit has nothing left to ask, so its bench
    * is put away behind a note. "Try it again" forgets the pass and the
    * learner's program for that stage, after asking, and starts it from new.
+   * "Show my program" brings back the editor and the screen and forgets
+   * nothing, for a learner who wants to read what they wrote. With no saved
+   * program to show (another browser, or progress loaded from a file) it is
+   * "Show the solution", and brings the stage's answer and its explanation.
    * A stage passed on this visit keeps its bench: the result is still on it.
    */
   function putAwayPassed() {
@@ -250,12 +254,23 @@ const trail = [
     if (pageProgress().stage(course, stage) !== 'passed') return;
 
     const next = page.querySelector<HTMLAnchorElement>('a.course-turn-on')?.href;
+    const bench = task.querySelector<HTMLElement>(':scope > .course-stage');
+    let mine = false;
+    try {
+      const kept = `:courses/${bench?.dataset.check}/`;
+      mine = Object.keys(localStorage).some((key) => key.startsWith('code198x:assembly-draft:') && key.includes(kept));
+    } catch {
+      // No storage, so no program of theirs.
+    }
+    const SHOW = mine ? 'Show my program' : 'Show the solution';
+    const HIDE = mine ? 'Hide my program' : 'Hide the solution';
     const done = document.createElement('div');
     done.className = 'course-task-done';
     done.innerHTML = `
       <p class="course-result" data-outcome="passed">You passed this stage.</p>
       <p class="course-task-done-on">
         ${next ? `<a class="course-lead control" href="${next}">Next stage</a>` : ''}
+        ${bench ? '<button type="button" class="course-task-peek control" aria-expanded="false">' + SHOW + '</button>' : ''}
         <button type="button" class="course-task-retry control">Try it again</button>
       </p>
       <div class="course-task-confirm" role="group" aria-label="Reset this stage" hidden>
@@ -265,6 +280,18 @@ const trail = [
       </div>`;
     const retry = done.querySelector<HTMLButtonElement>('.course-task-retry')!;
     const confirm = done.querySelector<HTMLElement>('.course-task-confirm')!;
+    const peek = done.querySelector<HTMLButtonElement>('.course-task-peek');
+    peek?.addEventListener('click', () => {
+      const open = !('peek' in task.dataset);
+      if (open) task.dataset.peek = '';
+      else delete task.dataset.peek;
+      peek.textContent = open ? HIDE : SHOW;
+      // The stage's own "Show me" puts its answer in the editor and says why it works.
+      if (open && !mine) bench!.querySelector<HTMLButtonElement>('.course-stage-show')?.click();
+      peek.setAttribute('aria-expanded', String(open));
+      // An editor that was hidden could not place its line numbers.
+      if (open) bench!.querySelectorAll('textarea').forEach((editor) => editor.dispatchEvent(new Event('scroll')));
+    });
     retry.addEventListener('click', () => {
       confirm.hidden = false;
       retry.hidden = true;
@@ -411,7 +438,8 @@ const trail = [
   }
   .course-task > h2 { margin: 0 0 16px; font-size: 2rem; }
   /* Passed on an earlier visit: the bench is put away behind a note. */
-  .course-task[data-done] > :not(h2, .course-task-done) { display: none; }
+  .course-task[data-done]:not([data-peek]) > :not(h2, .course-task-done),
+  .course-task[data-done][data-peek] > :not(h2, .course-task-done, .course-stage) { display: none; }
   .course-task-done { max-width: 44rem; }
   .course-task-done .course-result, .course-task-done .course-result::before { animation: none; }
   .course-task-done-on, .course-task-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }
