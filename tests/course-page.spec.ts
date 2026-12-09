@@ -56,3 +56,19 @@ test('the address stage teaches the routine, and its starting line is broken int
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
 });
+
+test('hints come one at a time, and taking them does not stop a pass', async ({ page }) => {
+  await page.goto(`${base}carry-a-pixel/`);
+  const hints = page.locator('.course-hints');
+  await hints.locator('summary').click();
+  await expect(hints.locator('li:visible')).toHaveCount(1);
+  await expect(hints.locator('.course-hints-count')).toHaveText('Hint 1 of 3');
+  await hints.getByRole('button', { name: 'Another hint' }).click();
+  await hints.getByRole('button', { name: 'Another hint' }).click();
+  await expect(hints.locator('li:visible')).toHaveCount(3);
+  await expect(hints.getByRole('button', { name: 'Another hint' })).toBeHidden();
+  const source = page.locator('.course-stage .sandbox-source');
+  await source.fill((await source.inputValue()).replace('ld b,1', 'ld b,3'));
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
+});
