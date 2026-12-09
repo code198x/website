@@ -18,8 +18,29 @@ start:
  ld ($4800),a        ; the screen byte at row 64, column 0
  ld a,l
  ld ($4801),a        ; and the byte beside it
+ call show           ; and show them large
 hold:
  jr hold
+
+; Show the two screen bytes large, with a square for each pixel.
+show:
+ ld a,($4800)
+ ld d,a
+ ld a,($4801)
+ ld e,a
+ ld hl,$5800+12*32+8 ; the colour of the square at line 12, column 8
+ ld b,16
+show_square:
+ sla e
+ rl d                ; the leftmost pixel moves into the carry
+ ld a,%00001000      ; a dark pixel: a blue square
+ jr nc,show_paint
+ ld a,%01111000      ; a lit pixel: a bright white square
+show_paint:
+ ld (hl),a
+ inc hl
+ djnz show_square
+ ret
 
 ; Clear the screen: black paper, white ink.
 clear:
