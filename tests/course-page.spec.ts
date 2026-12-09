@@ -211,3 +211,21 @@ test('figures draw bytes as pixels, and a choice keeps its digits as its name', 
   await expect(page.getByRole('img', { name: /Row 100, column 60 is in the second third/ })).toBeVisible();
   await expect(page.locator('.screen-map .map-total .map-add')).toHaveText('3207');
 });
+
+test('the contents show each stage\u2019s picture, and the last stage marks the end once all are passed', async ({ page }) => {
+  await page.goto(base);
+  const shots = page.locator('.course-contents-shot');
+  await expect(shots).toHaveCount(6);
+  for (const shot of await shots.all()) {
+    await shot.scrollIntoViewIfNeeded();
+    await expect.poll(() => shot.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
+  }
+
+  await page.goto(`${base}flip-to-move/`);
+  await expect(page.locator('.course-done')).toBeHidden();
+  await page.evaluate(() => localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': Object.fromEntries(['carry-a-pixel', 'eight-positions', 'screen-address', 'find-a-pixel', 'draw-the-ship', 'flip-to-move'].map((stage) => [stage, 'passed'])) } })));
+  await page.reload();
+  await expect(page.locator('.course-done')).toBeVisible();
+  await expect(page.locator('.course-done')).toContainText('You passed all 6 stages');
+  await page.screenshot({ path: 'test-results/course-page-done.png', fullPage: true });
+});
