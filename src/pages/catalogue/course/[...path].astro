@@ -9,6 +9,12 @@ import Layout from '../../../layouts/Layout.astro';
 import PageFrame from '../../../components/PageFrame.astro';
 import CourseProgressFile from '../../../components/CourseProgressFile.astro';
 import { course } from '../../../courses/sinclair-zx-spectrum/pixel-sprites/course';
+import AssembleAndRun from '../../../components/AssembleAndRun.astro';
+import Chip from '@198x-ui/components/Chip.astro';
+import Shell from '@198x-ui/components/Shell.astro';
+import { getPlatformBySlug, getSpotColour } from '../../../lib/platforms';
+import type { Check } from '../../../lib/course-check';
+import finished from '../../../courses/sinclair-zx-spectrum/pixel-sprites/flip-to-move/reference.asm?raw';
 
 const lessons = import.meta.glob<{ default: any }>('../../../courses/sinclair-zx-spectrum/pixel-sprites/*/lesson.astro', { eager: true });
 
@@ -28,41 +34,99 @@ const Lesson = stage ? lessons[`../../../courses/${course.folder}/${stage.id}/le
 const next = stage && course.stages[index + 1];
 const previous = stage && course.stages[index - 1];
 const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0);
+const platform = await getPlatformBySlug('sinclair-zx-spectrum');
+const KIND = { code: 'Change a program', question: 'Answer a question' } as const;
+// The contents page shows the course's end: the last stage's finished program, running.
+const checks = import.meta.glob<{ default: Check }>('../../../courses/sinclair-zx-spectrum/pixel-sprites/*/check.ts', { eager: true });
+const finishedFiles = checks['../../../courses/sinclair-zx-spectrum/pixel-sprites/flip-to-move/check.ts']?.default.files ?? {};
+const trail = [
+  { label: 'Home', href: '/' },
+  { label: 'Systems', href: '/systems/' },
+  { label: 'Sinclair ZX Spectrum', href: '/systems/sinclair-zx-spectrum/' },
+  { label: 'Assembly', href: '/systems/sinclair-zx-spectrum/assembly/' },
+  ...(stage ? [{ label: course.title, href: base }] : []),
+];
 ---
-<Layout title={stage ? `${stage.title} · ${course.title}` : course.title} noindex>
+<Layout
+  title={stage ? `${stage.title} · ${course.title}` : course.title}
+  noindex
+  platformColor={platform?.data.color}
+  spotColor={getSpotColour(platform)}
+  breadcrumbs={trail}
+  currentLabel={stage ? stage.title : course.title}
+>
+  {stage && (
+    <Fragment slot="breadcrumb-end">
+      <div class="course-strip">
+        <span>Stage {index + 1} of {course.stages.length}</span>
+        <ol aria-hidden="true">
+          {course.stages.map((entry) => <li data-stage={entry.id} data-here={entry.id === stage.id ? '' : undefined}></li>)}
+        </ol>
+      </div>
+    </Fragment>
+  )}
   <PageFrame as="article" class="course-page" data-course={course.id}>
-    <p class="course-kicker">
-      {stage ? <a href={base}>{course.title}</a> : <span>Course · {course.system} · {course.track}</span>}
-    </p>
-
     {stage ? (
       <>
-        <nav class="course-rail" aria-label="Stages">
-          <ol>
-            {course.stages.map((entry, place) => (
-              <li data-stage={entry.id} aria-current={entry.id === stage.id ? 'step' : undefined}>
-                <a href={`${base}${entry.id}/`} title={entry.title}>
-                  <span class="course-rail-number">{place + 1}</span>
-                  <span class="course-rail-title">{entry.title}</span>
-                  <span class="course-rail-state"></span>
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <h1><span class="course-stage-number">Stage {index + 1} of {course.stages.length}</span>{stage.title}</h1>
-        <Lesson course={course.id} stage={stage.id} next={next ? `${base}${next.id}/` : undefined} />
+        <header class="course-head">
+          <h1>{stage.title}</h1>
+          <ul class="course-chips" aria-label="About this stage">
+            <li><Chip href={base}>{course.title}</Chip></li>
+            <li><Chip>Stage {index + 1} of {course.stages.length}</Chip></li>
+            <li><Chip>{KIND[stage.challenge]}</Chip></li>
+            <li><Chip>About {stage.minutes} minutes</Chip></li>
+          </ul>
+        </header>
+        <div class="course-body">
+          <nav class="course-rail" aria-label="Stages">
+            <p class="course-rail-title"><a href={base}>{course.title}</a></p>
+            <ol>
+              {course.stages.map((entry, place) => (
+                <li data-stage={entry.id} aria-current={entry.id === stage.id ? 'step' : undefined}>
+                  <a href={`${base}${entry.id}/`}>
+                    <span class="course-rail-number">{place + 1}</span>
+                    <span class="course-rail-name">{entry.title}</span>
+                    <span class="course-rail-state"></span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <Lesson course={course.id} stage={stage.id} next={next ? `${base}${next.id}/` : undefined} />
+        </div>
         <nav class="course-turn" aria-label="Previous and next stage">
-          {previous ? <a href={`${base}${previous.id}/`}>← {previous.title}</a> : <a href={base}>← Course contents</a>}
-          {next ? <a href={`${base}${next.id}/`}>{next.title} →</a> : <a href={base}>Back to the course →</a>}
+          {previous
+            ? <Shell href={`${base}${previous.id}/`} class="course-turn-back"><span class="course-turn-way">Previous stage</span><span class="course-turn-name">{previous.title}</span></Shell>
+            : <span></span>}
+          <Shell href={base} class="course-turn-up"><span class="course-turn-way">Course contents</span><span class="course-turn-name">{course.title}</span></Shell>
+          {next
+            ? <Shell href={`${base}${next.id}/`} class="course-turn-on"><span class="course-turn-way">Next stage</span><span class="course-turn-name">{next.title}</span></Shell>
+            : <span></span>}
         </nav>
       </>
     ) : (
       <>
-        <h1>{course.title}</h1>
-        <p class="course-summary">{course.summary}</p>
-        <p class="course-facts">{course.stages.length} stages · about {minutes} minutes · checked in your browser · nothing to install</p>
-        <p><a class="course-continue control" href={`${base}${course.stages[0].id}/`}>Start the course</a> <span class="course-tally" role="status"></span></p>
+        <header class="course-head">
+          <h1>{course.title}</h1>
+          <ul class="course-chips" aria-label="About this course">
+            <li><Chip>{course.system}</Chip></li>
+            <li><Chip>{course.track}</Chip></li>
+            <li><Chip>{course.stages.length} stages</Chip></li>
+            <li><Chip>About {minutes} minutes</Chip></li>
+          </ul>
+        </header>
+
+        <div class="course-opening">
+          <div class="course-pitch">
+            <p class="course-summary">{course.summary}</p>
+            <p class="course-facts">Every stage is checked in your browser by a real Spectrum. There is nothing to install.</p>
+            <p class="course-start"><a class="course-continue control" href={`${base}${course.stages[0].id}/`}>Start the course</a> <span class="course-tally" role="status"></span></p>
+          </div>
+          <figure class="course-finish course-sees">
+            <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${course.folder}/flip-to-move/reference.asm`} source={finished} executionHints={false} companionSources={finishedFiles} />
+            <figcaption>Where you finish: the ship from Meteor Storm, over its stars. Click the screen, then hold <kbd>O</kbd> or <kbd>P</kbd> to fly it.</figcaption>
+          </figure>
+        </div>
 
         <h2>The stages</h2>
         <ol class="course-contents">
@@ -73,8 +137,8 @@ const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0)
                 <span class="course-contents-text">
                   <strong>{entry.title}</strong>
                   <span>{entry.summary}</span>
-                  <small>{entry.challenge === 'question' ? 'A question' : 'Change a program'} · about {entry.minutes} minutes</small>
                 </span>
+                <span class="course-contents-kind">{KIND[entry.challenge]}<br />about {entry.minutes} minutes</span>
                 <span class="course-contents-state"></span>
               </a>
             </li>
@@ -94,8 +158,10 @@ const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0)
           </section>
         </div>
 
-        <h2>Your progress</h2>
-        <CourseProgressFile />
+        <section class="course-keep">
+          <h2>Your progress</h2>
+          <CourseProgressFile />
+        </section>
       </>
     )}
   </PageFrame>
@@ -112,6 +178,7 @@ const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0)
     const progress = pageProgress();
     const course = page.dataset.course ?? '';
     const entries = [...page.querySelectorAll<HTMLElement>('.course-rail li, .course-contents li')];
+    for (const mark of document.querySelectorAll<HTMLElement>('.course-strip li')) mark.dataset.state = progress.stage(course, mark.dataset.stage ?? '') ?? '';
     let passed = 0;
     let first: HTMLElement | undefined;
     for (const entry of entries) {
@@ -162,56 +229,169 @@ const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0)
 </script>
 
 <style is:global>@layer blocks {
-  .course-page h1 { margin-block: 0.25rem 1rem; }
-  .course-kicker { margin: 0; color: var(--h-ink-muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; }
-  .course-stage-number { display: block; font-size: 0.4em; font-weight: 400; color: var(--h-ink-muted); letter-spacing: 0.04em; }
-  .course-summary { font-size: 1.25rem; max-width: 44rem; }
-  .course-facts, .course-tally { color: var(--h-ink-muted); }
-  .course-tally { margin-inline-start: 0.75rem; }
-  .course-continue { display: inline-block; text-decoration: none; }
-  .course-why { font-size: 1.15rem; max-width: 44rem; }
-  .course-page :is(p, ol, ul, h2, pre):not(.course-stage *, .course-question *, .course-contents, .course-rail *) { max-width: 44rem; }
-  .course-figure { padding: 12px 16px; border: 1px solid var(--h-line); background: var(--h-ground); overflow-x: auto; }
-  .course-sees { margin: 1.5rem 0; max-width: 44rem; }
-  .course-more { color: var(--h-ink-muted); font-size: 0.95rem; }
-  .course-steps { border-collapse: collapse; margin: 1rem 0; }
-  .course-steps :is(th, td) { text-align: start; padding: 6px 24px 6px 0; border-bottom: 1px solid var(--h-line); }
+  /* ---- The head: the lesson pages' own, so a course reads as part of the site. */
+  .course-head { padding-bottom: 32px; margin-bottom: 40px; border-bottom: 1px solid var(--h-ink); }
+  .course-head h1 {
+    margin: 0; max-width: 1060px; color: var(--h-ink);
+    font: 700 clamp(2.5rem, 1rem + 5.33vw, 4rem)/1.1 var(--h-font-ui); letter-spacing: -0.025em; text-wrap: balance;
+  }
+  .course-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 32px 0 0; padding: 0; list-style: none; }
+
+  /* ---- The masthead strip: one block for each stage. */
+  .course-strip { display: flex; align-items: center; gap: 12px; color: var(--h-page); font: 600 var(--h-text-micro)/1 var(--h-font-ui); white-space: nowrap; }
+  .course-strip ol { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
+  .course-strip li { width: 22px; height: 10px; background: color-mix(in srgb, var(--h-page) 28%, transparent); }
+  .course-strip li[data-state='passed'] { background: var(--h-spot); }
+  .course-strip li[data-here] { outline: 2px solid var(--h-page); outline-offset: 1px; }
+  @media (max-width: 48rem) { .course-strip ol { display: none; } }
+
+  /* ---- Reading. */
+  .course-body { display: flow-root; color: var(--h-ink-body); }
+  .course-body > :is(p, ul, ol, h2, h3, pre, table, .course-hints, .course-typed, .course-question, .course-sees) { max-width: 42rem; }
+  .course-body > p, .course-task > p { margin: 0 0 24px; font: 1.25rem/1.65 var(--h-font-ui); }
+  .course-body > p.course-why { font-size: 1.5rem; line-height: 1.5; color: var(--h-ink); }
+  .course-body h2 { margin: 56px 0 20px; color: var(--h-ink); font: 700 1.75rem/1.2 var(--h-font-ui); letter-spacing: -0.02em; }
+  .course-body :is(p, li, td, dd) > code, .course-page figcaption code {
+    padding: 0.1em 0.35em; background: var(--h-wash-2); color: var(--h-ink);
+    font: 0.88em var(--h-font-mono); font-variant-ligatures: none;
+  }
+  .course-page kbd {
+    display: inline-block; min-width: 1.7em; margin: 0 0.1em; padding: 0.1em 0.45em 0.15em; border: 1px solid var(--h-line); border-radius: 0.4em;
+    background: var(--h-ground); color: var(--h-ink); box-shadow: 0 2px 0 var(--h-line), inset 0 1px 0 var(--h-highlight);
+    font: 700 0.8em/1.3 var(--h-font-mono); text-align: center; vertical-align: 0.08em;
+  }
+  .course-body p.course-more { color: var(--h-ink-muted); font-size: 1rem; line-height: 1.5; }
+  .course-figure {
+    margin: 0 0 24px; padding: 20px 24px; background: var(--h-code-bg); color: var(--h-code-ink); overflow-x: auto;
+    font: 1rem/1.7 var(--h-font-mono); font-variant-ligatures: none; tab-size: 8;
+  }
+  .course-steps { width: 100%; border-collapse: collapse; margin: 0 0 32px; font: 1.125rem/1.5 var(--h-font-ui); }
+  .course-steps th { padding: 0 24px 8px 0; border-bottom: 1px solid var(--h-ink); color: var(--h-ink-muted); font: 600 var(--h-text-micro)/1.4 var(--h-font-ui); text-align: start; }
+  .course-steps td { padding: 12px 24px 12px 0; border-bottom: 1px solid var(--h-line); }
   .course-steps :is(td, th):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }
-  .course-steps :is(td, th):last-child { padding-inline-end: 0; font-family: var(--h-font-mono); }
+  .course-steps td:not(:first-child) { color: var(--h-ink); font-family: var(--h-font-mono); font-size: 1rem; }
+  .course-steps :is(td, th):last-child { padding-inline-end: 0; }
+
+  /* ---- A machine is hardware: dark and bezelled in both themes. */
+  .course-page canvas.sandbox-screen {
+    border: 0; border-radius: 0.3rem; margin: 0.6rem; width: calc(100% - 1.2rem);
+    box-shadow: 0 0 0 0.6rem var(--h-screen-bezel), 0 0 0 calc(0.6rem + 1px) var(--h-screen-rim);
+  }
   /* A machine that only shows something is a figure, not a workspace. */
-  .course-page .course-sees canvas.sandbox-screen { max-width: 22rem; }
-  /* A figure needs its run button and its source, not the tools for keeping work. */
-  .course-page .course-sees :is(.sandbox-draft, .sandbox-revert, .sandbox-download-source, .sandbox-sound, .sandbox-status) { display: none; }
+  .course-sees { margin: 32px 0; }
+  .course-sees .sandbox { margin: 0; padding: 0; border: 0; background: none; align-items: start; }
+  .course-sees .sandbox-machine { justify-items: start; width: 100%; max-width: 24rem; }
+  .course-sees .sandbox-label { display: none; }
+  .course-sees :is(.sandbox-draft, .sandbox-revert, .sandbox-download-source, .sandbox-sound, .sandbox-status) { display: none; }
 
-  /* The rail: every stage, where you are, and what you have passed. */
-  .course-rail ol { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0.75rem 0 1.5rem; }
-  .course-rail li { flex: 1; min-width: 0; }
-  .course-rail a {
-    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline;
-    padding: 8px 10px; border: 1px solid var(--h-line); border-block-start-width: 4px; text-decoration: none; color: inherit; height: 100%;
+  /* ---- The stage list beside the reading. */
+  .course-rail { margin: 0 0 32px; }
+  .course-rail-title { margin: 0 0 8px; font: 700 1rem/1.4 var(--h-font-ui); }
+  .course-rail-title a { color: var(--h-ink); text-decoration: none; }
+  .course-rail-title a:hover { text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
+  .course-rail ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--h-ink); }
+  .course-rail li { border-bottom: 1px solid var(--h-line); }
+  .course-rail li a {
+    display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); column-gap: 8px; align-items: baseline;
+    min-height: 48px; box-sizing: border-box; padding: 12px 8px; color: var(--h-ink-body); text-decoration: none; font: 1rem/1.4 var(--h-font-ui);
   }
-  .course-rail-number { font-weight: 700; }
-  .course-rail-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .course-rail-state { grid-column: 2; font-size: 0.8rem; color: var(--h-ink-muted); min-height: 1.2em; }
-  .course-rail li[aria-current] a { background: var(--h-ground); border-color: var(--h-ink, currentColor); }
-  .course-rail li[data-state='passed'] a { border-block-start-color: var(--h-spot); }
-  @media (max-width: 48rem) {
-    .course-rail-title, .course-rail-state { display: none; }
-    .course-rail a { justify-content: center; grid-template-columns: auto; }
+  .course-rail li a:hover { background: var(--h-ground); color: var(--h-ink); }
+  .course-rail-number { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .course-rail-state { grid-column: 2; color: var(--h-ink-muted); font-size: var(--h-text-micro); }
+  .course-rail-state:empty { display: none; }
+  .course-rail li[data-state='passed'] .course-rail-state { color: var(--h-accent-ink); font-weight: 600; }
+  /* Inverse video means current. */
+  .course-rail li[aria-current] a { background: var(--h-ink); color: var(--h-page); }
+  .course-rail li[aria-current] .course-rail-state { color: var(--h-page); }
+  @media (min-width: 64rem) {
+    .course-rail { float: right; width: 17rem; margin: 0 0 48px 64px; }
+  }
+  @media (max-width: 63.99rem) {
+    .course-rail ol { display: flex; border: 0; gap: 4px; }
+    .course-rail li { flex: 1; border: 1px solid var(--h-line); }
+    .course-rail li a { display: flex; justify-content: center; padding: 8px; }
+    .course-rail :is(.course-rail-name, .course-rail-state) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .course-rail li[data-state='passed'] { border-bottom: 3px solid var(--h-spot); }
   }
 
-  .course-contents { list-style: none; padding: 0; margin: 0 0 2rem; display: grid; gap: 8px; max-width: 52rem; }
+  /* ---- The task: where reading stops and doing starts. A full-width bench. */
+  .course-task {
+    clear: both; margin: 64px 0 0; padding: clamp(20px, 4vw, 40px); background: var(--h-ground); border-top: 3px solid var(--h-ink);
+  }
+  .course-task > h2 { margin: 0 0 16px; font-size: 2rem; }
+  .course-task > :is(p, .course-hints, .course-question) { max-width: 44rem; }
+  .course-task > p { font-size: 1.125rem; }
+  .course-task > p strong { color: var(--h-ink); }
+  .course-task .course-stage { margin: 24px 0 0; }
+  .course-task .control { background: var(--h-page); }
+  .course-task + p { margin-top: 32px; }
+
+  /* One action leads; the ways round it are quiet. */
+  .course-page :is(.course-stage-check, .course-question-check, .course-typed-entry button, .course-continue).control {
+    border-color: var(--h-ink); background: var(--h-ink); color: var(--h-page); font-weight: 600;
+    transition: background-color var(--h-decay) var(--h-ease);
+  }
+  .course-page :is(.course-stage-check, .course-question-check, .course-typed-entry button, .course-continue).control:hover:not(:disabled) {
+    background: var(--h-accent-deep); border-color: var(--h-accent-deep); transition-duration: var(--h-rise);
+  }
+  .course-page .control:disabled { opacity: 0.45; cursor: default; }
+  .course-page .control:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .course-page ::selection { background: var(--h-ink); color: var(--h-page); }
+
+  /* ---- The course's own page. */
+  .course-opening { display: grid; gap: 40px 64px; align-items: start; margin-bottom: 64px; }
+  @media (min-width: 56rem) { .course-opening { grid-template-columns: minmax(0, 1fr) minmax(0, 26rem); } }
+  .course-summary { margin: 0 0 24px; color: var(--h-ink); font: 1.75rem/1.4 var(--h-font-ui); letter-spacing: -0.01em; max-width: 34rem; text-wrap: pretty; }
+  .course-facts { margin: 0 0 32px; color: var(--h-ink-body); font: 1.125rem/1.6 var(--h-font-ui); max-width: 30rem; }
+  .course-start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0; }
+  .course-continue { display: inline-flex; align-items: center; padding-inline: 28px; text-decoration: none; font-size: 1.125rem; }
+  .course-tally { color: var(--h-ink-muted); }
+  .course-finish { margin: 0; }
+  .course-finish.course-sees .sandbox-machine { max-width: none; }
+  .course-finish figcaption { margin-top: 20px; color: var(--h-ink-muted); font: 1rem/1.5 var(--h-font-ui); }
+  .course-finish :is(.sandbox-controls, .sandbox-companions, .source-drawer, .sandbox-editor, .sandbox-message) { display: none; }
+
+  .course-page > h2, .course-about h2, .course-keep h2 { margin: 0 0 16px; color: var(--h-ink); font: 700 1.75rem/1.2 var(--h-font-ui); letter-spacing: -0.02em; }
+  .course-contents { list-style: none; margin: 0 0 64px; padding: 0; border-top: 1px solid var(--h-ink); }
+  .course-contents li { border-bottom: 1px solid var(--h-line); }
   .course-contents a {
-    display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: 12px; align-items: start;
-    padding: 14px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; text-decoration: none; color: inherit;
+    display: grid; grid-template-columns: 4rem minmax(0, 1fr) 11rem 7rem; column-gap: 24px; align-items: baseline;
+    padding: 20px 8px; color: inherit; text-decoration: none;
   }
   .course-contents a:hover { background: var(--h-ground); }
-  .course-contents-number { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
-  .course-contents-text { display: grid; gap: 2px; }
-  .course-contents-text small, .course-contents-state { color: var(--h-ink-muted); font-size: 0.85rem; }
-  .course-contents li[data-state='passed'] a { border-inline-start-color: var(--h-spot); }
+  .course-contents a:hover strong { text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
+  .course-contents-number { color: var(--h-ink); font: italic 900 3rem/0.9 var(--h-font-mag); font-variant-numeric: tabular-nums; }
+  .course-contents-text { display: grid; gap: 4px; }
+  .course-contents-text strong { color: var(--h-ink); font: 700 1.375rem/1.3 var(--h-font-ui); letter-spacing: -0.01em; }
+  .course-contents-text span { color: var(--h-ink-body); font: 1.125rem/1.5 var(--h-font-ui); }
+  .course-contents-kind { color: var(--h-ink-muted); font: var(--h-text-micro)/1.5 var(--h-font-ui); }
+  .course-contents-state { color: var(--h-ink-muted); font: 600 var(--h-text-micro)/1.5 var(--h-font-ui); text-align: end; }
+  .course-contents li[data-state='passed'] .course-contents-number,
+  .course-contents li[data-state='passed'] .course-contents-state { color: var(--h-accent-ink); }
+  @media (max-width: 48rem) {
+    .course-contents a { grid-template-columns: 3rem minmax(0, 1fr); row-gap: 8px; }
+    .course-contents-number { font-size: 2.25rem; }
+    .course-contents :is(.course-contents-kind, .course-contents-state) { grid-column: 2; text-align: start; }
+    .course-contents-kind br { display: none; }
+    .course-contents-state:empty { display: none; }
+  }
 
-  .course-about { display: grid; gap: 0 3rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); max-width: 64rem; margin-bottom: 1rem; }
-  .course-turn { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--h-line); }
+  .course-about { display: grid; gap: 40px 64px; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); margin-bottom: 64px; color: var(--h-ink-body); font: 1.125rem/1.6 var(--h-font-ui); }
+  .course-about ul { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 8px; }
+  .course-about p { margin: 0 0 32px; max-width: 30rem; }
+  .course-keep { padding-top: 32px; border-top: 1px solid var(--h-line); }
+
+  /* ---- The way on: the lesson pages' three panels. */
+  .course-turn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 64px; }
+  .course-turn .h-shell-core { display: grid; align-content: start; gap: 8px; height: 100%; }
+  .course-turn > * { height: 100%; }
+  .course-turn-on { text-align: end; }
+  .course-turn-way { color: var(--h-ink-muted); font: 600 var(--h-text-micro)/1 var(--h-font-ui); }
+  .course-turn-name { color: var(--h-ink); font: 600 1rem/1.5 var(--h-font-ui); }
+  @media (max-width: 47.99rem) {
+    .course-turn { grid-template-columns: minmax(0, 1fr); }
+    .course-turn > span:empty { display: none; }
+    .course-turn-on { order: -1; text-align: start; }
+  }
 }
 </style>
