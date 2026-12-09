@@ -1,0 +1,185 @@
+---
+/**
+ * A prototype of a public course page, for the owner's review. Development
+ * only: the production build emits no route. One address shows the course's
+ * contents and the learner's progress; one address per stage shows that
+ * stage's lesson, from src/courses/<course>/<stage>/lesson.astro.
+ */
+import Layout from '../../../layouts/Layout.astro';
+import PageFrame from '../../../components/PageFrame.astro';
+import CourseProgressFile from '../../../components/CourseProgressFile.astro';
+import { course } from '../../../courses/sinclair-zx-spectrum/pixel-sprites/course';
+
+const lessons = import.meta.glob<{ default: any }>('../../../courses/sinclair-zx-spectrum/pixel-sprites/*/lesson.astro', { eager: true });
+
+export function getStaticPaths() {
+  if (import.meta.env.PROD) return [];
+  return [
+    { params: { path: course.slug } },
+    ...course.stages.map((stage) => ({ params: { path: `${course.slug}/${stage.id}` } })),
+  ];
+}
+
+const base = `/catalogue/course/${course.slug}/`;
+const stageId = Astro.params.path!.split('/')[1];
+const index = course.stages.findIndex((stage) => stage.id === stageId);
+const stage = course.stages[index];
+const Lesson = stage ? lessons[`../../../courses/${course.folder}/${stage.id}/lesson.astro`].default : undefined;
+const next = stage && course.stages[index + 1];
+const previous = stage && course.stages[index - 1];
+const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0);
+---
+<Layout title={stage ? `${stage.title} · ${course.title}` : course.title} noindex>
+  <PageFrame as="article" class="course-page" data-course={course.id}>
+    <p class="course-kicker">
+      {stage ? <a href={base}>{course.title}</a> : <span>Course · {course.system} · {course.track}</span>}
+    </p>
+
+    {stage ? (
+      <>
+        <nav class="course-rail" aria-label="Stages">
+          <ol>
+            {course.stages.map((entry, place) => (
+              <li data-stage={entry.id} aria-current={entry.id === stage.id ? 'step' : undefined}>
+                <a href={`${base}${entry.id}/`} title={entry.title}>
+                  <span class="course-rail-number">{place + 1}</span>
+                  <span class="course-rail-title">{entry.title}</span>
+                  <span class="course-rail-state"></span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <h1><span class="course-stage-number">Stage {index + 1} of {course.stages.length}</span>{stage.title}</h1>
+        <Lesson course={course.id} stage={stage.id} next={next ? `${base}${next.id}/` : undefined} />
+        <nav class="course-turn" aria-label="Previous and next stage">
+          {previous ? <a href={`${base}${previous.id}/`}>← {previous.title}</a> : <a href={base}>← Course contents</a>}
+          {next ? <a href={`${base}${next.id}/`}>{next.title} →</a> : <a href={base}>Back to the course →</a>}
+        </nav>
+      </>
+    ) : (
+      <>
+        <h1>{course.title}</h1>
+        <p class="course-summary">{course.summary}</p>
+        <p class="course-facts">{course.stages.length} stages · about {minutes} minutes · checked in your browser · nothing to install</p>
+        <p><a class="course-continue control" href={`${base}${course.stages[0].id}/`}>Start the course</a> <span class="course-tally" role="status"></span></p>
+
+        <h2>The stages</h2>
+        <ol class="course-contents">
+          {course.stages.map((entry, place) => (
+            <li data-stage={entry.id}>
+              <a href={`${base}${entry.id}/`}>
+                <span class="course-contents-number">{place + 1}</span>
+                <span class="course-contents-text">
+                  <strong>{entry.title}</strong>
+                  <span>{entry.summary}</span>
+                  <small>{entry.challenge === 'question' ? 'A question' : 'Change a program'} · about {entry.minutes} minutes</small>
+                </span>
+                <span class="course-contents-state"></span>
+              </a>
+            </li>
+          ))}
+        </ol>
+
+        <div class="course-about">
+          <section>
+            <h2>By the end you can</h2>
+            <ul>{course.outcomes.map((outcome) => <li>{outcome}</li>)}</ul>
+          </section>
+          <section>
+            <h2>Before you start</h2>
+            <p>{course.assumes}</p>
+            <h2>Where it leads</h2>
+            <p>{course.feeds}</p>
+          </section>
+        </div>
+
+        <h2>Your progress</h2>
+        <CourseProgressFile />
+      </>
+    )}
+  </PageFrame>
+</Layout>
+
+<script>
+  import { PROGRESS_EVENT, pageProgress } from '../../../lib/course-progress';
+
+  const WORDS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
+
+  function showProgress() {
+    const page = document.querySelector<HTMLElement>('.course-page');
+    if (!page) return;
+    const progress = pageProgress();
+    const course = page.dataset.course ?? '';
+    const entries = [...page.querySelectorAll<HTMLElement>('.course-rail li, .course-contents li')];
+    let passed = 0;
+    let first: HTMLElement | undefined;
+    for (const entry of entries) {
+      const state = progress.stage(course, entry.dataset.stage ?? '');
+      entry.dataset.state = state ?? '';
+      const label = entry.querySelector('.course-rail-state, .course-contents-state');
+      if (label) label.textContent = state ? WORDS[state] : '';
+      if (state === 'passed') passed++;
+      else first ??= entry;
+    }
+    const link = page.querySelector<HTMLAnchorElement>('.course-continue');
+    const tally = page.querySelector<HTMLElement>('.course-tally');
+    if (!link || !tally) return;
+    const touched = entries.some((entry) => entry.dataset.state);
+    tally.textContent = touched ? `${passed} of ${entries.length} stages passed` : '';
+    if (!first) link.textContent = 'Go through it again';
+    else if (touched) {
+      link.textContent = 'Carry on';
+      link.href = first.querySelector('a')!.href;
+    }
+  }
+  showProgress();
+  document.addEventListener(PROGRESS_EVENT, showProgress);
+  document.addEventListener('astro:page-load', showProgress);
+</script>
+
+<style is:global>@layer blocks {
+  .course-page h1 { margin-block: 0.25rem 1rem; }
+  .course-kicker { margin: 0; color: var(--h-ink-muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; }
+  .course-stage-number { display: block; font-size: 0.4em; font-weight: 400; color: var(--h-ink-muted); letter-spacing: 0.04em; }
+  .course-summary { font-size: 1.25rem; max-width: 44rem; }
+  .course-facts, .course-tally { color: var(--h-ink-muted); }
+  .course-tally { margin-inline-start: 0.75rem; }
+  .course-continue { display: inline-block; text-decoration: none; }
+  .course-why { font-size: 1.15rem; max-width: 44rem; }
+  .course-page :is(p, ol, ul, h2, pre):not(.course-stage *, .course-question *, .course-contents, .course-rail *) { max-width: 44rem; }
+  .course-figure { padding: 12px 16px; border: 1px solid var(--h-line); background: var(--h-ground); overflow-x: auto; }
+  .course-sees { margin: 1.5rem 0; }
+
+  /* The rail: every stage, where you are, and what you have passed. */
+  .course-rail ol { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0.75rem 0 1.5rem; }
+  .course-rail li { flex: 1; min-width: 0; }
+  .course-rail a {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline;
+    padding: 8px 10px; border: 1px solid var(--h-line); border-block-start-width: 4px; text-decoration: none; color: inherit; height: 100%;
+  }
+  .course-rail-number { font-weight: 700; }
+  .course-rail-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .course-rail-state { grid-column: 2; font-size: 0.8rem; color: var(--h-ink-muted); min-height: 1.2em; }
+  .course-rail li[aria-current] a { background: var(--h-ground); border-color: var(--h-ink, currentColor); }
+  .course-rail li[data-state='passed'] a { border-block-start-color: var(--h-spot); }
+  @media (max-width: 48rem) {
+    .course-rail-title, .course-rail-state { display: none; }
+    .course-rail a { justify-content: center; grid-template-columns: auto; }
+  }
+
+  .course-contents { list-style: none; padding: 0; margin: 0 0 2rem; display: grid; gap: 8px; max-width: 52rem; }
+  .course-contents a {
+    display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: 12px; align-items: start;
+    padding: 14px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; text-decoration: none; color: inherit;
+  }
+  .course-contents a:hover { background: var(--h-ground); }
+  .course-contents-number { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+  .course-contents-text { display: grid; gap: 2px; }
+  .course-contents-text small, .course-contents-state { color: var(--h-ink-muted); font-size: 0.85rem; }
+  .course-contents li[data-state='passed'] a { border-inline-start-color: var(--h-spot); }
+
+  .course-about { display: grid; gap: 0 3rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); max-width: 64rem; margin-bottom: 1rem; }
+  .course-turn { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--h-line); }
+}
+</style>
