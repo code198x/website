@@ -1,0 +1,148 @@
+---
+/**
+ * A course stage's question: pick one answer, and read why it is right or wrong.
+ *
+ * The question comes from src/courses/<question>/question.ts, or opening.ts
+ * for a question that opens a coded stage. A deciding question records the
+ * stage as passed, shown or skipped, as CourseStage does (src/lib/course-progress.ts).
+ * An opening question records nothing: it asks the learner to predict what the
+ * stage is about to show. "Show me" marks the right answer and gives its reason.
+ * Without JavaScript the choices and every reason are still on the page.
+ * See the docs repository, specifications/course.md.
+ *
+ * Usage:
+ *   <CourseQuestion course="assembly/pixel-sprites" stage="eight-positions"
+ *     question="sinclair-zx-spectrum/pixel-sprites/eight-positions" />
+ *   <CourseQuestion course="assembly/pixel-sprites" stage="find-a-pixel"
+ *     question="sinclair-zx-spectrum/pixel-sprites/find-a-pixel" opening />
+ */
+import { problems, type Question } from '../lib/course-question';
+
+interface Props {
+  /** The course's skill-tree production id, such as `assembly/pixel-sprites`. */
+  course: string;
+  /** The stage's stable id, from the course brief. */
+  stage: string;
+  /** The folder under src/courses/ holding the question. */
+  question: string;
+  /** An opening question: it does not decide whether the stage is passed. */
+  opening?: boolean;
+  /** The next stage's address, if there is one. */
+  next?: string;
+}
+
+const { course, stage, question, opening = false, next } = Astro.props;
+const modules = import.meta.glob<{ default: Question }>(['../courses/**/question.ts', '../courses/**/opening.ts'], { eager: true });
+const file = `../courses/${question}/${opening ? 'opening' : 'question'}.ts`;
+const asked = modules[file]?.default;
+if (!asked) throw new Error(`CourseQuestion: no ${opening ? 'opening' : 'question'}.ts in src/courses/${question}`);
+const faults = problems(asked);
+if (faults.length) throw new Error(`CourseQuestion: src/courses/${question}: ${faults.join('; ')}`);
+const name = `${course}/${stage}/${opening ? 'opening' : 'question'}`.replace(/[^a-z0-9]+/gi, '-');
+---
+
+<section class="course-question" data-course={course} data-stage={stage} data-opening={opening ? '' : undefined} data-next={next}>
+  <fieldset>
+    <legend>{asked.prompt}</legend>
+    {asked.choices.map((choice) => (
+      <label class="course-question-choice">
+        <input type="radio" name={name} value={choice.id} data-right={choice.right ? '' : undefined} />
+        <span>{choice.text}</span>
+      </label>
+    ))}
+  </fieldset>
+
+  <div class="course-question-controls">
+    <button type="button" class="course-question-check control">Check my answer</button>
+    <button type="button" class="course-question-show control">Show me</button>
+    {!opening && <button type="button" class="course-question-move control">{next ? 'Move on' : 'Skip this stage'}</button>}
+  </div>
+
+  <div class="course-question-result" role="status" aria-live="polite" hidden>
+    <p class="course-question-verdict"></p>
+  </div>
+
+  {/* Each choice's reason. The script shows the one for the answer picked; without it they are all readable. */}
+  <dl class="course-question-reasons">
+    {asked.choices.map((choice) => (
+      <div data-choice={choice.id}>
+        <dt>{choice.text}</dt>
+        <dd>{choice.why}</dd>
+      </div>
+    ))}
+  </dl>
+</section>
+
+<script>
+  import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
+
+  function initialiseQuestions() {
+    const progress = pageProgress();
+    for (const root of document.querySelectorAll<HTMLElement>('.course-question:not([data-ready])')) {
+      root.dataset.ready = '';
+      const { course = '', stage = '', next } = root.dataset;
+      const opening = 'opening' in root.dataset;
+      const choices = [...root.querySelectorAll<HTMLInputElement>('input[type=radio]')];
+      const result = root.querySelector<HTMLElement>('.course-question-result')!;
+      const verdict = root.querySelector<HTMLElement>('.course-question-verdict')!;
+      const reasons = root.querySelector<HTMLElement>('.course-question-reasons')!;
+      // With the script running, a reason is shown only for the answer picked.
+      reasons.hidden = true;
+      const why = (id: string) => reasons.querySelector(`[data-choice="${CSS.escape(id)}"] dd`)?.textContent ?? '';
+
+      // "Show me" reveals the answer, so a right answer after it is not a pass.
+      let shown = false;
+      const record = (state: StageState) => {
+        if (opening) return;
+        progress.record(course, stage, state);
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+      };
+      const say = (text: string, outcome: 'passed' | 'failed' | 'shown') => {
+        verdict.textContent = text;
+        result.dataset.outcome = outcome;
+        result.hidden = false;
+      };
+
+      root.querySelector('.course-question-check')!.addEventListener('click', () => {
+        const picked = choices.find((choice) => choice.checked);
+        if (!picked) return say('Pick one of the answers first.', 'failed');
+        const right = 'right' in picked.dataset;
+        say(`${right ? 'Yes.' : 'Not quite.'} ${why(picked.value)}`, right ? 'passed' : 'failed');
+        if (right && !shown) record('passed');
+      });
+      root.querySelector('.course-question-show')!.addEventListener('click', () => {
+        const right = choices.find((choice) => 'right' in choice.dataset)!;
+        right.checked = true;
+        shown = true;
+        say(`The answer is marked. ${why(right.value)}`, 'shown');
+        record('shown');
+      });
+      root.querySelector('.course-question-move')?.addEventListener('click', () => {
+        if (!progress.stage(course, stage)) record('skipped');
+        if (next) window.location.assign(next);
+      });
+    }
+  }
+  initialiseQuestions();
+  document.addEventListener('astro:page-load', initialiseQuestions);
+</script>
+
+<style>@layer blocks {
+  .course-question { margin: 1.5rem 0; display: grid; gap: 12px; }
+  /* No border on the fieldset: a prompt long enough to wrap would cut through it. */
+  .course-question fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+  .course-question legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+  .course-question-choice { display: flex; gap: 10px; align-items: baseline; }
+  .course-question-choice span { font-variant-numeric: tabular-nums; }
+  .course-question-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .course-question-result, .course-question-reasons {
+    padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground); margin: 0;
+  }
+  .course-question-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
+  .course-question-result[hidden], .course-question-reasons[hidden] { display: none; }
+  .course-question-result p { margin: 0; }
+  .course-question-reasons { display: grid; gap: 8px; }
+  .course-question-reasons dt { font-weight: 600; }
+  .course-question-reasons dd { margin: 0; }
+}
+</style>
