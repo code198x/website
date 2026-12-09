@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-// The prototype of a track's page as one ordered list (dev only).
-const route = '/catalogue/track/sinclair-zx-spectrum/assembly/';
+// A track's page lists its opening course, courses and games as one ordered list.
+const route = '/systems/sinclair-zx-spectrum/assembly/';
 
 test('a track is one ordered list of its opening course, courses and games', async ({ page }) => {
   await page.goto(route);
@@ -12,7 +12,7 @@ test('a track is one ordered list of its opening course, courses and games', asy
   await expect(rows.nth(1)).toContainText('For Meteor Storm');
   await expect(rows.nth(2)).toContainText('Game · 36 units');
   await expect(rows.locator('.track-state-words')).toHaveText(['Not started', 'Not started', 'Not started']);
-  await expect(page.locator('.track-continue')).toHaveText('Start here');
+  await expect(page.locator('.track-continue')).toHaveText('Start: Meet Assembly →');
   for (const shot of await page.locator('.track-shot').all()) {
     await shot.scrollIntoViewIfNeeded();
     await expect.poll(() => shot.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
@@ -30,6 +30,6 @@ test('each row shows the learner’s progress, and one button carries on from th
   await expect(page.locator('.track-tally')).toHaveText('1 of 3 finished');
   const carryOn = page.locator('.track-continue');
   await expect(carryOn).toHaveText('Carry on: A sprite at any pixel');
-  await expect(carryOn).toHaveAttribute('href', /\/catalogue\/course\/pixel-sprites\/$/);
+  await expect(carryOn).toHaveAttribute('href', /\/systems\/sinclair-zx-spectrum\/assembly\/pixel-sprites\/$/);
   await expect(page.locator('.track-row[data-next] strong')).toHaveText('A sprite at any pixel');
 });
