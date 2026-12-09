@@ -1,0 +1,160 @@
+---
+/**
+ * The reader's progress through every course, on one page: which stages are
+ * passed, where to carry on, and a way to start a course again. Progress is
+ * kept in the browser and nowhere else, so this page also saves it to a file
+ * and loads it back.
+ *
+ * Starting again asks once, in the page, before it forgets anything.
+ * Without JavaScript there is no progress to show; the page says so.
+ */
+import CourseProgressFile from './CourseProgressFile.astro';
+
+interface Props {
+  courses: {
+    /** The id progress is kept under. */
+    id: string;
+    title: string;
+    /** System and track, such as "ZX Spectrum · Assembly". */
+    where: string;
+    href: string;
+    stages: { id: string; title: string; href: string }[];
+  }[];
+}
+
+const { courses } = Astro.props;
+---
+
+<div class="progress-board">
+  <noscript><p>Progress is kept by your browser and shown by a script, so this page needs JavaScript.</p></noscript>
+  {courses.map((course) => (
+    <section class="progress-course" data-course={course.id}>
+      <header>
+        <h2><a href={course.href}>{course.title}</a></h2>
+        <p class="progress-where">{course.where}</p>
+      </header>
+      <p class="progress-tally" role="status"></p>
+      <ol>
+        {course.stages.map((stage, place) => (
+          <li data-stage={stage.id}>
+            <a href={stage.href}>
+              <span class="progress-number">{place + 1}</span>
+              <span class="progress-name">{stage.title}</span>
+              <span class="progress-state">Not started</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+      <div class="progress-actions">
+        <a class="progress-continue control" href={course.stages[0].href}>Start the course</a>
+        <button type="button" class="progress-reset control" hidden>Start this course again</button>
+        <p class="progress-confirm" hidden>
+          <span>This forgets every stage of this course in this browser. It can't be undone.</span>
+          <button type="button" class="progress-reset-yes control">Yes, forget it</button>
+          <button type="button" class="progress-reset-no control">Keep my progress</button>
+        </p>
+      </div>
+    </section>
+  ))}
+
+  <section class="progress-keep">
+    <h2>Keep a copy</h2>
+    <p>Your progress lives in this browser only. Clear the browser's data, or move to another machine, and it is gone. A saved file brings it back.</p>
+    <CourseProgressFile />
+  </section>
+</div>
+
+<script>
+  import { PROGRESS_EVENT, pageProgress } from '../lib/course-progress';
+
+  const WORDS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
+
+  function draw() {
+    const progress = pageProgress();
+    for (const root of document.querySelectorAll<HTMLElement>('.progress-course')) {
+      const course = root.dataset.course ?? '';
+      const entries = [...root.querySelectorAll<HTMLElement>('li[data-stage]')];
+      let passed = 0;
+      let touched = 0;
+      let first: HTMLElement | undefined;
+      for (const entry of entries) {
+        const state = progress.stage(course, entry.dataset.stage ?? '');
+        entry.dataset.state = state ?? '';
+        entry.querySelector('.progress-state')!.textContent = state ? WORDS[state] : 'Not started';
+        if (state) touched++;
+        if (state === 'passed') passed++;
+        else first ??= entry;
+      }
+      root.querySelector('.progress-tally')!.textContent = touched
+        ? `${passed} of ${entries.length} stages passed${passed === entries.length ? '. Course complete.' : ''}`
+        : 'Not started';
+      const link = root.querySelector<HTMLAnchorElement>('.progress-continue')!;
+      link.textContent = !first ? 'Go through it again' : touched ? 'Carry on' : 'Start the course';
+      link.href = (first ?? entries[0]).querySelector('a')!.href;
+      root.querySelector<HTMLElement>('.progress-reset')!.hidden = !touched || !root.querySelector<HTMLElement>('.progress-confirm')!.hidden;
+    }
+  }
+
+  function initialiseBoard() {
+    for (const root of document.querySelectorAll<HTMLElement>('.progress-course:not([data-ready])')) {
+      root.dataset.ready = '';
+      const reset = root.querySelector<HTMLButtonElement>('.progress-reset')!;
+      const confirm = root.querySelector<HTMLElement>('.progress-confirm')!;
+      const ask = (asking: boolean) => {
+        confirm.hidden = !asking;
+        reset.hidden = asking;
+      };
+      reset.addEventListener('click', () => {
+        ask(true);
+        root.querySelector<HTMLButtonElement>('.progress-reset-no')!.focus();
+      });
+      root.querySelector('.progress-reset-no')!.addEventListener('click', () => {
+        ask(false);
+        reset.focus();
+      });
+      root.querySelector('.progress-reset-yes')!.addEventListener('click', () => {
+        pageProgress().reset(root.dataset.course ?? '');
+        confirm.hidden = true;
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+        root.querySelector<HTMLElement>('.progress-continue')!.focus();
+      });
+    }
+    draw();
+  }
+  initialiseBoard();
+  document.addEventListener('astro:page-load', initialiseBoard);
+  document.addEventListener(PROGRESS_EVENT, draw);
+</script>
+
+<style>@layer blocks {
+  .progress-board { display: grid; gap: 64px; max-width: 52rem; color: var(--h-ink-body); font: 1.125rem/1.6 var(--h-font-ui); }
+  .progress-course header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; }
+  .progress-board h2 { margin: 0; color: var(--h-ink); font: 700 1.75rem/1.2 var(--h-font-ui); letter-spacing: -0.02em; }
+  .progress-board h2 a { color: inherit; text-decoration: none; }
+  .progress-board h2 a:hover { text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
+  .progress-where { margin: 0; color: var(--h-ink-muted); font-size: 1rem; }
+  .progress-tally { margin: 8px 0 16px; color: var(--h-ink); font-weight: 600; }
+  .progress-course ol { list-style: none; margin: 0 0 24px; padding: 0; border-top: 1px solid var(--h-ink); }
+  .progress-course li { border-bottom: 1px solid var(--h-line); }
+  .progress-course li a {
+    display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline;
+    min-height: 48px; box-sizing: border-box; padding: 12px 8px; color: inherit; text-decoration: none;
+  }
+  .progress-course li a:hover { background: var(--h-ground); color: var(--h-ink); }
+  .progress-number { color: var(--h-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .progress-state { color: var(--h-ink-muted); font-size: 1rem; }
+  /* A passed stage is told by its word and its weight, and by colour last. */
+  .progress-course li[data-state='passed'] .progress-state { color: var(--h-accent-ink); font-weight: 700; }
+  .progress-course li[data-state='passed'] .progress-name { color: var(--h-ink); }
+  .progress-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .progress-actions [hidden] { display: none; }
+  .progress-continue { display: inline-flex; align-items: center; text-decoration: none; border-color: var(--h-ink); background: var(--h-ink); color: var(--h-page); font-weight: 600; }
+  .progress-continue:hover { background: var(--h-accent-deep); border-color: var(--h-accent-deep); }
+  .progress-reset { background: none; }
+  .progress-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex-basis: 100%; margin: 0; padding: 16px 20px; border: 1px solid var(--h-ink); }
+  .progress-confirm span { flex-basis: 100%; color: var(--h-ink); }
+  .progress-board .control:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .progress-keep { padding-top: 32px; border-top: 1px solid var(--h-line); }
+  .progress-keep p { margin: 12px 0 8px; max-width: 40rem; }
+}
+</style>

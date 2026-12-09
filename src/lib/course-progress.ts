@@ -26,6 +26,9 @@ const isState = (value: unknown): value is StageState => typeof value === 'strin
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
+/** Where each question stage keeps which version of its question is due next. */
+export const QUESTIONS_KEY = 'code198x-course-questions';
+
 /** The browser's localStorage, or null where reading or writing it throws. */
 export function browserStorage(): Store | null {
   try {
@@ -71,6 +74,28 @@ export class CourseProgress {
   import(text: string) {
     this.#merge(parse(text));
     this.#save();
+  }
+
+  /** The courses with anything recorded. */
+  courses(): string[] {
+    return Object.keys(this.#courses).filter((course) => Object.keys(this.#courses[course]).length > 0);
+  }
+
+  /**
+   * Forgets one course, or everything. The learner asks for this; nothing else
+   * calls it. A question stage's due version goes too, so the course starts as new.
+   */
+  reset(course?: string) {
+    if (course === undefined) this.#courses = {};
+    else delete this.#courses[course];
+    this.#save();
+    try {
+      const due: Record<string, unknown> = JSON.parse(this.#store?.getItem(QUESTIONS_KEY) ?? '{}');
+      const kept = Object.fromEntries(Object.entries(due).filter(([key]) => course !== undefined && !key.startsWith(`${course}/`)));
+      this.#store?.setItem(QUESTIONS_KEY, JSON.stringify(kept));
+    } catch {
+      // Nothing readable to forget.
+    }
   }
 
   #merge(file: ProgressFile) {
