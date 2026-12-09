@@ -3,10 +3,12 @@
  * ship must have moved, every star must have survived, and no trail may be
  * left. It finds the ship by its picture, so it does not count frames.
  */
+import { FLIP, ADDRESS, PLOT, STARFIELD, HELPERS, SHIP_COPIES } from '../lib/files';
 import { check, fail, pass } from '../../../../lib/course-check';
 import { SHIP_COLUMN, SHIP_ROW, columnOf, litPixels, rowOf, shipAt, starPixels, without } from '../screen';
 
 export default check({
+  files: { ...FLIP, ...ADDRESS, ...PLOT, ...STARFIELD, ...HELPERS, ...SHIP_COPIES },
   run: {
     frames: 80,
     keys: [

@@ -3,10 +3,12 @@
  * and the stars. The columns' last three bits differ, so a routine that picks
  * one fixed copy cannot pass.
  */
+import { ADDRESS, PLOT, STARFIELD, HELPERS, SHIP_COPIES } from '../lib/files';
 import { check, fail, pass } from '../../../../lib/course-check';
 import { SHIP_COLUMNS, columnOf, litPixels, rowOf, shipAt, starPixels, without } from '../screen';
 
 export default check({
+  files: { ...ADDRESS, ...PLOT, ...STARFIELD, ...HELPERS, ...SHIP_COPIES },
   run: { frames: 10 },
   test(machine) {
     const lit = litPixels(machine);

@@ -1,8 +1,10 @@
 /** Stage 4: every star in the table is lit, and nothing else is. */
+import { ADDRESS, HELPERS, STAR_TABLE } from '../lib/files';
 import { check, fail, pass } from '../../../../lib/course-check';
 import { STARS, columnOf, litPixels, rowOf, starPixels, without } from '../screen';
 
 export default check({
+  files: { ...ADDRESS, ...HELPERS, ...STAR_TABLE },
   run: { frames: 10 },
   test(machine) {
     const lit = litPixels(machine);

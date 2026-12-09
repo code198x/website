@@ -77,3 +77,20 @@ test('hints come one at a time, and taking them does not stop a pass', async ({ 
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
 });
+
+test('the last stage opens small, smears until fixed, and passes with four added lines', async ({ page }) => {
+  await page.goto(`${base}flip-to-move/`);
+  const source = page.locator('.course-stage .sandbox-source');
+  const start = await source.inputValue();
+  expect(start.split('\n').length).toBeLessThan(70);
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: 'test-results/course-page-flip.png', fullPage: true });
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toContainText('trail');
+  await source.fill(start.replace(
+    ' ; Flip the ship off here, at its old place, before steer moves it.\n',
+    ' ld a,(ship_x)\n ld e,a\n ld d,SHIP_ROW\n call draw_ship\n',
+  ));
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
+});

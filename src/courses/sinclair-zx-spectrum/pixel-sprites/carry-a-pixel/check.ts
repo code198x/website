@@ -1,8 +1,10 @@
 /** Stage 1: the wing must end up three pixels right, with the carried pixels in the second byte. */
+import { HELPERS } from '../lib/files';
 import { check, fail, pass } from '../../../../lib/course-check';
 import { WING, binary, rowAddress } from '../screen';
 
 export default check({
+  files: { ...HELPERS },
   run: { frames: 10 },
   test(machine) {
     const [first, second] = machine.bytes(rowAddress(64), 2);
