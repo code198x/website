@@ -98,3 +98,23 @@ test('the last stage opens small, smears until fixed, and passes with four added
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
 });
+
+test('the address stage has the sum practised by hand, with a reason for each expected slip', async ({ page }) => {
+  await page.goto(`${base}screen-address/`);
+  const first = page.locator('.course-typed-question').first();
+  await expect(first).toHaveAttribute('data-ready', '');
+  await first.locator('input').fill('$4003');
+  await first.getByRole('button', { name: 'Check' }).click();
+  await expect(first.locator('.course-typed-result:visible')).toContainText('adds 256, not 1');
+  await first.locator('input').fill('4300');
+  await first.locator('input').press('Enter');
+  await expect(first.locator('.course-typed-result:visible')).toContainText('Write $4300');
+  await first.locator('input').fill('17152');
+  await first.locator('input').press('Enter');
+  await expect(first.locator('.course-typed-result:visible')).toContainText('Yes.');
+  const last = page.locator('.course-typed-question').nth(2);
+  await last.locator('input').fill('$4E02');
+  await last.locator('input').press('Enter');
+  await expect(last.locator('.course-typed-result:visible')).toHaveAttribute('data-outcome', 'passed');
+  expect(await page.evaluate(() => localStorage.getItem('code198x-courses') ?? '')).not.toContain('screen-address');
+});

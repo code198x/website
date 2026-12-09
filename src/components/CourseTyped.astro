@@ -1,0 +1,83 @@
+---
+/**
+ * A lesson's practice questions: the learner works each number out and types it.
+ *
+ * The questions come from src/courses/<practice>/practice.ts. They record no
+ * progress and can be tried as often as the learner likes; each wrong answer
+ * says what went wrong where the mistake was expected, and nudges otherwise.
+ * Answers may be typed in decimal or in hex with a $.
+ * Without JavaScript the questions and their worked answers are on the page.
+ * See src/lib/course-typed.ts.
+ *
+ * Usage:
+ *   <CourseTyped practice="sinclair-zx-spectrum/pixel-sprites/screen-address" />
+ */
+import { typedProblems, type TypedQuestion } from '../lib/course-typed';
+
+interface Props {
+  /** The folder under src/courses/ holding practice.ts. */
+  practice: string;
+}
+
+const { practice } = Astro.props;
+const modules = import.meta.glob<{ default: TypedQuestion[] }>('../courses/**/practice.ts', { eager: true });
+const questions = modules[`../courses/${practice}/practice.ts`]?.default;
+if (!questions?.length) throw new Error(`CourseTyped: no practice.ts with questions in src/courses/${practice}`);
+questions.forEach((question, place) => {
+  const faults = typedProblems(question);
+  if (faults.length) throw new Error(`CourseTyped: src/courses/${practice}, question ${place + 1}: ${faults.join('; ')}`);
+});
+const name = practice.replace(/[^a-z0-9]+/gi, '-');
+---
+
+<ol class="course-typed">
+  {questions.map((question, place) => (
+    <li class="course-typed-question" data-question={JSON.stringify(question)}>
+      <label for={`${name}-${place}`}>{question.prompt}</label>
+      <div class="course-typed-entry">
+        <input id={`${name}-${place}`} type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" size="10" placeholder="$4000" />
+        <button type="button" class="control">Check</button>
+      </div>
+      <p class="course-typed-result" role="status" aria-live="polite" hidden></p>
+      <noscript><p class="course-typed-result">{question.why}</p></noscript>
+    </li>
+  ))}
+</ol>
+
+<script>
+  import { typedAnswer, type TypedQuestion } from '../lib/course-typed';
+
+  function initialiseTyped() {
+    for (const root of document.querySelectorAll<HTMLElement>('.course-typed-question:not([data-ready])')) {
+      root.dataset.ready = '';
+      const asked = JSON.parse(root.dataset.question!) as TypedQuestion;
+      const input = root.querySelector('input')!;
+      const result = root.querySelector<HTMLElement>('.course-typed-result')!;
+      const check = () => {
+        const outcome = typedAnswer(asked, input.value);
+        result.textContent = `${outcome.passed ? 'Yes.' : 'Not quite.'} ${outcome.message}`;
+        result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
+        result.hidden = false;
+      };
+      root.querySelector('button')!.addEventListener('click', check);
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') check();
+      });
+    }
+  }
+  initialiseTyped();
+  document.addEventListener('astro:page-load', initialiseTyped);
+</script>
+
+<style>@layer blocks {
+  .course-typed { display: grid; gap: 1.25rem; padding-inline-start: 1.5rem; margin: 1rem 0 1.5rem; max-width: 44rem; }
+  .course-typed-question { display: grid; gap: 8px; }
+  .course-typed-entry { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .course-typed-entry input {
+    font: 1rem var(--h-font-mono); padding: 8px 10px; border: 1px solid var(--h-line); background: var(--h-ground); color: var(--h-ink); width: 9rem;
+  }
+  .course-typed-result { margin: 0; padding: 10px 14px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground); }
+  .course-typed-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
+  .course-typed-result[hidden] { display: none; }
+}
+</style>
