@@ -57,8 +57,30 @@ const difference = (page: Page, one: string, other: string) =>
     return count;
   }, [one, other]);
 
-/** Waits until the screen has stopped changing, then returns it. */
-async function settled(page: Page, selector: string) {
+/** Whether a screen shows more than one colour: a program has drawn on it. */
+const drawn = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((screen: HTMLCanvasElement, paper) => {
+    // Read from a copy: the screen's own context may not be one that gives pixels back.
+    const copy = document.createElement('canvas');
+    copy.width = paper.width;
+    copy.height = paper.height;
+    const context = copy.getContext('2d')!;
+    context.drawImage(screen, paper.x, paper.y, paper.width, paper.height, 0, 0, paper.width, paper.height);
+    const pixels = context.getImageData(0, 0, paper.width, paper.height).data;
+    for (let at = 4; at < pixels.length; at += 4) {
+      if (pixels[at] !== pixels[0] || pixels[at + 1] !== pixels[1] || pixels[at + 2] !== pixels[2]) return true;
+    }
+    return false;
+  }, PAPER);
+
+/**
+ * Waits until a program has drawn on the screen and the screen has stopped
+ * changing, then returns it. A screen can sit still and blank for a while
+ * before a slow machine has run anything, and that is not the picture.
+ */
+async function settled(page: Page, selector: string, finished = true) {
+  // A starting program may leave the screen all but blank, so only a finished one is waited for.
+  if (finished) await expect.poll(() => drawn(page, selector), { timeout: 30_000 }).toBe(true);
   let last = '';
   await expect.poll(async () => {
     const now = await capture(page, selector);
@@ -89,7 +111,7 @@ for (const course of COURSES) {
       if (fs.existsSync(reference)) {
         selector = '.course-stage .sandbox-screen';
         await expect(page.locator('.course-stage-check')).toBeEnabled();
-        await settled(page, selector); // the starting program, run on arrival
+        await settled(page, selector, false); // the starting program, run on arrival
         await page.locator('.course-stage .sandbox-source').fill(fs.readFileSync(reference, 'utf8'));
         await page.getByRole('button', { name: 'Run and check' }).click();
         await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', /.+/, { timeout: 30_000 });
