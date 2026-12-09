@@ -99,7 +99,7 @@ test('hints are a ladder: the marked line, the written hints, then the answer', 
   await expect(answer).toBeHidden();
   await more.click();
   await expect(panel).toContainText('Hint 4 of 4. That is every hint');
-  await expect(panel.locator('li').last()).toContainText('The marked line loads B');
+  await expect(panel.locator('li').last()).toContainText('You want three');
   await expect(more).toBeHidden();
   await expect(answer).toBeFocused();
 
