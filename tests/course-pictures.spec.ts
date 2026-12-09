@@ -95,7 +95,7 @@ for (const course of COURSES) {
   test(`${course.slug}: each stage's picture matches its finished program`, async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop', 'One browser is enough: the pictures are the same files everywhere.');
     test.setTimeout(240_000);
-    const base = `/catalogue/course/${course.slug}/`;
+    const base = `/systems/sinclair-zx-spectrum/assembly/${course.slug}/`;
     const pictures = path.join('public/images/courses', course.slug);
 
     await page.goto(base);

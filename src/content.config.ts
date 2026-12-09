@@ -566,10 +566,12 @@ const modules = defineCollection({
       name: z.string(),
       group: z.string().optional(),
       // What sort of module: a buildable game, a teaching module (the Primer),
-      // or an interval. A game can be taught by several modules (revisits) —
+      // an interval, or a course. A course's stages live in src/courses, not in
+      // the units collection; the catalogue only says where it sits in the
+      // track. A game can be taught by several modules (revisits) —
       // `game` ties them together, `pass` orders them. See code198x/docs
       // specifications/curriculum.md ("Guided development and multiple entry points").
-      kind: z.enum(['game', 'teaching', 'interval']).default('game'),
+      kind: z.enum(['game', 'teaching', 'interval', 'course']).default('game'),
       game: z.string().optional(),
       pass: z.number().optional(),
       tagline: z.string(),

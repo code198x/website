@@ -11,9 +11,24 @@ export type ModuleWithCounts = Omit<Module, 'units' | 'unitsAvailable'> & {
 };
 
 /**
+ * A course is listed in a track's catalogue for its place in the order, but
+ * its pages and stages are not units. Everything that counts or links modules
+ * as lessons leaves courses out; getTrackList keeps them.
+ */
+const madeOfUnits = (module: Module) => module.kind !== 'course';
+
+/**
  * Get games for a specific platform and track combination
  */
 export async function getModules(platform: string, track: 'assembly' | 'basic' | 'amos' | 'blitz' | 'machine'): Promise<Module[]> {
+  return (await getTrackList(platform, track)).filter(madeOfUnits);
+}
+
+/**
+ * Everything on a track in its recommended order: opening module, courses and
+ * games together.
+ */
+export async function getTrackList(platform: string, track: 'assembly' | 'basic' | 'amos' | 'blitz' | 'machine'): Promise<Module[]> {
   const allGames = await getCollection("modules");
   const entry = allGames.find(g => g.data.platform === platform && g.data.track === track);
   return entry?.data.modules ?? [];
@@ -79,7 +94,7 @@ export async function getAllGamesEntries(): Promise<ModulesEntry[]> {
  */
 export async function getTotalGamesCount(): Promise<number> {
   const allEntries = await getCollection("modules");
-  return allEntries.reduce((total, entry) => total + entry.data.modules.length, 0);
+  return allEntries.reduce((total, entry) => total + entry.data.modules.filter(madeOfUnits).length, 0);
 }
 
 /**
@@ -89,7 +104,7 @@ export async function getModulesCountForPlatform(platform: string): Promise<numb
   const allEntries = await getCollection("modules");
   return allEntries
     .filter(entry => entry.data.platform === platform)
-    .reduce((total, entry) => total + entry.data.modules.length, 0);
+    .reduce((total, entry) => total + entry.data.modules.filter(madeOfUnits).length, 0);
 }
 
 /**

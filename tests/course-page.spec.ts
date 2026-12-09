@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 /** The prototype course page: contents, a stage, and progress carried between them. */
-const base = '/catalogue/course/pixel-sprites/';
+const base = '/systems/sinclair-zx-spectrum/assembly/pixel-sprites/';
 
 test('the course page lists its stages, and a passed stage shows there', async ({ page }) => {
   await page.goto(base);
@@ -193,7 +193,7 @@ test('one page shows progress through the course, and starts it again when asked
 });
 
 test('forgetting everything asks first, then clears courses, lessons and drafts', async ({ page }) => {
-  await page.goto('/catalogue/course/progress/');
+  await page.goto('/progress/');
   await page.evaluate(() => {
     localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': { 'carry-a-pixel': 'passed' } } }));
     localStorage.setItem('code198x-progress', JSON.stringify({ '/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-01/': true, '/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-02/': true }));

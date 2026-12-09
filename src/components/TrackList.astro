@@ -1,44 +1,35 @@
 ---
 /**
- * A prototype of a track's page as one ordered list, for the owner's review.
- * Development only: the production build emits no route.
+ * A track as one ordered list: its opening module, courses and games, in the
+ * order the track's catalogue gives them. Games are the spine, so a game's
+ * row is large; a course's row is compact and says which game it is for.
+ * Each row shows the learner's progress from the browser, and any link on the
+ * page with the class `track-continue` carries on from the first row not yet
+ * finished.
  *
- * Every module on the track is a row in one list, in the recommended order:
- * the opening course, then courses and games as they come. Games are the
- * spine, so a game's row is large; a course's row is compact and says which
- * game it is for. Each row shows the learner's progress from the browser, and
- * one button carries on from the first thing not yet finished.
- *
- * Only the Spectrum's assembly track is laid out here. The order and the
- * course's place in it are written below; they belong in the track's
- * catalogue once the design is agreed.
+ * See code198x/docs specifications/course.md ("How a track lists its courses
+ * and games").
  */
-import Layout from '../../../layouts/Layout.astro';
-import '../../../styles/course.css';
-import PageFrame from '../../../components/PageFrame.astro';
-import Chip from '@198x-ui/components/Chip.astro';
-import { course } from '../../../courses/sinclair-zx-spectrum/pixel-sprites/course';
-import { getModulesWithAvailability } from '../../../lib/modules';
-import { getPlatformBySlug, getSpotColour } from '../../../lib/platforms';
+import '../styles/course.css';
+import { findCourse, courseAddress } from '../courses';
+import { getTrackList } from '../lib/modules';
+import { getUnitsAvailableCount } from '../lib/units';
 
-export function getStaticPaths() {
-  if (import.meta.env.PROD) return [];
-  return [{ params: { path: 'sinclair-zx-spectrum/assembly' } }];
+interface Props {
+  platform: string;
+  track: 'assembly' | 'basic' | 'amos' | 'blitz' | 'machine';
 }
 
-const SYSTEM = 'sinclair-zx-spectrum';
-const TRACK = 'assembly';
-const home = `/systems/${SYSTEM}/${TRACK}/`;
-const platform = await getPlatformBySlug(SYSTEM);
-const modules = await getModulesWithAvailability(SYSTEM, TRACK);
-const find = (slug: string) => modules.find((module) => module.slug === slug)!;
+const { platform, track } = Astro.props;
+const home = `/systems/${platform}/${track}/`;
+const modules = await getTrackList(platform, track);
 
 interface Row {
   kind: 'opening' | 'course' | 'game';
   title: string;
   line: string;
   href: string;
-  picture: string;
+  picture?: string;
   /** What the row is made of: lessons, stages or units. */
   parts: number;
   noun: string;
@@ -54,89 +45,67 @@ interface Row {
   lessons?: string;
 }
 
-const lessons = (slug: string) => `${home}${slug}/`;
-const opening = find('meet-assembly');
-const game = find('meteor-storm');
-const rows: Row[] = [
-  {
-    kind: 'opening', title: opening.name, line: opening.tagline, href: lessons(opening.slug), picture: opening.thumbnail!,
-    parts: opening.unitsAvailable, noun: 'lesson', lessons: lessons(opening.slug),
-  },
-  {
-    kind: 'course', title: course.title, line: course.summary, href: `/catalogue/course/${course.slug}/`,
-    picture: `/images/courses/${course.slug}/${course.stages.at(-1)!.id}.png`,
-    parts: course.stages.length, noun: 'stage', minutes: course.stages.reduce((total, stage) => total + stage.minutes, 0),
-    feeds: game.name, course: course.id, stages: course.stages.map((stage) => stage.id),
-  },
-  {
-    kind: 'game', title: game.name, line: game.tagline, href: lessons(game.slug), picture: game.thumbnail!,
-    parts: game.unitsAvailable, noun: 'unit', skills: game.skills, lessons: lessons(game.slug),
-  },
-];
+const slugOf = (ref: string | { module: string }) => (typeof ref === 'string' ? ref : ref.module);
+/** The first game after a course that names it is the game the course is for. */
+const gameFor = (slug: string, place: number) =>
+  modules.slice(place + 1).find((module) => module.kind === 'game' && [...module.requires, ...module.suggests].some((ref) => slugOf(ref) === slug))?.name;
+
+const rows: Row[] = [];
+for (const [place, module] of modules.entries()) {
+  const address = `${home}${module.slug}/`;
+  if (module.kind === 'course') {
+    const course = findCourse(platform, track, module.slug);
+    if (!course) throw new Error(`${platform}/${track} lists the course ${module.slug}, which src/courses/index.ts does not have`);
+    rows.push({
+      kind: 'course', title: module.name, line: module.tagline, href: courseAddress(`${platform}/${track}/${module.slug}`), picture: module.thumbnail,
+      parts: course.stages.length, noun: 'stage', minutes: course.stages.reduce((total, stage) => total + stage.minutes, 0),
+      feeds: gameFor(module.slug, place), course: course.id, stages: course.stages.map((stage) => stage.id),
+    });
+    continue;
+  }
+  const parts = await getUnitsAvailableCount(platform, track, module.slug);
+  // A module with no lesson has no page; the list shows what a learner can open.
+  if (!parts) continue;
+  rows.push(module.kind === 'game'
+    ? { kind: 'game', title: module.name, line: module.tagline, href: address, picture: module.thumbnail, parts, noun: 'unit', skills: module.skills, lessons: address }
+    : { kind: 'opening', title: module.name, line: module.tagline, href: address, picture: module.thumbnail, parts, noun: 'lesson', lessons: address });
+}
 const KIND = { opening: 'Opening course', course: 'Course', game: 'Game' } as const;
-const count = (kind: Row['kind'], one: string, many: string) => {
-  const total = rows.filter((row) => row.kind === kind).length;
-  return total ? [`${total} ${total === 1 ? one : many}`] : [];
-};
-const made = [...count('game', 'game', 'games'), ...count('course', 'course', 'courses'), ...count('opening', 'opening course', 'opening courses')];
 ---
-<Layout
-  title="ZX Spectrum assembly"
-  noindex
-  platformColor={platform?.data.color}
-  spotColor={getSpotColour(platform)}
-  breadcrumbs={[
-    { label: 'Home', href: '/' },
-    { label: 'Systems', href: '/systems/' },
-    { label: 'Sinclair ZX Spectrum', href: `/systems/${SYSTEM}/` },
-    { label: 'Assembly' },
-  ]}
-  currentLabel="Assembly"
->
-  <PageFrame as="article" class="track-ladder">
-    <header class="track-head">
-      <h1>ZX Spectrum assembly</h1>
-      <p class="track-chips"><Chip>ZX Spectrum</Chip> <Chip>Assembly</Chip> {made.map((text) => <Chip>{text}</Chip>)}</p>
-    </header>
-
-    <div class="track-opening">
-      <p class="track-summary">Learn Z80 assembly by making games. Start at the top and work down. The order is a recommendation: you can open any row.</p>
-      <p class="track-start">
-        <a class="track-continue course-lead control" href={rows[0].href}>Start here</a>
-        <span class="track-tally" role="status"></span>
-        <a class="track-progress-link" href="/catalogue/course/progress/">See your progress</a>
-      </p>
-    </div>
-
-    <h2>The route</h2>
-    <ol class="track-rows">
-      {rows.map((row, place) => (
-        <li class="track-row" data-kind={row.kind} data-course={row.course} data-stages={row.stages?.join(' ')} data-lessons={row.lessons} data-parts={row.parts} data-noun={row.noun}>
-          <a href={row.href}>
-            <span class="track-number">{place + 1}</span>
-            <img class="track-shot" src={row.picture} alt="" loading="lazy" />
-            <span class="track-text">
-              <span class="track-kind">
-                {KIND[row.kind]} · {row.parts} {row.noun}{row.parts === 1 ? '' : 's'}{row.minutes ? ` · about ${row.minutes} minutes` : ''}
-              </span>
-              <strong>{row.title}</strong>
-              <span class="track-line">{row.line}</span>
-              {row.feeds && <span class="track-feeds">For {row.feeds}</span>}
-              {row.skills && <ul class="track-skills">{row.skills.map((skill) => <li>{skill}</li>)}</ul>}
+<section class="track-ladder">
+  <h2>The route</h2>
+  <p class="track-order">Start at the top and work down. The order is a recommendation: you can open any row.</p>
+  <p class="track-start">
+    <span class="track-tally" role="status"></span>
+    <a class="track-progress-link" href="/progress/">See your progress</a>
+  </p>
+  <ol class="track-rows">
+    {rows.map((row, place) => (
+      <li class="track-row" data-kind={row.kind} data-course={row.course} data-stages={row.stages?.join(' ')} data-lessons={row.lessons} data-parts={row.parts} data-noun={row.noun}>
+        <a href={row.href}>
+          <span class="track-number">{place + 1}</span>
+          {row.picture ? <img class="track-shot" src={row.picture} alt="" loading="lazy" /> : <span class="track-shot"></span>}
+          <span class="track-text">
+            <span class="track-kind">
+              {KIND[row.kind]} · {row.parts} {row.noun}{row.parts === 1 ? '' : 's'}{row.minutes ? ` · about ${row.minutes} minutes` : ''}
             </span>
-            <span class="track-state">
-              <span class="track-state-words">Not started</span>
-              <span class="track-bar" aria-hidden="true"><span></span></span>
-            </span>
-          </a>
-        </li>
-      ))}
-    </ol>
-  </PageFrame>
-</Layout>
+            <strong>{row.title}</strong>
+            <span class="track-line">{row.line}</span>
+            {row.feeds && <span class="track-feeds">For {row.feeds}</span>}
+            {row.skills && <ul class="track-skills">{row.skills.map((skill) => <li>{skill}</li>)}</ul>}
+          </span>
+          <span class="track-state">
+            <span class="track-state-words">Not started</span>
+            <span class="track-bar" aria-hidden="true"><span></span></span>
+          </span>
+        </a>
+      </li>
+    ))}
+  </ol>
+</section>
 
 <script>
-  import { LESSONS_KEY, PROGRESS_EVENT, lessonsDone, pageProgress } from '../../../lib/course-progress';
+  import { LESSONS_KEY, PROGRESS_EVENT, lessonsDone, pageProgress } from '../lib/course-progress';
 
   /** How much of each row the learner has done, from the browser's own record. */
   function showProgress() {
@@ -168,11 +137,14 @@ const made = [...count('game', 'game', 'games'), ...count('course', 'course', 'c
       if (state === 'finished') finished += 1;
       else next ??= row;
     }
-    const link = page.querySelector<HTMLAnchorElement>('.track-continue')!;
     const tally = page.querySelector<HTMLElement>('.track-tally')!;
     const started = rows.some((row) => row.dataset.state);
-    if (next) link.href = next.querySelector('a')!.href;
-    link.textContent = !next ? 'Look back over the route' : started ? `Carry on: ${next.querySelector('strong')!.textContent}` : 'Start here';
+    // The page's own start button, wherever it sits, carries on from the first row not finished.
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('.track-continue')) {
+      link.dataset.start ??= link.textContent ?? '';
+      if (next) link.href = next.querySelector('a')!.href;
+      link.textContent = !next ? 'Look back over the route' : started ? `Carry on: ${next.querySelector('strong')!.textContent}` : link.dataset.start;
+    }
     tally.textContent = started ? `${finished} of ${rows.length} finished` : '';
     for (const row of rows) row.toggleAttribute('data-next', row === next && started);
   }
@@ -186,18 +158,15 @@ const made = [...count('game', 'game', 'games'), ...count('course', 'course', 'c
 
 <style is:global>@layer blocks {
   .track-ladder { color: var(--h-ink-body); font-family: var(--h-font-ui); }
-  .track-head { padding-bottom: 32px; margin-bottom: 40px; border-bottom: 1px solid var(--h-ink); }
-  .track-head h1 { margin: 0 0 20px; color: var(--h-ink); font: 700 clamp(2.5rem, 1.5rem + 4vw, 4.5rem)/1.05 var(--h-font-ui); letter-spacing: -0.03em; }
-  .track-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
-  .track-opening { max-width: 46rem; margin-bottom: 64px; }
-  .track-summary { margin: 0 0 28px; color: var(--h-ink); font: 1.5rem/1.4 var(--h-font-ui); }
-  .track-start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0; }
-  .track-continue { display: inline-flex; align-items: center; padding-inline: 28px; text-decoration: none; font-size: 1.125rem; }
+  .track-start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0 0 24px; }
   .track-tally { color: var(--h-ink-muted); }
   .track-tally:empty { display: none; }
+  .track-order { margin: 0 0 16px; max-width: 46rem; color: var(--h-ink-body); font: 1.125rem/1.6 var(--h-font-ui); }
+  .track-progress-link { color: var(--h-ink); text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
+  .track-ladder { padding: 40px 0; }
   .track-ladder > h2 { margin: 0 0 16px; color: var(--h-ink); font: 700 1.75rem/1.2 var(--h-font-ui); letter-spacing: -0.02em; }
 
-  .track-rows { list-style: none; margin: 0 0 64px; padding: 0; border-top: 1px solid var(--h-ink); }
+  .track-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--h-ink); }
   .track-row { border-bottom: 1px solid var(--h-line); }
   .track-row > a {
     display: grid; grid-template-columns: 4rem 9rem minmax(0, 1fr) 12rem; column-gap: 28px; align-items: center;
