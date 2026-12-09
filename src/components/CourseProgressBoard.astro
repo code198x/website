@@ -18,6 +18,8 @@ interface Props {
     /** System and track, such as "ZX Spectrum · Assembly". */
     where: string;
     href: string;
+    /** The course's folder under src/courses/, which its editor drafts are kept under. */
+    folder: string;
     stages: { id: string; title: string; href: string }[];
   }[];
 }
@@ -28,7 +30,7 @@ const { courses } = Astro.props;
 <div class="progress-board">
   <noscript><p>Progress is kept by your browser and shown by a script, so this page needs JavaScript.</p></noscript>
   {courses.map((course) => (
-    <section class="progress-course" data-course={course.id}>
+    <section class="progress-course" data-course={course.id} data-folder={course.folder}>
       <header>
         <h2><a href={course.href}>{course.title}</a></h2>
         <p class="progress-where">{course.where}</p>
@@ -49,7 +51,7 @@ const { courses } = Astro.props;
         <a class="progress-continue control" href={course.stages[0].href}>Start the course</a>
         <button type="button" class="progress-reset control" hidden>Start this course again</button>
         <p class="progress-confirm" hidden>
-          <span>This forgets every stage of this course in this browser. It can't be undone.</span>
+          <span>This forgets every stage of this course in this browser, and any work you left in its editors. It can't be undone.</span>
           <button type="button" class="progress-reset-yes control">Yes, forget it</button>
           <button type="button" class="progress-reset-no control">Keep my progress</button>
         </p>
@@ -57,15 +59,33 @@ const { courses } = Astro.props;
     </section>
   ))}
 
+  <section class="progress-lessons" hidden>
+    <h2>Lessons marked done</h2>
+    <p>The games' lessons are ticked off by hand, and those ticks are counted here by game.</p>
+    <ul></ul>
+  </section>
+
   <section class="progress-keep">
     <h2>Keep a copy</h2>
     <p>Your progress lives in this browser only. Clear the browser's data, or move to another machine, and it is gone. A saved file brings it back.</p>
     <CourseProgressFile />
   </section>
+
+  <section class="progress-all">
+    <h2>Forget everything</h2>
+    <p>Clears every course, every lesson marked done and every draft kept in this browser. A file you saved earlier is not touched.</p>
+    <button type="button" class="progress-all-ask control">Forget everything</button>
+    <p class="progress-confirm" hidden>
+      <span>This clears all your progress and drafts on this site, in this browser. It can't be undone.</span>
+      <button type="button" class="progress-all-yes control">Yes, forget everything</button>
+      <button type="button" class="progress-all-no control">Keep my progress</button>
+    </p>
+    <p class="progress-all-done" role="status"></p>
+  </section>
 </div>
 
 <script>
-  import { PROGRESS_EVENT, pageProgress } from '../lib/course-progress';
+  import { LESSONS_KEY, PROGRESS_EVENT, forgetDrafts, lessonsDone, pageProgress } from '../lib/course-progress';
 
   const WORDS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
 
@@ -95,6 +115,39 @@ const { courses } = Astro.props;
     }
   }
 
+  /** "game-01-meteor-storm" reads as "Meteor storm". */
+  const named = (slug: string) => {
+    const words = slug.replace(/^game-\d+-/, '').replace(/-/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+
+  /** The older lessons' ticks, counted by the game or module they belong to. */
+  function drawLessons() {
+    const section = document.querySelector<HTMLElement>('.progress-lessons');
+    if (!section) return;
+    const games = new Map<string, number>();
+    for (const path of lessonsDone(localStorage)) {
+      const parts = path.split('/').filter(Boolean);
+      const home = `/${parts.slice(0, -1).join('/')}/`;
+      games.set(home, (games.get(home) ?? 0) + 1);
+    }
+    const list = section.querySelector('ul')!;
+    list.replaceChildren(...[...games].sort().map(([home, count]) => {
+      const parts = home.split('/').filter(Boolean);
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = home;
+      link.textContent = named(parts.at(-1) ?? home);
+      const where = document.createElement('span');
+      where.textContent = `${parts.slice(parts[0] === 'systems' ? 1 : 0, -1).map(named).join(' \u00b7 ')}`;
+      const tally = document.createElement('span');
+      tally.textContent = `${count} ${count === 1 ? 'lesson' : 'lessons'} done`;
+      item.append(link, where, tally);
+      return item;
+    }));
+    section.hidden = games.size === 0;
+  }
+
   function initialiseBoard() {
     for (const root of document.querySelectorAll<HTMLElement>('.progress-course:not([data-ready])')) {
       root.dataset.ready = '';
@@ -114,16 +167,46 @@ const { courses } = Astro.props;
       });
       root.querySelector('.progress-reset-yes')!.addEventListener('click', () => {
         pageProgress().reset(root.dataset.course ?? '');
+        forgetDrafts(localStorage, root.dataset.folder);
         confirm.hidden = true;
         document.dispatchEvent(new Event(PROGRESS_EVENT));
         root.querySelector<HTMLElement>('.progress-continue')!.focus();
       });
     }
+    const all = document.querySelector<HTMLElement>('.progress-all:not([data-ready])');
+    if (all) {
+      all.dataset.ready = '';
+      const ask = all.querySelector<HTMLButtonElement>('.progress-all-ask')!;
+      const confirm = all.querySelector<HTMLElement>('.progress-confirm')!;
+      const done = all.querySelector<HTMLElement>('.progress-all-done')!;
+      ask.addEventListener('click', () => {
+        confirm.hidden = false;
+        ask.hidden = true;
+        done.textContent = '';
+        all.querySelector<HTMLButtonElement>('.progress-all-no')!.focus();
+      });
+      all.querySelector('.progress-all-no')!.addEventListener('click', () => {
+        confirm.hidden = true;
+        ask.hidden = false;
+        ask.focus();
+      });
+      all.querySelector('.progress-all-yes')!.addEventListener('click', () => {
+        pageProgress().reset();
+        forgetDrafts(localStorage);
+        localStorage.removeItem(LESSONS_KEY);
+        confirm.hidden = true;
+        ask.hidden = false;
+        done.textContent = 'Everything is forgotten. Every course and lesson is as new.';
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+        ask.focus();
+      });
+    }
     draw();
+    drawLessons();
   }
   initialiseBoard();
   document.addEventListener('astro:page-load', initialiseBoard);
-  document.addEventListener(PROGRESS_EVENT, draw);
+  document.addEventListener(PROGRESS_EVENT, () => { draw(); drawLessons(); });
 </script>
 
 <style>@layer blocks {
@@ -154,7 +237,17 @@ const { courses } = Astro.props;
   .progress-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex-basis: 100%; margin: 0; padding: 16px 20px; border: 1px solid var(--h-ink); }
   .progress-confirm span { flex-basis: 100%; color: var(--h-ink); }
   .progress-board .control:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
-  .progress-keep { padding-top: 32px; border-top: 1px solid var(--h-line); }
-  .progress-keep p { margin: 12px 0 8px; max-width: 40rem; }
+  .progress-lessons[hidden], .progress-all [hidden] { display: none; }
+  .progress-lessons ul { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--h-ink); }
+  .progress-lessons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; padding: 12px 8px; border-bottom: 1px solid var(--h-line); }
+  .progress-lessons li a { color: var(--h-ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
+  .progress-lessons li span:first-of-type { grid-row: 2; color: var(--h-ink-muted); font-size: 1rem; }
+  .progress-lessons li span:last-of-type { grid-row: 1; grid-column: 2; color: var(--h-ink-body); font-size: 1rem; }
+  :is(.progress-keep, .progress-all) { padding-top: 32px; border-top: 1px solid var(--h-line); }
+  :is(.progress-keep, .progress-all, .progress-lessons) > p { margin: 12px 0 8px; max-width: 40rem; }
+  .progress-all-ask { margin-top: 8px; background: none; }
+  .progress-all .progress-confirm { margin-top: 8px; }
+  .progress-all-done { color: var(--h-ink); font-weight: 600; }
+  .progress-all-done:empty { display: none; }
 }
 </style>

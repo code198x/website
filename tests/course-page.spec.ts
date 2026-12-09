@@ -140,10 +140,36 @@ test('one page shows progress through the course, and starts it again when asked
   await board.getByRole('button', { name: 'Keep my progress' }).click();
   await expect(board.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
   await board.getByRole('button', { name: 'Start this course again' }).click();
+  await page.evaluate(() => localStorage.setItem('code198x:assembly-draft:v1:/somewhere:courses/sinclair-zx-spectrum/pixel-sprites/carry-a-pixel/start.asm', '{}'));
   await board.getByRole('button', { name: 'Yes, forget it' }).click();
   await expect(board.locator('.progress-tally')).toHaveText('Not started');
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('code198x:assembly-draft:')))).toEqual([]);
   await expect(board.getByRole('button', { name: 'Start this course again' })).toBeHidden();
   await page.goto(base);
   await expect(page.locator('.course-contents li[data-stage="eight-positions"]')).toHaveAttribute('data-state', '');
   await expect(page.getByRole('link', { name: 'See your progress' })).toBeHidden();
+});
+
+test('forgetting everything asks first, then clears courses, lessons and drafts', async ({ page }) => {
+  await page.goto('/catalogue/course/progress/');
+  await page.evaluate(() => {
+    localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': { 'carry-a-pixel': 'passed' } } }));
+    localStorage.setItem('code198x-progress', JSON.stringify({ '/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-01/': true, '/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-02/': true }));
+    localStorage.setItem('code198x:assembly-draft:v1:/somewhere:courses/sinclair-zx-spectrum/pixel-sprites/carry-a-pixel/start.asm', '{}');
+  });
+  await page.reload();
+  await expect(page.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await expect(page.locator('.progress-lessons li')).toContainText(['Meteor storm']);
+  await expect(page.locator('.progress-lessons li')).toContainText(['2 lessons done']);
+  await page.screenshot({ path: 'test-results/course-page-progress-full.png', fullPage: true });
+
+  await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep my progress' }).last().click();
+  await expect(page.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, forget everything' }).click();
+  await expect(page.locator('.progress-all-done')).toContainText('Everything is forgotten');
+  await expect(page.locator('.progress-tally')).toHaveText('Not started');
+  await expect(page.locator('.progress-lessons')).toBeHidden();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('code198x:assembly-draft:') || key === 'code198x-progress'))).toEqual([]);
 });
