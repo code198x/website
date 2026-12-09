@@ -1,24 +1,34 @@
 ; A sprite at any pixel, stage 2: prepare eight positions.
-; The wing in each of its eight positions. Copy 5 is hidden.
+; The wing in each of its eight positions, with every pixel shown as a
+; whole character square so it can be seen. Copy 5 is hidden.
  org 32768
 start:
  di
  ld sp,$FCF0
  call clear
- ld hl,copies
- ld de,$4800         ; row 64, column 0
- ld b,8
-show:
- ld a,(hl)
- ld (de),a           ; the first byte of this copy
+ ld ix,copies
+ ld hl,$5800+8*32+8  ; the colour of the square at line 8, column 8
+ ld c,8              ; eight copies, one to a line
+line:
+ ld d,(ix+0)         ; this copy's first byte
+ ld e,(ix+1)         ; and its second
+ ld b,16             ; sixteen pixels across
+square:
+ sla e
+ rl d                ; the leftmost pixel moves into the carry
+ ld a,%00001000      ; a dark pixel: a blue square
+ jr nc,paint
+ ld a,%01111000      ; a lit pixel: a bright white square
+paint:
+ ld (hl),a
  inc hl
- inc e
- ld a,(hl)
- ld (de),a           ; and the second
- inc hl
- dec e
- inc d               ; the next row of pixels is 256 bytes on
- djnz show
+ djnz square
+ ld de,16
+ add hl,de           ; down to the start of the next line
+ inc ix
+ inc ix
+ dec c
+ jr nz,line
 hold:
  jr hold
 

@@ -1,6 +1,6 @@
-; expect: column 112
+; expect: column 77 is at column 73
 ; A sprite at any pixel, stage 4: draw the whole ship.
-; Wrong: the column's low three bits are ignored, so the ship lands at 112.
+; Wrong: only two bits are kept, so the copy number never passes 3.
  org 32768
 SHIP_ROW equ 160
 start:
@@ -9,7 +9,13 @@ start:
  call clear
  call draw_stars
  ld d,SHIP_ROW
- ld e,116
+ ld e,77            ; the first ship's column
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,116           ; the second
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,187           ; the third
  call draw_ship
 hold:
  jr hold
@@ -17,7 +23,8 @@ hold:
 ; Draw the ship with its top-left corner at row D, column E.
 draw_ship:
  push de
- xor a
+ ld a,e
+ and 3
  ld l,a
  ld h,0
  add hl,hl

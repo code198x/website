@@ -1,6 +1,6 @@
 ; expect: not all there
 ; A sprite at any pixel, stage 4: draw the whole ship.
-; Wrong: the address never moves down, so every row lands on the first.
+; Wrong: the whole column is used as the copy number, so the copy comes from past the table's end.
  org 32768
 SHIP_ROW equ 160
 start:
@@ -9,7 +9,13 @@ start:
  call clear
  call draw_stars
  ld d,SHIP_ROW
- ld e,116
+ ld e,77            ; the first ship's column
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,116           ; the second
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,187           ; the third
  call draw_ship
 hold:
  jr hold
@@ -18,7 +24,6 @@ hold:
 draw_ship:
  push de
  ld a,e
- and 7
  ld l,a
  ld h,0
  add hl,hl
@@ -53,6 +58,7 @@ draw_ship_row:
  inc de
  inc hl
  pop hl
+ call next_row
  djnz draw_ship_row
  ret
 copy: defw 0

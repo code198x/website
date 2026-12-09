@@ -15,6 +15,7 @@ test('the course page lists its stages, and a passed stage shows there', async (
   await question.getByLabel('00000111 11101000').check();
   await question.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.locator('.course-rail li[data-stage="eight-positions"]')).toHaveAttribute('data-state', 'passed');
+  await page.waitForTimeout(3000);
   await page.screenshot({ path: 'test-results/course-page-question-stage.png', fullPage: true });
 
   await page.goto(base);
@@ -28,4 +29,13 @@ test('a coded stage opens with its prediction and holds its machine', async ({ p
   await expect(page.locator('.course-question[data-opening]')).toBeVisible();
   await expect(page.locator('.course-stage')).toBeVisible();
   await page.screenshot({ path: 'test-results/course-page-coded-stage.png', fullPage: true });
+});
+
+test('stage 4 runs on arrival and shows its three ships', async ({ page }) => {
+  await page.goto(`${base}draw-the-ship/`);
+  await expect(page.locator('.course-stage')).toBeVisible();
+  await page.waitForTimeout(4000);
+  await page.locator('.course-stage').screenshot({ path: 'test-results/course-page-three-ships.png' });
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toContainText('The ship meant for column 77 is at column 72');
 });
