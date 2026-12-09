@@ -56,8 +56,8 @@ test('the address stage starts with a line that stops short, and one added line 
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
   // The editor numbers its lines and opens on the one to change, with a band across it.
-  await expect(page.locator('.course-editor-gutter')).toContainText('29');
-  await expect(page.locator('.course-editor-mark')).toBeVisible();
+  await expect(page.locator('.course-editor-gutter').first()).toContainText('29');
+  await expect(page.locator('.course-editor-mark').first()).toBeVisible();
   expect(await page.locator('.course-stage .sandbox-source').evaluate((source: HTMLTextAreaElement) => source.scrollTop)).toBeGreaterThan(0);
   await expect(page.locator('.course-stage-before')).toBeHidden();
   const source = page.locator('.course-stage .sandbox-source');
@@ -228,4 +228,68 @@ test('the contents show each stage\u2019s picture, and the last stage marks the 
   await expect(page.locator('.course-done')).toBeVisible();
   await expect(page.locator('.course-done')).toContainText('You passed all 6 stages');
   await page.screenshot({ path: 'test-results/course-page-done.png', fullPage: true });
+});
+
+test('the program and its files are tabs on one editor', async ({ page, isMobile }) => {
+  await page.goto(`${base}screen-address/`);
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  const tabs = page.getByRole('tab');
+  await expect(tabs).toHaveText(['Your program', 'plot.inc', 'helpers.inc']);
+  await expect(page.locator('.sandbox-companions')).toBeHidden();
+  await expect(page.getByRole('tabpanel', { name: 'Your program' })).toBeVisible();
+
+  await tabs.nth(1).click();
+  await expect(page.getByRole('tabpanel', { name: 'plot.inc' }).locator('textarea')).toHaveValue(/plot:/);
+  await expect(page.getByRole('tabpanel', { name: 'Your program' })).toBeHidden();
+  // A file reads like the program: coloured, with numbered lines.
+  await expect(page.getByRole('tabpanel', { name: 'plot.inc' }).locator('.course-editor-gutter')).toContainText('2');
+  if (!isMobile) {
+    await page.keyboard.press('ArrowRight');
+    await expect(tabs.nth(2)).toBeFocused();
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(page.getByRole('tabpanel', { name: 'Your program' })).toBeVisible();
+  }
+});
+
+test('a stage passed earlier is put away, and trying again forgets the pass and the program', async ({ page }) => {
+  await page.goto(`${base}carry-a-pixel/`);
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  const source = page.locator('.course-stage .sandbox-source');
+  const start = await source.inputValue();
+  await source.fill(`${start}\n; mine\n`);
+  await page.evaluate(() => localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': { 'carry-a-pixel': 'passed', 'eight-positions': 'passed' } } })));
+  await page.reload();
+
+  const task = page.locator('.course-task');
+  await expect(task).toContainText('You passed this stage.');
+  await expect(page.locator('.course-stage')).toBeHidden();
+  await expect(task.getByRole('link', { name: 'Next stage' })).toHaveAttribute('href', new RegExp(`${base}eight-positions/$`));
+
+  // Asking first, and backing out keeps everything.
+  await task.getByRole('button', { name: 'Try it again' }).click();
+  await task.getByRole('button', { name: 'Keep my pass' }).click();
+  await expect(task.getByRole('button', { name: 'Try it again' })).toBeFocused();
+
+  await task.getByRole('button', { name: 'Try it again' }).click();
+  await task.getByRole('button', { name: 'Yes, reset this stage' }).click();
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  await expect(page.locator('.course-stage')).toBeVisible();
+  await expect(source).toHaveValue(start);
+  await expect(page.locator('.course-task-done')).toHaveCount(0);
+  // Only this stage is forgotten.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('code198x-courses')!).courses['assembly/pixel-sprites'])).toEqual({ 'eight-positions': 'passed' });
+});
+
+test('a question stage passed earlier is put away too', async ({ page }) => {
+  await page.goto(base);
+  await page.evaluate(() => localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': { 'eight-positions': 'passed' } } })));
+  await page.goto(`${base}eight-positions/`);
+  const task = page.locator('.course-task');
+  await expect(task).toContainText('You passed this stage.');
+  await expect(task.locator('.course-question')).toBeHidden();
+  await task.getByRole('button', { name: 'Try it again' }).click();
+  await task.getByRole('button', { name: 'Yes, reset this stage' }).click();
+  await expect(task.locator('.course-question')).toBeVisible();
+  await expect(task.getByRole('button', { name: 'Check my answer' })).toBeVisible();
 });

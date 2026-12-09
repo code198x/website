@@ -98,6 +98,22 @@ export class CourseProgress {
     }
   }
 
+  /**
+   * Forgets one stage, so the learner can do it again from nothing. Only the
+   * learner asks for this. A question stage's due version goes with it.
+   */
+  forget(course: string, stage: string) {
+    delete this.#courses[course]?.[stage];
+    this.#save();
+    try {
+      const due: Record<string, unknown> = JSON.parse(this.#store?.getItem(QUESTIONS_KEY) ?? '{}');
+      delete due[`${course}/${stage}`];
+      this.#store?.setItem(QUESTIONS_KEY, JSON.stringify(due));
+    } catch {
+      // Nothing readable to forget.
+    }
+  }
+
   #merge(file: ProgressFile) {
     for (const [course, stages] of Object.entries(file.courses)) {
       for (const [stage, state] of Object.entries(stages)) this.#set(course, stage, state);
