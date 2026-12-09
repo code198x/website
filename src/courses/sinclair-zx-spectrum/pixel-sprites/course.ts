@@ -23,7 +23,7 @@ export const course = {
   outcomes: [
     'Move a row of pixels right, carrying the ones that leave a byte into the next.',
     'Keep eight ready-shifted copies of a picture, so the machine never shifts while it draws.',
-    'Build the address of any byte on the screen, though its rows are not stored in order.',
+    'Work out the address of any byte on the screen, though its rows are not stored in order.',
     'Light any single pixel.',
     'Explain every step of a routine that draws a whole sprite at any column.',
     'Move a sprite by flipping its pixels, so whatever is behind it survives.',
@@ -33,7 +33,7 @@ export const course = {
   stages: [
     { id: 'carry-a-pixel', title: 'Carry a pixel into the next byte', summary: 'A picture that moves right leaves one byte and enters the next.', challenge: 'code', minutes: 5 },
     { id: 'eight-positions', title: 'Prepare eight positions', summary: 'Shift the picture ahead of time, once for each of the eight places it can sit.', challenge: 'question', minutes: 4 },
-    { id: 'screen-address', title: 'Find a row in memory', summary: 'Build the address of any byte on the screen, whose rows are not stored in order.', challenge: 'code', minutes: 8 },
+    { id: 'screen-address', title: 'Find a row in memory', summary: 'Work out the address of any byte on the screen, whose rows are not stored in order.', challenge: 'code', minutes: 6 },
     { id: 'find-a-pixel', title: 'Light a pixel', summary: 'Pick the right bit inside the byte, and light a field of stars.', challenge: 'code', minutes: 6 },
     { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 7 },
     { id: 'flip-to-move', title: 'Flip pixels to move', summary: 'Fly the ship over the stars without rubbing them out.', challenge: 'code', minutes: 10 },
