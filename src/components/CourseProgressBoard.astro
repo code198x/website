@@ -1,7 +1,9 @@
 ---
 /**
- * The reader's progress through every course, on one page: which stages are
- * passed, where to carry on, and a way to start a course again. Progress is
+ * The reader's progress through every course, on one page: a row for each
+ * course with one lamp for each stage, lit when the stage is passed, then
+ * where to carry on and a way to start the course again. Each lamp is a link
+ * to its stage and carries the stage's name and state in words. Progress is
  * kept in the browser and nowhere else, so this page also saves it to a file
  * and loads it back.
  *
@@ -40,10 +42,13 @@ const { courses } = Astro.props;
       <ol>
         {course.stages.map((stage, place) => (
           <li data-stage={stage.id}>
-            <a href={stage.href}>
-              <span class="progress-number">{place + 1}</span>
-              <span class="progress-name">{stage.title}</span>
-              <span class="progress-state">Not started</span>
+            <a href={stage.href} title={`${place + 1}. ${stage.title}`}>
+              <span class="progress-lamp" aria-hidden="true"></span>
+              <span class="progress-words">
+                <span class="progress-number">{place + 1}</span>
+                <span class="progress-name">{stage.title}</span>
+                <span class="progress-state">Not started</span>
+              </span>
             </a>
           </li>
         ))}
@@ -212,24 +217,43 @@ const { courses } = Astro.props;
 
 <style>@layer blocks {
   .progress-board { display: grid; gap: 64px; max-width: 52rem; color: var(--h-ink-body); font: 1.125rem/1.6 var(--h-font-ui); }
-  .progress-course header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; }
+  /* One course, one row: its name, its lamps, its count and the way on. */
+  .progress-course { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: center; }
+  .progress-course + .progress-course { padding-top: 32px; border-top: 1px solid var(--h-line); }
+  .progress-board { gap: 32px; }
+  .progress-course header { display: grid; gap: 4px; }
   .progress-board h2 { margin: 0; color: var(--h-ink); font: 700 1.75rem/1.2 var(--h-font-ui); letter-spacing: -0.02em; }
   .progress-board h2 a { color: inherit; text-decoration: none; }
   .progress-board h2 a:hover { text-decoration: underline; text-decoration-color: var(--h-accent-ink); text-underline-offset: 0.2em; }
   .progress-where { margin: 0; color: var(--h-ink-muted); font-size: 1rem; }
-  .progress-tally { margin: 8px 0 16px; color: var(--h-ink); font-weight: 600; }
-  .progress-course ol { list-style: none; margin: 0 0 24px; padding: 0; border-top: 1px solid var(--h-ink); }
-  .progress-course li { border-bottom: 1px solid var(--h-line); }
-  .progress-course li a {
-    display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline;
-    min-height: 48px; box-sizing: border-box; padding: 12px 8px; color: inherit; text-decoration: none;
+  .progress-tally { grid-column: 1; margin: 0; color: var(--h-ink); font-weight: 600; }
+  /* The lamps sit in a dark panel, as on the front of a machine. */
+  .progress-course ol {
+    grid-column: 2; grid-row: 1 / span 2; justify-self: end; display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 10px 14px;
+    background: var(--h-code-bg); border-radius: 4px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--h-code-ink) 18%, transparent);
   }
-  .progress-course li a:hover { background: var(--h-ground); color: var(--h-ink); }
-  .progress-number { color: var(--h-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .progress-state { color: var(--h-ink-muted); font-size: 1rem; }
-  /* A passed stage is told by its word and its weight, and by colour last. */
-  .progress-course li[data-state='passed'] .progress-state { color: var(--course-pass); font-weight: 700; }
-  .progress-course li[data-state='passed'] .progress-name { color: var(--h-ink); }
+  .progress-course li a { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
+  .progress-course li a:focus-visible { outline: 2px solid var(--h-code-ink); outline-offset: 0; }
+  .progress-lamp {
+    width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--h-code-ink) 16%, var(--h-code-bg));
+    box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.6), 0 0 0 1px color-mix(in srgb, var(--h-code-ink) 30%, transparent);
+    transition: background-color 400ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .progress-course li a:hover .progress-lamp { box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.6), 0 0 0 2px var(--h-code-ink); }
+  /* Lit: the stage is passed. */
+  .progress-course li[data-state='passed'] .progress-lamp {
+    background: radial-gradient(circle at 35% 30%, #d8ffd0, #3ddc5a 45%, #169a35);
+    box-shadow: 0 0 10px 2px rgb(61 220 90 / 0.65), 0 0 0 1px #0d6a24;
+  }
+  /* Seen but not passed: a ring, no light. */
+  .progress-course li:is([data-state='shown'], [data-state='skipped']) .progress-lamp { box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.6), 0 0 0 2px var(--h-mag-yellow); }
+  .progress-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .progress-course li { position: relative; }
+  .progress-actions { grid-column: 1 / -1; }
+  @media (max-width: 40rem) {
+    .progress-course { grid-template-columns: minmax(0, 1fr); }
+    .progress-course ol { grid-column: 1; grid-row: auto; justify-self: start; }
+  }
   .progress-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .progress-actions [hidden] { display: none; }
   .progress-continue { display: inline-flex; align-items: center; text-decoration: none; }
