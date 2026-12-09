@@ -7,6 +7,7 @@
  * left alone. The page and CI call this same function with the same emulator
  * and assembler, so a check that passes in CI behaves the same for a learner.
  */
+import { expandAssemblyIncludes } from './assembly-includes';
 import { CheckProblem, colourOf, decodeAttribute, fail, type Check, type HeldKey, type Note, type Report, type Result, type StageMachine } from './course-check';
 import { formatAssemblyDiagnostics } from './assembly-diagnostics';
 import { readBasicVariable } from './spectrum-basic-variables';
@@ -54,7 +55,8 @@ interface Assembled {
 export function runAssemblyStage(
   tools: StageTools, source: string, stage: Check, dialect = 'pasmonext', look?: (machine: HeadlessSpectrum) => void,
 ): Result {
-  const output = tools.assembler.assemble(dialect, source);
+  // A stage's companion files stand in for the learner's `include` lines.
+  const output = tools.assembler.assemble(dialect, stage.files ? expandAssemblyIncludes(source, stage.files) : source);
   const assembled = output ? (JSON.parse(output) as Assembled | unknown[]) : null;
   if (!assembled || Array.isArray(assembled)) {
     const first = formatAssemblyDiagnostics(assembled ?? 'The source did not assemble.')[0]?.text;

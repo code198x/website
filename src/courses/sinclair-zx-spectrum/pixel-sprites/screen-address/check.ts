@@ -2,10 +2,12 @@
  * Stage 3: a sloping line, one pixel on each of the screen's 192 rows, at the
  * column with the same number. It is unbroken only if every row's address is right.
  */
+import { PLOT, HELPERS } from '../lib/files';
 import { check, fail, pass } from '../../../../lib/course-check';
 import { columnOf, litPixels, pixel, rowOf, without } from '../screen';
 
 export default check({
+  files: { ...PLOT, ...HELPERS },
   run: { frames: 10 },
   test(machine) {
     const lit = litPixels(machine);
