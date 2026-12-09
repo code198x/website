@@ -2,12 +2,18 @@
 /**
  * A course stage's question: pick one answer, and read why it is right or wrong.
  *
- * The question comes from src/courses/<question>/question.ts, or opening.ts
- * for a question that opens a coded stage. A deciding question records the
- * stage as passed, shown or skipped, as CourseStage does (src/lib/course-progress.ts).
- * An opening question records nothing: it asks the learner to predict what the
- * stage is about to show. "Show me" marks the right answer and gives its reason.
- * Without JavaScript the choices and every reason are still on the page.
+ * A deciding question comes from src/courses/<question>/question.ts and
+ * records the stage as passed, shown or skipped, as CourseStage does
+ * (src/lib/course-progress.ts). It is passed only by the right answer first
+ * time: with four choices, trying each in turn would otherwise always pass.
+ * So the file gives several versions. A wrong answer, or "Show me", locks the
+ * version on screen, says why, and offers a fresh one to pass on. The version
+ * a learner is due is remembered, so reloading does not bring back one they
+ * have seen answered.
+ *
+ * An opening question comes from opening.ts, opens a coded stage with a
+ * prediction, records nothing and may be answered as often as the learner likes.
+ * Without JavaScript the first version's choices and reasons are on the page.
  * See the docs repository, specifications/course.md.
  *
  * Usage:
@@ -16,7 +22,7 @@
  *   <CourseQuestion course="assembly/pixel-sprites" stage="find-a-pixel"
  *     question="sinclair-zx-spectrum/pixel-sprites/find-a-pixel" opening />
  */
-import { problems, type Question } from '../lib/course-question';
+import { decidingProblems, problems, versionsOf, type Question } from '../lib/course-question';
 
 interface Props {
   /** The course's skill-tree production id, such as `assembly/pixel-sprites`. */
@@ -32,66 +38,104 @@ interface Props {
 }
 
 const { course, stage, question, opening = false, next } = Astro.props;
-const modules = import.meta.glob<{ default: Question }>(['../courses/**/question.ts', '../courses/**/opening.ts'], { eager: true });
+const modules = import.meta.glob<{ default: Question | Question[] }>(['../courses/**/question.ts', '../courses/**/opening.ts'], { eager: true });
 const file = `../courses/${question}/${opening ? 'opening' : 'question'}.ts`;
 const asked = modules[file]?.default;
 if (!asked) throw new Error(`CourseQuestion: no ${opening ? 'opening' : 'question'}.ts in src/courses/${question}`);
-const faults = problems(asked);
+if (opening && Array.isArray(asked)) throw new Error(`CourseQuestion: src/courses/${question}/opening.ts must be one question`);
+const faults = opening ? problems(asked as Question) : decidingProblems(asked);
 if (faults.length) throw new Error(`CourseQuestion: src/courses/${question}: ${faults.join('; ')}`);
+const versions = versionsOf(asked);
 const name = `${course}/${stage}/${opening ? 'opening' : 'question'}`.replace(/[^a-z0-9]+/gi, '-');
 ---
 
 <section class="course-question" data-course={course} data-stage={stage} data-opening={opening ? '' : undefined} data-next={next}>
-  <fieldset>
-    <legend>{asked.prompt}</legend>
-    {asked.choices.map((choice) => (
-      <label class="course-question-choice">
-        <input type="radio" name={name} value={choice.id} data-right={choice.right ? '' : undefined} />
-        <span>{choice.text}</span>
-      </label>
-    ))}
-  </fieldset>
+  {versions.map((version, place) => (
+    <div class="course-question-version" data-version={place} hidden={place > 0}>
+      <fieldset>
+        <legend>{version.prompt}</legend>
+        {version.choices.map((choice) => (
+          <label class="course-question-choice">
+            <input type="radio" name={`${name}-${place}`} value={choice.id} data-right={choice.right ? '' : undefined} />
+            <span>{choice.text}</span>
+          </label>
+        ))}
+      </fieldset>
+      {/* Each choice's reason. The script shows the one for the answer picked; without it they are all readable. */}
+      <dl class="course-question-reasons">
+        {version.choices.map((choice) => (
+          <div data-choice={choice.id}>
+            <dt>{choice.text}</dt>
+            <dd>{choice.why}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  ))}
 
   <div class="course-question-controls">
     <button type="button" class="course-question-check control">Check my answer</button>
     <button type="button" class="course-question-show control">Show me</button>
+    {!opening && <button type="button" class="course-question-another control" hidden>Try another question</button>}
     {!opening && <button type="button" class="course-question-move control">{next ? 'Move on' : 'Skip this stage'}</button>}
   </div>
+  {!opening && <p class="course-question-rule">To pass, get it right first time. Get one wrong and you'll see why, then get a fresh question.</p>}
 
   <div class="course-question-result" role="status" aria-live="polite" hidden>
     <p class="course-question-verdict"></p>
   </div>
-
-  {/* Each choice's reason. The script shows the one for the answer picked; without it they are all readable. */}
-  <dl class="course-question-reasons">
-    {asked.choices.map((choice) => (
-      <div data-choice={choice.id}>
-        <dt>{choice.text}</dt>
-        <dd>{choice.why}</dd>
-      </div>
-    ))}
-  </dl>
 </section>
 
 <script>
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
 
+  /** Which version each deciding question is due to show next, by course and stage. */
+  const DUE_KEY = 'code198x-course-questions';
+  function due(): Record<string, number> {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(DUE_KEY) ?? '{}');
+      return saved && typeof saved === 'object' ? (saved as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  }
+  function setDue(key: string, version: number) {
+    try {
+      localStorage.setItem(DUE_KEY, JSON.stringify({ ...due(), [key]: version }));
+    } catch {
+      // Blocked storage: the next version is still offered on this visit.
+    }
+  }
+
   function initialiseQuestions() {
     const progress = pageProgress();
     for (const root of document.querySelectorAll<HTMLElement>('.course-question:not([data-ready])')) {
-      root.dataset.ready = '';
       const { course = '', stage = '', next } = root.dataset;
       const opening = 'opening' in root.dataset;
-      const choices = [...root.querySelectorAll<HTMLInputElement>('input[type=radio]')];
+      const key = `${course}/${stage}`;
+      const versions = [...root.querySelectorAll<HTMLElement>('.course-question-version')];
       const result = root.querySelector<HTMLElement>('.course-question-result')!;
       const verdict = root.querySelector<HTMLElement>('.course-question-verdict')!;
-      const reasons = root.querySelector<HTMLElement>('.course-question-reasons')!;
+      const another = root.querySelector<HTMLButtonElement>('.course-question-another');
       // With the script running, a reason is shown only for the answer picked.
-      reasons.hidden = true;
-      const why = (id: string) => reasons.querySelector(`[data-choice="${CSS.escape(id)}"] dd`)?.textContent ?? '';
+      for (const reasons of root.querySelectorAll<HTMLElement>('.course-question-reasons')) reasons.hidden = true;
 
-      // "Show me" reveals the answer, so a right answer after it is not a pass.
-      let shown = false;
+      let current = 0;
+      // A deciding version is spent once it has been answered or shown: it can no longer be passed.
+      let spent = false;
+      const choices = () => [...versions[current].querySelectorAll<HTMLInputElement>('input[type=radio]')];
+      const why = (id: string) => versions[current].querySelector(`[data-choice="${CSS.escape(id)}"] dd`)?.textContent ?? '';
+      const present = (version: number) => {
+        current = ((version % versions.length) + versions.length) % versions.length;
+        versions.forEach((element, place) => (element.hidden = place !== current));
+        for (const choice of choices()) {
+          choice.checked = false;
+          choice.disabled = false;
+        }
+        spent = false;
+        result.hidden = true;
+        if (another) another.hidden = true;
+      };
       const record = (state: StageState) => {
         if (opening) return;
         progress.record(course, stage, state);
@@ -102,20 +146,48 @@ const name = `${course}/${stage}/${opening ? 'opening' : 'question'}`.replace(/[
         result.dataset.outcome = outcome;
         result.hidden = false;
       };
+      /** Locks the version on screen and lines up a fresh one, now and after a reload. */
+      const spend = () => {
+        if (opening) return;
+        spent = true;
+        for (const choice of choices()) choice.disabled = true;
+        setDue(key, (current + 1) % versions.length);
+        if (another) another.hidden = false;
+      };
+
+      if (!opening) present(due()[key] ?? 0);
+      root.dataset.ready = '';
 
       root.querySelector('.course-question-check')!.addEventListener('click', () => {
-        const picked = choices.find((choice) => choice.checked);
+        if (spent) return;
+        const picked = choices().find((choice) => choice.checked);
         if (!picked) return say('Pick one of the answers first.', 'failed');
         const right = 'right' in picked.dataset;
-        say(`${right ? 'Yes.' : 'Not quite.'} ${why(picked.value)}`, right ? 'passed' : 'failed');
-        if (right && !shown) record('passed');
+        if (right) {
+          say(`Yes. ${why(picked.value)}`, 'passed');
+          record('passed');
+          if (!opening) {
+            spent = true;
+            for (const choice of choices()) choice.disabled = true;
+          }
+        } else {
+          say(`Not quite. ${why(picked.value)}${opening ? '' : ' Try another question to pass.'}`, 'failed');
+          spend();
+        }
       });
       root.querySelector('.course-question-show')!.addEventListener('click', () => {
-        const right = choices.find((choice) => 'right' in choice.dataset)!;
+        const right = choices().find((choice) => 'right' in choice.dataset)!;
+        const done = spent;
         right.checked = true;
-        shown = true;
         say(`The answer is marked. ${why(right.value)}`, 'shown');
-        record('shown');
+        if (!done) {
+          record('shown');
+          spend();
+        }
+      });
+      another?.addEventListener('click', () => {
+        present(current + 1);
+        choices()[0]?.focus();
       });
       root.querySelector('.course-question-move')?.addEventListener('click', () => {
         if (!progress.stage(course, stage)) record('skipped');
@@ -129,12 +201,16 @@ const name = `${course}/${stage}/${opening ? 'opening' : 'question'}`.replace(/[
 
 <style>@layer blocks {
   .course-question { margin: 1.5rem 0; display: grid; gap: 12px; }
+  .course-question-version { display: grid; gap: 12px; }
+  .course-question-version[hidden] { display: none; }
   /* No border on the fieldset: a prompt long enough to wrap would cut through it. */
   .course-question fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
   .course-question legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
   .course-question-choice { display: flex; gap: 10px; align-items: baseline; }
   .course-question-choice span { font-variant-numeric: tabular-nums; }
   .course-question-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .course-question-controls [hidden] { display: none; }
+  .course-question-rule { margin: 0; color: var(--h-ink-muted); font-size: 0.9rem; }
   .course-question-result, .course-question-reasons {
     padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground); margin: 0;
   }

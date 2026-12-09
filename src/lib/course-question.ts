@@ -7,7 +7,13 @@
  * solution's message does for a coded check. The right choice says why it is
  * right, because a lucky guess should still teach.
  *
- * A stage's deciding question lives in src/courses/<stage>/question.ts. A
+ * A deciding question is passed only by the right answer first time: with a
+ * handful of choices, trying each in turn would otherwise always pass. So a
+ * stage gives several versions of its question, and a learner who answers one
+ * wrongly reads why, then gets a fresh one to pass on. See `versionsOf`.
+ *
+ * A stage's deciding question lives in src/courses/<stage>/question.ts, which
+ * exports one question or a list of versions. A
  * question that opens a coded stage, asking the learner to predict what they
  * are about to see, lives in opening.ts and does not decide whether the stage
  * is passed. See the docs repository, specifications/course.md.
@@ -54,5 +60,21 @@ export function problems(asked: Question): string[] {
     if (!choice.text.trim()) found.push(`choice "${choice.id}" has no text`);
     if (!choice.why.trim()) found.push(`choice "${choice.id}" does not say why it is ${choice.right ? 'right' : 'wrong'}`);
   }
+  return found;
+}
+
+/** A question file's versions, in the order learners meet them. */
+export const versionsOf = (asked: Question | Question[]): Question[] => (Array.isArray(asked) ? asked : [asked]);
+
+/**
+ * What is wrong with a stage's deciding question; empty when it can be asked.
+ * It needs a second version at least, so a wrong first answer leaves a way to pass.
+ */
+export function decidingProblems(asked: Question | Question[]): string[] {
+  const versions = versionsOf(asked);
+  const found = versions.flatMap((version, place) => problems(version).map((problem) => `version ${place + 1}: ${problem}`));
+  if (versions.length < 2) found.push('a deciding question needs at least two versions: a pass needs the right answer first time, so a learner who gets one wrong needs a fresh one');
+  const prompts = versions.map((version) => version.prompt.trim());
+  if (new Set(prompts).size !== prompts.length) found.push('two versions ask the same thing');
   return found;
 }
