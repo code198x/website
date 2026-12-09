@@ -49,8 +49,9 @@ test('a wrong program fails with the check message and a right one passes', asyn
   await expect(result(page)).not.toContainText('Not yet');
 
   // A wrong program now fails on its own terms; the earlier pass still stands beside it.
-  // The stage shows the draft row only now, with a saved draft to restore or discard.
-  await border(page).getByRole('button', { name: 'Discard saved draft' }).click();
+  // The passing program is back without being asked for, and nothing offers to restore or discard it.
+  await expect(border(page).locator('.sandbox-source')).toHaveValue(green);
+  await expect(border(page).locator('.sandbox-draft')).toBeHidden();
   await write(page,' org 32768\nstart:\n ld a,2\n out ($FE),a\nhold:\n jr hold\n end start\n');
   await check.click();
   await expect(result(page)).toContainText('Not yet: The border is red', { timeout: 30_000 });
@@ -165,7 +166,10 @@ test('the stage works from the keyboard alone', async ({ page, isMobile }) => {
   await expect(check).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(result(page)).toContainText('and it works', { timeout: 30_000 });
+  // Past "Show me" and "Start again", which the shown answer has brought out.
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(border(page).locator('.course-stage-again')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(border(page).locator('.course-stage-move')).toBeFocused();
   // Then the next stage, from its screen.
@@ -263,4 +267,48 @@ test.describe('a BASIC stage', () => {
     await hello(page).getByRole('button', { name: 'Send' }).click();
     await expect(screenText(page)).toContainText('Welcome, Ada Lovelace, 1815!', { timeout: 15_000 });
   });
+});
+
+test('a stage keeps edits without asking, and Start again can be undone', async ({ page }) => {
+  await page.goto(preview);
+  const source = border(page).locator('.sandbox-source');
+  const again = border(page).locator('.course-stage-again');
+  await expect(border(page).locator('.course-stage-check')).toBeEnabled();
+  const start = await source.inputValue();
+  await expect(again).toBeHidden();
+
+  await source.fill(green);
+  await expect(again).toHaveText('Start again');
+  await page.reload();
+  await expect(source).toHaveValue(green);
+  await expect(border(page).locator('.sandbox-draft')).toBeHidden();
+
+  await again.click();
+  await expect(source).toHaveValue(start);
+  await expect(again).toHaveText('Put my edits back');
+  await again.click();
+  await expect(source).toHaveValue(green);
+  await expect(again).toHaveText('Start again');
+
+  // Started again and left alone, nothing is kept.
+  await again.click();
+  await page.reload();
+  await expect(border(page).locator('.course-stage-check')).toBeEnabled();
+  await expect(source).toHaveValue(start);
+  await expect(again).toBeHidden();
+});
+
+test('a draft from an older starting program is dropped with a note', async ({ page }) => {
+  await page.goto(preview);
+  await expect(border(page).locator('.course-stage-check')).toBeEnabled();
+  const start = await border(page).locator('.sandbox-source').inputValue();
+  await border(page).locator('.sandbox-source').fill(green);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith('code198x:assembly-draft:') && name.includes('border'))!;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), revision: 'an older one' }));
+  });
+  await page.reload();
+  await expect(border(page).locator('.sandbox-source')).toHaveValue(start);
+  await expect(border(page).locator('.sandbox-draft-status')).toHaveText('This stage’s starting program has changed since your last visit, so it opens fresh.');
+  await expect(border(page).getByRole('button', { name: /draft/i })).toHaveCount(0);
 });
