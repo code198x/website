@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, problems, question, type Question } from './course-question';
+import { answer, decidingProblems, problems, question, versionsOf, type Question } from './course-question';
 
 const asked = question({
   prompt: 'Which colour is the border after LD A,4 and OUT ($FE),A?',
@@ -45,5 +45,21 @@ describe('problems', () => {
   it('wants choices a learner can tell apart', () => {
     expect(change((copy) => { copy.choices[2].id = 'red'; })).toContain('two choices share an id');
     expect(change((copy) => { copy.choices[2].text = 'Red'; })).toContain('two choices read the same');
+  });
+});
+
+describe('a deciding question', () => {
+  const other = question({ ...asked, prompt: 'Which colour is the border after LD A,2 and OUT ($FE),A?' });
+  it('treats one question as a single version', () => {
+    expect(versionsOf(asked)).toEqual([asked]);
+    expect(versionsOf([asked, other])).toEqual([asked, other]);
+  });
+  it('needs a second version, so a wrong first answer leaves a way to pass', () => {
+    expect(decidingProblems([asked, other])).toEqual([]);
+    expect(decidingProblems(asked).join()).toContain('at least two versions');
+  });
+  it('wants versions that differ, and reports a fault by version', () => {
+    expect(decidingProblems([asked, asked])).toContain('two versions ask the same thing');
+    expect(decidingProblems([asked, { ...other, prompt: ' ' }])).toContain('version 2: the question has no prompt');
   });
 });
