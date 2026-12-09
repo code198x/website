@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CourseProgress, STORAGE_KEY, forgetDrafts, lessonsDone } from './course-progress';
+import { CourseProgress, QUESTIONS_KEY, STORAGE_KEY, forgetDrafts, lessonsDone } from './course-progress';
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -123,5 +123,19 @@ describe('course progress', () => {
     expect(lessonsDone(shelf({ 'code198x-progress': '{"/a/":true,"/b/":false}' }))).toEqual(['/a/']);
     expect(lessonsDone(shelf({ 'code198x-progress': 'nonsense' }))).toEqual([]);
     expect(lessonsDone(shelf({}))).toEqual([]);
+  });
+
+  it('forgets one stage and leaves the rest', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
+    const progress = new CourseProgress(storage);
+    progress.record('a/one', 'first', 'passed');
+    progress.record('a/one', 'second', 'passed');
+    store.set(QUESTIONS_KEY, JSON.stringify({ 'a/one/first': 2, 'a/one/second': 1 }));
+    progress.forget('a/one', 'first');
+    expect(progress.stage('a/one', 'first')).toBeUndefined();
+    expect(progress.stage('a/one', 'second')).toBe('passed');
+    expect(JSON.parse(store.get(QUESTIONS_KEY)!)).toEqual({ 'a/one/second': 1 });
+    expect(new CourseProgress(storage).stage('a/one', 'first')).toBeUndefined();
   });
 });

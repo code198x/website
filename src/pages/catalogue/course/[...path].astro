@@ -190,7 +190,7 @@ const trail = [
 </Layout>
 
 <script>
-  import { PROGRESS_EVENT, pageProgress } from '../../../lib/course-progress';
+  import { PROGRESS_EVENT, forgetDrafts, pageProgress } from '../../../lib/course-progress';
 
   const WORDS = { passed: 'Passed', shown: 'Answer shown', skipped: 'Skipped' } as const;
 
@@ -232,6 +232,67 @@ const trail = [
   showProgress();
 
   /** Something to see on arrival: each machine on the page runs its program once it is ready. */
+  /**
+   * A stage passed on an earlier visit has nothing left to ask, so its bench
+   * is put away behind a note. "Try it again" forgets the pass and the
+   * learner's program for that stage, after asking, and starts it from new.
+   * A stage passed on this visit keeps its bench: the result is still on it.
+   */
+  function putAwayPassed() {
+    const page = document.querySelector<HTMLElement>('.course-page');
+    const task = page?.querySelector<HTMLElement>('.course-task');
+    const here = page?.querySelector<HTMLElement>('.course-rail li[aria-current]');
+    if (!page || !task || !here || task.querySelector('.course-task-done')) return;
+    task.id ||= 'your-turn';
+    if (location.hash === '#your-turn') task.scrollIntoView();
+    const course = page.dataset.course ?? '';
+    const stage = here.dataset.stage ?? '';
+    if (pageProgress().stage(course, stage) !== 'passed') return;
+
+    const next = page.querySelector<HTMLAnchorElement>('a.course-turn-on')?.href;
+    const done = document.createElement('div');
+    done.className = 'course-task-done';
+    done.innerHTML = `
+      <p class="course-result" data-outcome="passed">You passed this stage.</p>
+      <p class="course-task-done-on">
+        ${next ? `<a class="course-lead control" href="${next}">Next stage</a>` : ''}
+        <button type="button" class="course-task-retry control">Try it again</button>
+      </p>
+      <div class="course-task-confirm" role="group" aria-label="Reset this stage" hidden>
+        <p>This forgets your pass for this stage, and any program you wrote for it.</p>
+        <button type="button" class="course-task-yes control">Yes, reset this stage</button>
+        <button type="button" class="course-task-no control">Keep my pass</button>
+      </div>`;
+    const retry = done.querySelector<HTMLButtonElement>('.course-task-retry')!;
+    const confirm = done.querySelector<HTMLElement>('.course-task-confirm')!;
+    retry.addEventListener('click', () => {
+      confirm.hidden = false;
+      retry.hidden = true;
+      done.querySelector<HTMLButtonElement>('.course-task-no')!.focus();
+    });
+    done.querySelector('.course-task-no')!.addEventListener('click', () => {
+      confirm.hidden = true;
+      retry.hidden = false;
+      retry.focus();
+    });
+    done.querySelector('.course-task-yes')!.addEventListener('click', () => {
+      pageProgress().forget(course, stage);
+      const folder = page.querySelector<HTMLElement>('.course-stage')?.dataset.check;
+      try {
+        if (folder) forgetDrafts(localStorage, folder);
+      } catch {
+        // No storage, so no draft to forget.
+      }
+      // Every part of the stage read its state on arrival; arriving again is the honest reset.
+      location.hash = 'your-turn';
+      location.reload();
+    });
+    task.querySelector('h2')?.after(done);
+    task.dataset.done = '';
+  }
+  putAwayPassed();
+  document.addEventListener('astro:page-load', putAwayPassed);
+
   function runOnArrival() {
     for (const button of document.querySelectorAll<HTMLButtonElement>('.course-page .sandbox-run:not([data-arrived])')) {
       button.dataset.arrived = '';
@@ -349,6 +410,14 @@ const trail = [
     clear: both; margin: 64px 0 0; padding: clamp(20px, 4vw, 40px); background: var(--h-ground); border-top: 3px solid var(--h-ink);
   }
   .course-task > h2 { margin: 0 0 16px; font-size: 2rem; }
+  /* Passed on an earlier visit: the bench is put away behind a note. */
+  .course-task[data-done] > :not(h2, .course-task-done) { display: none; }
+  .course-task-done { max-width: 44rem; }
+  .course-task-done .course-result, .course-task-done .course-result::before { animation: none; }
+  .course-task-done-on, .course-task-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }
+  .course-task-done-on .course-lead { display: inline-flex; align-items: center; text-decoration: none; }
+  .course-task-confirm[hidden], .course-task-retry[hidden] { display: none; }
+  .course-task-confirm p { flex-basis: 100%; margin: 0; color: var(--h-ink); font: 1.0625rem/1.5 var(--h-font-ui); }
   .course-task > :is(p, .course-hints, .course-question) { max-width: 44rem; }
   .course-task > p { font-size: 1.125rem; }
   .course-task > p strong { color: var(--h-ink); }
@@ -359,7 +428,7 @@ const trail = [
   /* One action leads; the ways round it are quiet. */
   /* ---- One look for code: the worked sums, the editor and the files beside it. */
   .course-page { --editor-bg: var(--h-code-bg); --editor-ink: var(--h-code-ink); --editor-border: var(--h-code-bg); }
-  .course-page div.assembly-editor > :is(textarea.sandbox-source, pre.assembly-editor-colours),
+  .course-page div.assembly-editor > :is(textarea.sandbox-source, textarea.sandbox-companion, pre.assembly-editor-colours),
   .course-page :is(.sandbox-source, .sandbox-companion) { padding: 16px 20px; border-radius: 0; font: 16px/1.5 var(--h-font-mono); }
   .course-page .sandbox-companion {
     display: block; box-sizing: border-box; width: 100%; margin-top: 8px; border: 0; background: var(--h-code-bg); color: var(--h-code-ink);
@@ -367,7 +436,17 @@ const trail = [
   }
   .course-page :is(.sandbox-source, .sandbox-companion):focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
   /* Line numbers and the marked line: a layer over the editor that takes no clicks. */
-  .course-page div.assembly-editor.course-editor > :is(textarea.sandbox-source, pre.assembly-editor-colours) { padding-inline-start: 68px; }
+  .course-page div.assembly-editor.course-editor > :is(textarea.sandbox-source, textarea.sandbox-companion, pre.assembly-editor-colours) { padding-inline-start: 68px; }
+  .course-page div.assembly-editor > textarea.sandbox-companion { margin: 0; border: 1px solid var(--editor-border); background: transparent; color: transparent; }
+  /* The program and its files, as tabs joined to the editor below them. */
+  .course-tabs { display: flex; gap: 2px; overflow-x: auto; margin-bottom: -0.5rem; }
+  .course-tab {
+    min-height: 44px; padding: 0 16px; border: 0; border-radius: 0; background: color-mix(in srgb, var(--h-code-bg) 12%, var(--h-ground)); color: var(--h-ink-body);
+    font: 600 var(--h-text-micro)/1 var(--h-font-ui); white-space: nowrap; cursor: pointer;
+  }
+  .course-tab:hover { color: var(--h-ink); background: color-mix(in srgb, var(--h-code-bg) 22%, var(--h-ground)); }
+  .course-tab[aria-selected='true'] { background: var(--h-code-bg); color: var(--h-code-ink); }
+  .course-tab:focus-visible { outline: 2px solid var(--h-accent); outline-offset: -4px; }
   .course-editor-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   .course-editor-gutter {
     position: absolute; inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; width: 52px; margin: 0; padding: 16px 12px 16px 0; border: 0;
