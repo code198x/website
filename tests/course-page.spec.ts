@@ -118,3 +118,32 @@ test('the address stage has the sum practised by hand, with a reason for each ex
   await expect(last.locator('.course-typed-result:visible')).toHaveAttribute('data-outcome', 'passed');
   expect(await page.evaluate(() => localStorage.getItem('code198x-courses') ?? '')).not.toContain('screen-address');
 });
+
+test('one page shows progress through the course, and starts it again when asked twice', async ({ page }) => {
+  await page.goto(`${base}eight-positions/`);
+  const question = page.locator('.course-question');
+  await expect(question).toHaveAttribute('data-ready', '');
+  await question.getByLabel('00000111 11101000').check();
+  await question.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.locator('.course-rail li[data-stage="eight-positions"]')).toHaveAttribute('data-state', 'passed');
+
+  await page.getByRole('link', { name: 'Your progress' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your progress');
+  const board = page.locator('.progress-course');
+  await expect(board.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await expect(board.locator('li[data-stage="eight-positions"] .progress-state')).toHaveText('Passed');
+  await expect(board.locator('li[data-stage="carry-a-pixel"] .progress-state')).toHaveText('Not started');
+  await expect(board.getByRole('link', { name: 'Carry on' })).toHaveAttribute('href', /carry-a-pixel/);
+  await page.screenshot({ path: 'test-results/course-page-progress.png', fullPage: true });
+
+  await board.getByRole('button', { name: 'Start this course again' }).click();
+  await board.getByRole('button', { name: 'Keep my progress' }).click();
+  await expect(board.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await board.getByRole('button', { name: 'Start this course again' }).click();
+  await board.getByRole('button', { name: 'Yes, forget it' }).click();
+  await expect(board.locator('.progress-tally')).toHaveText('Not started');
+  await expect(board.getByRole('button', { name: 'Start this course again' })).toBeHidden();
+  await page.goto(base);
+  await expect(page.locator('.course-contents li[data-stage="eight-positions"]')).toHaveAttribute('data-state', '');
+  await expect(page.getByRole('link', { name: 'See your progress' })).toBeHidden();
+});

@@ -67,4 +67,28 @@ describe('course progress', () => {
     store.setItem(STORAGE_KEY, '{broken');
     expect(new CourseProgress(store).stage('c', 's')).toBeUndefined();
   });
+
+  it('forgets one course when asked, and leaves the others', () => {
+    const store = memory();
+    const progress = new CourseProgress(store);
+    progress.record('a/one', 's', 'passed');
+    progress.record('a/two', 's', 'passed');
+    store.setItem('code198x-course-questions', JSON.stringify({ 'a/one/s': 1, 'a/two/s': 2 }));
+    progress.reset('a/one');
+    expect(progress.stage('a/one', 's')).toBeUndefined();
+    expect(progress.stage('a/two', 's')).toBe('passed');
+    expect(progress.courses()).toEqual(['a/two']);
+    expect(new CourseProgress(store).stage('a/one', 's')).toBeUndefined();
+    expect(JSON.parse(store.getItem('code198x-course-questions')!)).toEqual({ 'a/two/s': 2 });
+  });
+
+  it('forgets everything when asked', () => {
+    const store = memory();
+    const progress = new CourseProgress(store);
+    progress.record('a/one', 's', 'passed');
+    store.setItem('code198x-course-questions', JSON.stringify({ 'a/one/s': 1 }));
+    progress.reset();
+    expect(progress.courses()).toEqual([]);
+    expect(JSON.parse(store.getItem('code198x-course-questions')!)).toEqual({});
+  });
 });
