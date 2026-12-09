@@ -47,7 +47,7 @@ test('the sprite stage runs on arrival and shows its three ships', async ({ page
   await expect(page.locator('.course-stage-result')).toContainText('The ship meant for column 77 is at column 72');
 });
 
-test('the address stage teaches the routine, and its starting line is broken into three', async ({ page }) => {
+test('the address stage starts with a line that stops short, and one added line fixes it', async ({ page }) => {
   await page.goto(`${base}screen-address/`);
   await expect(page.locator('.course-stage')).toBeVisible();
   await page.waitForTimeout(4000);
@@ -55,6 +55,10 @@ test('the address stage teaches the routine, and its starting line is broken int
   await page.screenshot({ path: 'test-results/course-page-screen-address.png', fullPage: true });
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
+  const source = page.locator('.course-stage .sandbox-source');
+  await source.fill((await source.inputValue()).replace(' rrca\n rrca  ', ' rrca\n rrca\n rrca  '));
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
 });
 
 test('hints come one at a time, and taking them does not stop a pass', async ({ page }) => {

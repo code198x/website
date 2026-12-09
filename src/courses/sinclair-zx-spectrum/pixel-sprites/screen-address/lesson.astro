@@ -5,34 +5,37 @@ import CourseQuestion from '../../../../components/CourseQuestion.astro';
 import CourseHints from '../../../../components/CourseHints.astro';
 const { course, stage, next } = Astro.props;
 ---
-<p class="course-why">To draw anything, a game must turn "row 100, column 60" into the address of one byte. Every Spectrum game that draws by the pixel has this routine. Here you finish it.</p>
+<p class="course-why">To draw anything, a game must turn "row 100, column 60" into the address of one byte. Every Spectrum game that draws by the pixel has a routine for it.</p>
 
 <h2>First, a guess</h2>
 <CourseQuestion course={course} stage={stage} question="sinclair-zx-spectrum/pixel-sprites/screen-address" opening />
 
-<h2>The screen is stored for text</h2>
-<p>The screen is three <strong>thirds</strong>, each eight lines of characters, and each character is eight rows of pixels. Memory holds a third at a time, and inside a third it holds the top row of all eight lines, then their second rows, and so on. So a row number splits into three parts:</p>
-<pre class="course-figure">row 100 = 01 100 100
-          T  C   R
-T  which third of the screen    1  (the middle)
-C  which line of that third     4
-R  which row of the character   4</pre>
-<p>The address puts those parts in a different order, with the column's byte on the end:</p>
-<pre class="course-figure">H = 0 1 0 T T R R R      L = C C C X X X X X
-X  which byte along the row: the column divided by 8</pre>
-<p>Row 100, column 60 gives H = <code>010 01 100</code> and L = <code>100 00111</code>: the address <code>$4C87</code>.</p>
+<h2>Four steps to any byte</h2>
+<p>The screen was laid out for text. It is three <strong>thirds</strong>, each third is eight lines of characters, and each character is eight rows of pixels. Start at <code>$4000</code>, the top-left byte, and there are four ways to step:</p>
+<table class="course-steps">
+  <thead><tr><th>To move</th><th>Add</th></tr></thead>
+  <tbody>
+    <tr><td>down one third of the screen</td><td>2048</td></tr>
+    <tr><td>down one line of characters</td><td>32</td></tr>
+    <tr><td>down one row inside a character</td><td>256</td></tr>
+    <tr><td>one byte along the row</td><td>1</td></tr>
+  </tbody>
+</table>
+<p>Row 100 is in the second third, on its fifth line, on the fifth row of that character. Column 60 is the eighth byte along. So its byte is one third, four lines, four rows and seven bytes on from the start:</p>
+<pre class="course-figure">$4000 + 2048 + 4×32 + 4×256 + 7 = $4C87</pre>
+
+<h2>What pixel_address does</h2>
+<p><code>pixel_address</code> works that sum out without multiplying. The row number already holds the third, the line and the row as groups of bits, so the routine picks out each group and slides it along to where the address needs it. Its comments name each group.</p>
 
 <h2>Your turn</h2>
-<p>The program lights one pixel on every row, at the column with the same number. That should make one sloping line. It breaks into three, all in the top third, because <code>pixel_address</code> builds R, C and X but leaves out T.</p>
-<p><strong>Add T.</strong> Take the row from D, keep its top two bits with <code>and $C0</code>, move them three places right to bits 4 and 3, and join them to H with <code>or h</code>. The place is marked.</p>
+<p>The program lights one pixel on every row, to make a sloping line from corner to corner. It comes out broken: the top part is right, the middle part has dropped to the bottom of the screen, and the last part is missing.</p>
+<p>The fault is in the third's bits: the routine slides them two places right, and they belong three places right. <strong>Add the missing move.</strong> Each <code>rrca</code> slides them one place.</p>
 <p class="course-more"><code>plot</code>, which lights the pixel, is in a companion file under the editor. The next stage explains it.</p>
 <CourseHints stage={stage}>
-  <li>Start as the lines above the mark do: <code>ld a,d</code> fetches the row.</li>
-  <li><code>and $C0</code> keeps only bits 7 and 6. They need to end up at bits 4 and 3, three places to the right.</li>
-  <li><code>rrca</code> moves A one place right. After three of them, H still holds the bits already worked out, so join the two with <code>or h</code>.</li>
-  <li>The result is in A, and the address needs it in H: finish with <code>ld h,a</code>.</li>
+  <li>Look in <code>pixel_address</code> for the comment that says "It should be three".</li>
+  <li>There are two <code>rrca</code> lines there. Add a third, on a line of its own.</li>
 </CourseHints>
 <CourseStage course={course} stage={stage} check="sinclair-zx-spectrum/pixel-sprites/screen-address" next={next}>
-  <p slot="answer"><code>and $C0</code> keeps bits 7 and 6 of the row, the third. Three <code>rrca</code> lines move them to bits 4 and 3, where the address wants them, and <code>or h</code> adds them to the bits already in H. Rows 64 and up now land in their own third.</p>
+  <p slot="answer">Three <code>rrca</code> lines slide the third's two bits to the place where each step is worth 2048 bytes. With only two, the middle third's rows were drawn in the bottom third, and the bottom third's rows were sent past the end of the screen.</p>
 </CourseStage>
 <p class="course-more">The Pattern Library will hold this routine with a full walk-through. Its entry is not written yet.</p>
