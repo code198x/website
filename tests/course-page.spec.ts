@@ -266,6 +266,16 @@ test('a stage passed earlier is put away, and trying again forgets the pass and 
   await expect(page.locator('.course-stage')).toBeHidden();
   await expect(task.getByRole('link', { name: 'Next stage' })).toHaveAttribute('href', new RegExp(`${base}eight-positions/$`));
 
+  // Their program can be read without giving anything up.
+  const peek = task.getByRole('button', { name: 'Show my program' });
+  await peek.click();
+  await expect(page.locator('.course-stage')).toBeVisible();
+  await expect(source).toHaveValue(/; mine/);
+  await expect(page.locator('.course-editor-gutter').first()).toBeVisible();
+  await task.getByRole('button', { name: 'Hide my program' }).click();
+  await expect(page.locator('.course-stage')).toBeHidden();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('code198x-courses')!).courses['assembly/pixel-sprites']['carry-a-pixel'])).toBe('passed');
+
   // Asking first, and backing out keeps everything.
   await task.getByRole('button', { name: 'Try it again' }).click();
   await task.getByRole('button', { name: 'Keep my pass' }).click();
@@ -288,8 +298,23 @@ test('a question stage passed earlier is put away too', async ({ page }) => {
   const task = page.locator('.course-task');
   await expect(task).toContainText('You passed this stage.');
   await expect(task.locator('.course-question')).toBeHidden();
+  await expect(task.getByRole('button', { name: 'Show my program' })).toHaveCount(0);
   await task.getByRole('button', { name: 'Try it again' }).click();
   await task.getByRole('button', { name: 'Yes, reset this stage' }).click();
   await expect(task.locator('.course-question')).toBeVisible();
   await expect(task.getByRole('button', { name: 'Check my answer' })).toBeVisible();
+});
+
+test('a passed stage with no saved program offers the solution instead', async ({ page }) => {
+  await page.goto(base);
+  await page.evaluate(() => localStorage.setItem('code198x-courses', JSON.stringify({ version: 1, courses: { 'assembly/pixel-sprites': { 'screen-address': 'passed' } } })));
+  await page.goto(`${base}screen-address/`);
+  const task = page.locator('.course-task');
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  await expect(task.getByRole('button', { name: 'Show my program' })).toHaveCount(0);
+  await task.getByRole('button', { name: 'Show the solution' }).click();
+  await expect(page.locator('.course-stage-answer')).toContainText('Three rrca lines');
+  await expect(page.locator('.course-stage .sandbox-source')).toHaveValue(/rrca\s*\n\s*rrca\s*\n\s*rrca/);
+  // Looking at the answer does not undo the pass.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('code198x-courses')!).courses['assembly/pixel-sprites']['screen-address'])).toBe('passed');
 });
