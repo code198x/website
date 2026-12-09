@@ -60,13 +60,18 @@ test('the address stage teaches the routine, and its starting line is broken int
 test('hints come one at a time, and taking them does not stop a pass', async ({ page }) => {
   await page.goto(`${base}carry-a-pixel/`);
   const hints = page.locator('.course-hints');
+  // "Show me" is the last rung of the hints, not a button offered from the start.
+  const answer = page.getByRole('button', { name: 'Show me' });
+  await expect(answer).toBeHidden();
   await hints.locator('summary').click();
   await expect(hints.locator('li:visible')).toHaveCount(1);
   await expect(hints.locator('.course-hints-count')).toHaveText('Hint 1 of 3');
   await hints.getByRole('button', { name: 'Another hint' }).click();
+  await expect(answer).toBeHidden();
   await hints.getByRole('button', { name: 'Another hint' }).click();
   await expect(hints.locator('li:visible')).toHaveCount(3);
   await expect(hints.getByRole('button', { name: 'Another hint' })).toBeHidden();
+  await expect(answer).toBeVisible();
   const source = page.locator('.course-stage .sandbox-source');
   await source.fill((await source.inputValue()).replace('ld b,1', 'ld b,3'));
   await page.getByRole('button', { name: 'Run and check' }).click();

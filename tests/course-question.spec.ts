@@ -67,13 +67,9 @@ test('checking with nothing picked asks for an answer, and does not spend the qu
   await expect(result(page)).toHaveAttribute('data-outcome', 'passed');
 });
 
-test('"Show me" marks the answer, records it as shown, and offers a fresh question', async ({ page }) => {
-  await deciding(page).getByRole('button', { name: 'Show me' }).click();
-  await expect(deciding(page).getByLabel(RIGHT)).toBeChecked();
-  await check(page).click();
-  await expect.poll(() => stored(page)).toContain('shown');
-  expect(await stored(page)).not.toContain('passed');
-  await expect(another(page)).toBeVisible();
+test('a question has no "Show me": a wrong answer already explains itself', async ({ page }) => {
+  await expect(deciding(page).getByRole('button', { name: 'Show me' })).toHaveCount(0);
+  await expect(opening(page).getByRole('button', { name: 'Show me' })).toHaveCount(0);
 });
 
 test('an opening question records no progress and can be answered again', async ({ page }) => {
