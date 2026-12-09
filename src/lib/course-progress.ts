@@ -119,6 +119,35 @@ export class CourseProgress {
   }
 }
 
+/** Where the older lessons keep their "mark as done" ticks, by page path. */
+export const LESSONS_KEY = 'code198x-progress';
+
+const DRAFT_PREFIX = 'code198x:assembly-draft:';
+
+/**
+ * Removes the editor drafts the browser has kept: one course's, given its
+ * folder under src/courses/, or every draft on the site. A course started
+ * again should open on its starting programs, not on old attempts.
+ */
+export function forgetDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, folder?: string) {
+  const doomed: string[] = [];
+  for (let place = 0; place < storage.length; place++) {
+    const key = storage.key(place);
+    if (key?.startsWith(DRAFT_PREFIX) && (folder === undefined || key.includes(`:courses/${folder}/`))) doomed.push(key);
+  }
+  doomed.forEach((key) => storage.removeItem(key));
+}
+
+/** The lessons marked done, as page paths. */
+export function lessonsDone(storage: Pick<Storage, 'getItem'>): string[] {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(LESSONS_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? Object.keys(saved).filter((path) => (saved as Record<string, unknown>)[path] === true) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Fired on document when the page's progress changes, so every stage and control can redraw. */
 export const PROGRESS_EVENT = 'code198x:course-progress';
 

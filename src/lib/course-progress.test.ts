@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CourseProgress, STORAGE_KEY } from './course-progress';
+import { CourseProgress, STORAGE_KEY, forgetDrafts, lessonsDone } from './course-progress';
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -90,5 +90,38 @@ describe('course progress', () => {
     progress.reset();
     expect(progress.courses()).toEqual([]);
     expect(JSON.parse(store.getItem('code198x-course-questions')!)).toEqual({});
+  });
+
+  const shelf = (start: Record<string, string>) => {
+    const items = new Map(Object.entries(start));
+    return {
+      get length() { return items.size; },
+      key: (place: number) => [...items.keys()][place] ?? null,
+      removeItem: (key: string) => void items.delete(key),
+      getItem: (key: string) => items.get(key) ?? null,
+      keys: () => [...items.keys()],
+    };
+  };
+
+  it('forgets one course\u2019s drafts, or every draft, and nothing else', () => {
+    const start = {
+      'code198x:assembly-draft:v1:/c/one:courses/sys/one/a/start.asm': '{}',
+      'code198x:assembly-draft:v1:/c/one:courses/sys/one/b/start.asm': '{}',
+      'code198x:assembly-draft:v1:/c/two:courses/sys/two/a/start.asm': '{}',
+      'code198x:assembly-draft:v1:/lesson:unit.asm': '{}',
+      'code198x-sound': 'on',
+    };
+    const one = shelf(start);
+    forgetDrafts(one, 'sys/one');
+    expect(one.keys()).toEqual(['code198x:assembly-draft:v1:/c/two:courses/sys/two/a/start.asm', 'code198x:assembly-draft:v1:/lesson:unit.asm', 'code198x-sound']);
+    const all = shelf(start);
+    forgetDrafts(all);
+    expect(all.keys()).toEqual(['code198x-sound']);
+  });
+
+  it('lists the lessons marked done, and survives a damaged record', () => {
+    expect(lessonsDone(shelf({ 'code198x-progress': '{"/a/":true,"/b/":false}' }))).toEqual(['/a/']);
+    expect(lessonsDone(shelf({ 'code198x-progress': 'nonsense' }))).toEqual([]);
+    expect(lessonsDone(shelf({}))).toEqual([]);
   });
 });
