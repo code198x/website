@@ -33,7 +33,7 @@ export const course = {
     { id: 'carry-a-pixel', title: 'Carry a pixel into the next byte', summary: 'A picture that moves right leaves one byte and enters the next.', challenge: 'code', minutes: 5 },
     { id: 'eight-positions', title: 'Prepare eight positions', summary: 'Shift the picture ahead of time, once for each of the eight places it can sit.', challenge: 'question', minutes: 4 },
     { id: 'find-a-pixel', title: 'Find a pixel in memory', summary: 'Work out where any pixel lives, and light a field of stars.', challenge: 'code', minutes: 8 },
-    { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 5 },
+    { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 7 },
     { id: 'flip-to-move', title: 'Flip pixels to move', summary: 'Fly the ship over the stars without rubbing them out.', challenge: 'code', minutes: 10 },
   ] satisfies CourseStageEntry[],
 };

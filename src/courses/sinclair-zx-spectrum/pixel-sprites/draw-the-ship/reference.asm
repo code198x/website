@@ -1,5 +1,5 @@
 ; A sprite at any pixel, stage 4: draw the whole ship.
-; The ship is at column 116.
+; Three ships, each at its own column, each using the copy that fits.
  org 32768
 SHIP_ROW equ 160
 start:
@@ -8,7 +8,13 @@ start:
  call clear
  call draw_stars
  ld d,SHIP_ROW
- ld e,116           ; the column
+ ld e,77            ; the first ship's column
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,116           ; the second
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,187           ; the third
  call draw_ship
 hold:
  jr hold
@@ -17,7 +23,7 @@ hold:
 draw_ship:
  push de
  ld a,e
- and 7
+ and 7              ; the column's last three bits pick the copy
  ld l,a
  ld h,0
  add hl,hl

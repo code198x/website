@@ -1,5 +1,5 @@
 ; A sprite at any pixel, stage 4: draw the whole ship.
-; The ship is at column 116, with row and column loaded together.
+; Three ships, with the mask loaded first and the column applied to it.
  org 32768
 SHIP_ROW equ 160
 start:
@@ -7,7 +7,14 @@ start:
  ld sp,$FCF0
  call clear
  call draw_stars
- ld de,SHIP_ROW*256+116
+ ld d,SHIP_ROW
+ ld e,77            ; the first ship's column
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,116           ; the second
+ call draw_ship
+ ld d,SHIP_ROW
+ ld e,187           ; the third
  call draw_ship
 hold:
  jr hold
@@ -15,8 +22,8 @@ hold:
 ; Draw the ship with its top-left corner at row D, column E.
 draw_ship:
  push de
- ld a,e
- and 7
+ ld a,7
+ and e              ; keep the column's last three bits
  ld l,a
  ld h,0
  add hl,hl
