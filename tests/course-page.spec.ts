@@ -173,3 +173,15 @@ test('forgetting everything asks first, then clears courses, lessons and drafts'
   await expect(page.locator('.progress-lessons')).toBeHidden();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('code198x:assembly-draft:') || key === 'code198x-progress'))).toEqual([]);
 });
+
+test('the editor keeps its colours after moving from one stage to the next', async ({ page }) => {
+  await page.goto(`${base}carry-a-pixel/`);
+  const overlaid = () => page.locator('.course-stage .assembly-editor .sandbox-source').evaluate((source) => getComputedStyle(source).color);
+  await expect.poll(overlaid).toBe('rgba(0, 0, 0, 0)');
+  // The site's router swaps the page in place; the editor's styles must come with it.
+  await page.locator('.course-rail a[href$="screen-address/"]').click();
+  await page.waitForURL('**/screen-address/');
+  await expect.poll(overlaid).toBe('rgba(0, 0, 0, 0)');
+  const box = await page.locator('.course-stage .sandbox-source').boundingBox();
+  expect(box!.width).toBeLessThan(700);
+});
