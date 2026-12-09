@@ -1,5 +1,5 @@
 ; expect: trail
-; A sprite at any pixel, stage 5: flip pixels to move.
+; A sprite at any pixel, stage 6: flip pixels to move.
 ; Wrong: the ship is flipped on at each new place and never flipped off.
  org 32768
 SHIP_ROW equ 160

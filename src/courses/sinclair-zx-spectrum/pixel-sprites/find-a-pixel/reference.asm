@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 3: find a pixel in memory.
+; A sprite at any pixel, stage 4: find a pixel in memory.
 ; Every star in the table is lit.
  org 32768
 start:

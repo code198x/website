@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 4: draw the whole ship.
+; A sprite at any pixel, stage 5: draw the whole ship.
 ; Three ships, with the mask loaded first and the column applied to it.
  org 32768
 SHIP_ROW equ 160

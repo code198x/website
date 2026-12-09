@@ -6,7 +6,7 @@ const base = '/catalogue/course/pixel-sprites/';
 test('the course page lists its stages, and a passed stage shows there', async ({ page }) => {
   await page.goto(base);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('A sprite at any pixel');
-  await expect(page.locator('.course-contents li')).toHaveCount(5);
+  await expect(page.locator('.course-contents li')).toHaveCount(6);
   await page.screenshot({ path: 'test-results/course-page-contents.png', fullPage: true });
 
   await page.goto(`${base}eight-positions/`);
@@ -20,7 +20,7 @@ test('the course page lists its stages, and a passed stage shows there', async (
 
   await page.goto(base);
   await expect(page.locator('.course-contents li[data-stage="eight-positions"]')).toHaveAttribute('data-state', 'passed');
-  await expect(page.locator('.course-tally')).toHaveText('1 of 5 stages passed');
+  await expect(page.locator('.course-tally')).toHaveText('1 of 6 stages passed');
   await expect(page.locator('.course-continue')).toHaveText('Carry on');
 });
 
@@ -31,7 +31,7 @@ test('a coded stage opens with its prediction and holds its machine', async ({ p
   await page.screenshot({ path: 'test-results/course-page-coded-stage.png', fullPage: true });
 });
 
-test('stage 4 runs on arrival and shows its three ships', async ({ page }) => {
+test('the sprite stage runs on arrival and shows its three ships', async ({ page }) => {
   await page.goto(`${base}draw-the-ship/`);
   await expect(page.locator('.course-stage')).toBeVisible();
   await page.waitForTimeout(4000);
@@ -45,4 +45,14 @@ test('stage 4 runs on arrival and shows its three ships', async ({ page }) => {
   await page.waitForTimeout(3000);
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('The ship meant for column 77 is at column 72');
+});
+
+test('the address stage teaches the routine, and its starting line is broken into three', async ({ page }) => {
+  await page.goto(`${base}screen-address/`);
+  await expect(page.locator('.course-stage')).toBeVisible();
+  await page.waitForTimeout(4000);
+  await expect(page.locator('.course-stage-result')).toBeHidden();
+  await page.screenshot({ path: 'test-results/course-page-screen-address.png', fullPage: true });
+  await page.getByRole('button', { name: 'Run and check' }).click();
+  await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
 });

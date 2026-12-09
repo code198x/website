@@ -26,7 +26,7 @@ export const SHIP = [
 ];
 export const SHIP_ROW = 160;
 export const SHIP_COLUMN = 116;
-/** Stage 4's three ships. Their columns' last three bits differ, and no star sits in their bytes. */
+/** Stage 5's three ships. Their columns' last three bits differ, and no star sits in their bytes. */
 export const SHIP_COLUMNS = [77, 116, 187];
 /** Eight pixels of the ship's wing, which stages 1 and 2 shift. */
 export const WING = 0b11111101;
