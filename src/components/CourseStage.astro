@@ -39,9 +39,11 @@ interface Props {
   dialect?: string;
   /** The next stage's address, if there is one. */
   next?: string;
+  /** A phrase on the line the challenge is about, usually from a comment. The editor opens on that line and marks it. */
+  mark?: string;
 }
 
-const { course, stage, check, dialect = 'pasmonext', next } = Astro.props;
+const { course, stage, check, dialect = 'pasmonext', next, mark } = Astro.props;
 const folder = path.resolve(process.cwd(), 'src/courses', check);
 // The check's language decides the fixtures' extension; the start file shows which it is.
 const basic = fs.existsSync(path.join(folder, 'start.bas'));
@@ -54,7 +56,7 @@ const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { 
 const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 ---
 
-<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next} data-mark={mark}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
   {basic
@@ -70,6 +72,10 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
   <div class="course-stage-result course-result" role="status" aria-live="polite" hidden>
     <p class="course-stage-verdict" hidden></p>
     <p class="course-stage-progress" hidden></p>
+    <figure class="course-stage-before" hidden>
+      <canvas width="352" height="296" aria-label="The screen as it was before your change"></canvas>
+      <figcaption>Before your change</figcaption>
+    </figure>
   </div>
 
   <div class="course-stage-answer" hidden>
@@ -83,6 +89,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 <script>
   import { checkInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
+  import { decorateEditor } from '../lib/course-editor';
 
   // Saved progress is about an earlier visit (or a loaded file), not the code
   // in the editor now, so it says so: a bare "You passed" above a program
@@ -143,6 +150,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
       show();
 
       checkButton.disabled = false;
+      decorateEditor(root, root.dataset.mark);
 
       const reference = root.querySelector<HTMLTemplateElement>('.course-stage-reference')!.content.textContent ?? '';
       // Line endings and trailing spaces aside, is this the answer "Show me" gave?
@@ -170,6 +178,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
           }
           result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
           say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
+          before.hidden = !(outcome.passed && kept);
           if (outcome.passed) record('passed');
         } catch (error) {
           result.dataset.outcome = 'failed';
@@ -184,6 +193,17 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
       // The one exception is a page that runs the starting program on arrival,
       // to give the learner something to see: it marks the stage `data-arriving`,
       // and that run is not checked. Nobody should be told "Not yet" before they try.
+      // The screen as the learner found it, kept to set beside the screen they fixed.
+      const before = root.querySelector<HTMLElement>('.course-stage-before')!;
+      let kept = false;
+      runButton.addEventListener('click', () => {
+        if (kept || 'arriving' in root.dataset) return;
+        const screen = root.querySelector<HTMLCanvasElement>('.sandbox-screen');
+        const copy = before.querySelector('canvas')!.getContext('2d');
+        if (!screen || !copy) return;
+        copy.drawImage(screen, 0, 0);
+        kept = true;
+      }, { capture: true });
       runButton.addEventListener('click', () => {
         if ('arriving' in root.dataset) delete root.dataset.arriving;
         else void runCheck();
@@ -248,7 +268,8 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 
   @media (min-width: 64rem) {
     .course-stage {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      /* The editor gets the room: long lines matter more than a large screen. */
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
       grid-template-areas:
         "draft      draft"
         "editor     machine"
@@ -267,5 +288,9 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
   .course-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
   .course-stage-result[hidden], .course-stage-result > [hidden] { display: none; }
   .course-stage-progress { color: var(--h-ink-muted); }
+  .course-stage-before { display: flex; align-items: center; gap: 16px; margin: 8px 0 0; font-weight: 400; }
+  .course-stage-before[hidden] { display: none; }
+  .course-stage-before canvas { width: 132px; height: auto; image-rendering: pixelated; background: #000; box-shadow: 0 0 0 4px var(--h-screen-bezel); margin: 4px; }
+  .course-stage-before figcaption { color: var(--h-ink-body); font-size: 1rem; }
 }
 </style>

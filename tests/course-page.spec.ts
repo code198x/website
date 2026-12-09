@@ -55,6 +55,11 @@ test('the address stage starts with a line that stops short, and one added line 
   await page.screenshot({ path: 'test-results/course-page-screen-address.png', fullPage: true });
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
+  // The editor numbers its lines and opens on the one to change, with a band across it.
+  await expect(page.locator('.course-editor-gutter')).toContainText('29');
+  await expect(page.locator('.course-editor-mark')).toBeVisible();
+  expect(await page.locator('.course-stage .sandbox-source').evaluate((source: HTMLTextAreaElement) => source.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('.course-stage-before')).toBeHidden();
   const source = page.locator('.course-stage .sandbox-source');
   await source.fill((await source.inputValue()).replace(' rrca\n rrca  ', ' rrca\n rrca\n rrca  '));
   await page.getByRole('button', { name: 'Run and check' }).click();
@@ -65,6 +70,8 @@ test('the address stage starts with a line that stops short, and one added line 
   // It fades to the lead's dark fill, with light text on it.
   await expect.poll(() => page.locator('.course-stage-move').evaluate((button) => getComputedStyle(button).backgroundColor)).toBe('rgb(22, 22, 22)');
   await expect(page.locator('.course-page')).toHaveAttribute('data-here', 'passed');
+  // The broken picture is kept, to set beside the fixed one.
+  await expect(page.locator('.course-stage-before')).toBeVisible();
   await page.screenshot({ path: 'test-results/course-page-passed.png', fullPage: true });
 });
 
@@ -191,4 +198,16 @@ test('the editor keeps its colours after moving from one stage to the next', asy
   await expect.poll(overlaid).toBe('rgba(0, 0, 0, 0)');
   const box = await page.locator('.course-stage .sandbox-source').boundingBox();
   expect(box!.width).toBeLessThan(700);
+});
+
+test('figures draw bytes as pixels, and a choice keeps its digits as its name', async ({ page }) => {
+  await page.goto(`${base}carry-a-pixel/`);
+  await expect(page.locator('.course-bits .bit[data-lit]')).toHaveCount(14);
+  await expect(page.locator('.course-bits .bit[data-marked]')).toHaveCount(2);
+  await page.goto(`${base}eight-positions/`);
+  await expect(page.locator('.course-question-version:not([hidden]) .course-question-bits')).toHaveCount(4);
+  await expect(page.getByLabel('00000111 11101000')).toBeVisible();
+  await page.goto(`${base}screen-address/`);
+  await expect(page.getByRole('img', { name: /Row 100, column 60 is in the second third/ })).toBeVisible();
+  await expect(page.locator('.screen-map .map-total .map-add')).toHaveText('3207');
 });

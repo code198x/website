@@ -1,0 +1,106 @@
+---
+/**
+ * The Spectrum's screen as its memory is laid out: three thirds, eight lines
+ * of characters in each, eight rows of pixels in each character. Given a row
+ * and a column it picks out the third, the line, the row and the byte, and
+ * says what each adds to the address, so a learner can see the sum.
+ *
+ * Usage:
+ *   <CourseScreenMap row={100} column={60} />
+ */
+interface Props { row: number; column: number; }
+const { row, column } = Astro.props;
+const third = row >> 6;
+const line = (row >> 3) & 7;
+const inner = row & 7;
+const byte = column >> 3;
+const S = 1.5; // screen pixels to drawing units
+const W = 256 * S;
+const H = 192 * S;
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+const nth = (n: number) => ORDINAL[n] ?? `${n + 1}th`;
+const lineY = (third * 64 + line * 8) * S;
+const byteX = byte * 8 * S;
+// The zoomed character: eight rows of one byte.
+const Z = { x: W + 96, y: 60, cell: 24 };
+const steps = [
+  { key: 'third', name: `The ${nth(third)} third`, sum: third ? `${third} × 2048` : 'nothing to add', add: third * 2048 },
+  { key: 'line', name: `Its ${nth(line)} line of characters`, sum: line ? `${line} × 32` : 'nothing to add', add: line * 32 },
+  { key: 'row', name: `The ${nth(inner)} row inside the character`, sum: inner ? `${inner} × 256` : 'nothing to add', add: inner * 256 },
+  { key: 'byte', name: `The ${nth(byte)} byte along`, sum: byte ? `${byte} × 1` : 'nothing to add', add: byte },
+];
+const total = steps.reduce((sum, step) => sum + step.add, 0);
+const label = `The Spectrum's screen, split into three thirds. Row ${row}, column ${column} is in the ${nth(third)} third, on its ${nth(line)} line of characters, on the ${nth(inner)} row inside that character, ${byte} bytes along.`;
+---
+<figure class="screen-map">
+  <svg viewBox={`-8 -8 ${Z.x + Z.cell * 8 + 24} ${H + 16}`} role="img" aria-label={label}>
+    <rect class="map-glass" x="0" y="0" width={W} height={H} />
+    {[0, 1, 2].map((n) => (
+      <g>
+        <rect class:list={['map-third', { 'map-on': n === third }]} x="0" y={n * 64 * S} width={W} height={64 * S} />
+        {Array.from({ length: 7 }, (_, l) => <line class="map-rule" x1="0" x2={W} y1={(n * 64 + (l + 1) * 8) * S} y2={(n * 64 + (l + 1) * 8) * S} />)}
+        <text class="map-name" x="10" y={n * 64 * S + 20}>Third {n + 1}</text>
+      </g>
+    ))}
+    <rect class="map-line" x="0" y={lineY} width={W} height={8 * S} />
+    <rect class="map-byte" x={byteX} y={lineY} width={8 * S} height={8 * S} />
+    {/* From the character on the screen to the same character, enlarged. */}
+    <path class="map-lead" d={`M${byteX + 8 * S} ${lineY} L${Z.x} ${Z.y} M${byteX + 8 * S} ${lineY + 8 * S} L${Z.x} ${Z.y + Z.cell * 8}`} />
+    <text class="map-zoom-name" x={Z.x} y={Z.y - 14}>One character, enlarged</text>
+    <rect class="map-glass" x={Z.x} y={Z.y} width={Z.cell * 8} height={Z.cell * 8} />
+    <rect class="map-row" x={Z.x} y={Z.y + inner * Z.cell} width={Z.cell * 8} height={Z.cell} />
+    {Array.from({ length: 9 }, (_, n) => <line class="map-rule" x1={Z.x} x2={Z.x + Z.cell * 8} y1={Z.y + n * Z.cell} y2={Z.y + n * Z.cell} />)}
+    {Array.from({ length: 9 }, (_, n) => <line class="map-rule" y1={Z.y} y2={Z.y + Z.cell * 8} x1={Z.x + n * Z.cell} x2={Z.x + n * Z.cell} />)}
+    <rect class="map-frame" x={Z.x} y={Z.y} width={Z.cell * 8} height={Z.cell * 8} />
+    <rect class="map-frame" x="0" y="0" width={W} height={H} />
+  </svg>
+  <figcaption>
+    <p>Row {row}, column {column}, found in four steps:</p>
+    <ol>
+      {steps.map((step) => (
+        <li data-step={step.key}>
+          <span class="map-swatch"></span>
+          <span class="map-step">{step.name}</span>
+          <span class="map-sum">{step.sum}</span>
+          <span class="map-add">{step.add}</span>
+        </li>
+      ))}
+      <li class="map-total"><span></span><span class="map-step">Bytes from the start of the screen</span><span></span><span class="map-add">{total}</span></li>
+    </ol>
+  </figcaption>
+</figure>
+
+<style>@layer blocks {
+  /* Four steps, four marks. They are told apart by where they sit in the
+     drawing and by their words; the colours only tie each to its line below. */
+  .screen-map { --third: #2b6fd6; --line: #12824b; --row: #b8860b; --byte: #c0392b; margin: 0 0 32px; max-width: 46rem; }
+  .screen-map svg { display: block; width: 100%; height: auto; }
+  .map-glass { fill: #0b0a09; }
+  .map-frame { fill: none; stroke: #151311; stroke-width: 6; }
+  .map-third { fill: none; stroke: #5a5a5a; stroke-width: 1; }
+  .map-third.map-on { fill: color-mix(in srgb, var(--third) 38%, transparent); stroke: var(--third); stroke-width: 2; }
+  .map-rule { stroke: #3a3a3a; stroke-width: 0.5; }
+  .map-name { fill: #cfcabd; font: 600 13px var(--h-font-ui); }
+  .map-line { fill: color-mix(in srgb, var(--line) 75%, transparent); }
+  .map-byte { fill: var(--byte); }
+  .map-row { fill: color-mix(in srgb, var(--row) 80%, transparent); }
+  .map-lead { fill: none; stroke: var(--h-ink-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .map-zoom-name { fill: var(--h-ink-muted); font: 600 13px var(--h-font-ui); }
+  .screen-map figcaption { margin-top: 16px; color: var(--h-ink-body); font: 1.0625rem/1.5 var(--h-font-ui); }
+  .screen-map figcaption p { margin: 0 0 8px; color: var(--h-ink); font-weight: 600; }
+  .screen-map ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--h-ink); }
+  .screen-map li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 4.5rem; gap: 12px; align-items: center; padding: 10px 8px; border-bottom: 1px solid var(--h-line); }
+  .map-swatch { width: 16px; height: 16px; }
+  [data-step='third'] .map-swatch { background: var(--third); }
+  [data-step='line'] .map-swatch { background: var(--line); }
+  [data-step='row'] .map-swatch { background: var(--row); }
+  [data-step='byte'] .map-swatch { background: var(--byte); }
+  .map-sum { color: var(--h-ink-muted); font: 0.9375rem var(--h-font-mono); }
+  .map-add { color: var(--h-ink); font: 1rem var(--h-font-mono); font-variant-numeric: tabular-nums; text-align: end; }
+  .map-total { border-bottom: 0; font-weight: 600; color: var(--h-ink); }
+  @media (max-width: 40rem) {
+    .screen-map li { grid-template-columns: 16px minmax(0, 1fr) 4rem; }
+    .map-sum { grid-column: 2; grid-row: 2; }
+  }
+}
+</style>

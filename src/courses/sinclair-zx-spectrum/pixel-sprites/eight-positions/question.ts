@@ -15,13 +15,13 @@ const pair = (picture: number, pixels: number) => {
 /** The four choices for a picture moved right, in a set order. */
 function choices(picture: number, pixels: number, order: string[]): Choice[] {
   const all: Choice[] = [
-    { id: 'right', text: pair(picture, pixels), right: true,
+    { id: 'right', bits: true, text: pair(picture, pixels), right: true,
       why: `Every pixel is ${pixels} places further right, and the ${pixels} that left the first byte are at the start of the second.` },
-    { id: 'one-short', text: pair(picture, pixels - 1),
+    { id: 'one-short', bits: true, text: pair(picture, pixels - 1),
       why: `That is the picture moved ${pixels - 1} places. It needs one more.` },
-    { id: 'one-over', text: pair(picture, pixels + 1),
+    { id: 'one-over', bits: true, text: pair(picture, pixels + 1),
       why: `That is the picture moved ${pixels + 1} places, one too many.` },
-    { id: 'lost', text: `${binary(picture >> pixels)} 00000000`,
+    { id: 'lost', bits: true, text: `${binary(picture >> pixels)} 00000000`,
       why: 'The first byte is right, but the pixels that fell off it are missing. They belong at the start of the second byte, as stage 1 showed.' },
   ];
   return order.map((id) => all.find((choice) => choice.id === id)!);
