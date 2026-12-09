@@ -59,6 +59,13 @@ test('the address stage starts with a line that stops short, and one added line 
   await source.fill((await source.inputValue()).replace(' rrca\n rrca  ', ' rrca\n rrca\n rrca  '));
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
+  // Passed: the way on leads, in the controls and in the pager.
+  await expect(page.locator('.course-stage-move')).toHaveText('Next stage');
+  await expect(page.locator('.course-stage-move')).toHaveClass(/course-lead/);
+  // It fades to the lead's dark fill, with light text on it.
+  await expect.poll(() => page.locator('.course-stage-move').evaluate((button) => getComputedStyle(button).backgroundColor)).toBe('rgb(22, 22, 22)');
+  await expect(page.locator('.course-page')).toHaveAttribute('data-here', 'passed');
+  await page.screenshot({ path: 'test-results/course-page-passed.png', fullPage: true });
 });
 
 test('hints come one at a time, and taking them does not stop a pass', async ({ page }) => {
