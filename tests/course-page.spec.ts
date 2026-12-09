@@ -36,6 +36,13 @@ test('stage 4 runs on arrival and shows its three ships', async ({ page }) => {
   await expect(page.locator('.course-stage')).toBeVisible();
   await page.waitForTimeout(4000);
   await page.locator('.course-stage').screenshot({ path: 'test-results/course-page-three-ships.png' });
+  await page.goto(`${base}carry-a-pixel/`);
+  await page.waitForTimeout(4000);
+  await page.screenshot({ path: 'test-results/course-page-stage-1.png', fullPage: true });
+  // Arriving runs the program for show; it must not tell the learner they have failed.
+  await expect(page.locator('.course-stage-result')).toBeHidden();
+  await page.goto(`${base}draw-the-ship/`);
+  await page.waitForTimeout(3000);
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('The ship meant for column 77 is at column 72');
 });
