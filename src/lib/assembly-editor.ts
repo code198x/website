@@ -5,7 +5,9 @@ import theme from 'shiki/themes/github-dark.mjs';
 import grammar from '../syntax/z80.tmLanguage.json';
 import ca65Grammar from '../syntax/ca65.tmLanguage.json';
 import basicGrammar from '../syntax/sinclair-basic.tmLanguage.json';
-import './assembly-editor.css';
+// assembly-editor.css is imported by each component that uses this, not here.
+// A stylesheet that arrives with a lazily loaded module is dropped when the
+// site's router swaps pages, and the cached module never brings it back.
 
 const highlighter = createHighlighterCore({
   themes: [{ ...theme, tokenColors: [
