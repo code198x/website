@@ -110,9 +110,8 @@ test('show me fills the editor with a working answer, but checking it unchanged 
   await check.click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await expect(progress(page)).toBeHidden();
-  // Passing stays passed: moving on afterwards doesn't undo it.
-  await border(page).getByRole('button', { name: 'Skip this stage' }).click();
-  await expect(progress(page)).toBeHidden();
+  // Passing stays passed, and a passed stage with nowhere to go on to offers nothing to skip.
+  await expect(border(page).getByRole('button', { name: /Skip this stage|Next stage/ })).toBeHidden();
   await page.reload();
   await expect(progress(page)).toContainText('You passed this stage on an earlier visit');
 });
