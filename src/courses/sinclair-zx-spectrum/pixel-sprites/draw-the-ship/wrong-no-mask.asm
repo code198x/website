@@ -1,5 +1,5 @@
 ; expect: not all there
-; A sprite at any pixel, stage 4: draw the whole ship.
+; A sprite at any pixel, stage 5: draw the whole ship.
 ; Wrong: the whole column is used as the copy number, so the copy comes from past the table's end.
  org 32768
 SHIP_ROW equ 160

@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 5: flip pixels to move.
+; A sprite at any pixel, stage 6: flip pixels to move.
 ; Flip the ship off, move, flip it on.
  org 32768
 SHIP_ROW equ 160

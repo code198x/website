@@ -1,4 +1,4 @@
-/** Stage 3: every star in the table is lit, and nothing else is. */
+/** Stage 4: every star in the table is lit, and nothing else is. */
 import { check, fail, pass } from '../../../../lib/course-check';
 import { STARS, columnOf, litPixels, rowOf, starPixels, without } from '../screen';
 

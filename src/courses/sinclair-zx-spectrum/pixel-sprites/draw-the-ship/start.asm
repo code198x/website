@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 4: draw the whole ship.
+; A sprite at any pixel, stage 5: draw the whole ship.
 ; Every ship snaps to the nearest byte. Make draw_ship pick the copy that fits its column.
  org 32768
 SHIP_ROW equ 160

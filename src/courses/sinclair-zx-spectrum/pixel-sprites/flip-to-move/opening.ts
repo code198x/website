@@ -1,4 +1,4 @@
-/** Opens stage 5: flipping twice puts back what was there. */
+/** Opens stage 6: flipping twice puts back what was there. */
 import { question } from '../../../../lib/course-question';
 
 export default question({

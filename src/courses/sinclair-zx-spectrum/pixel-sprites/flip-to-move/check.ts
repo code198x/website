@@ -1,5 +1,5 @@
 /**
- * Stage 5: the check holds P, then O, and reads the screen afterwards. The
+ * Stage 6: the check holds P, then O, and reads the screen afterwards. The
  * ship must have moved, every star must have survived, and no trail may be
  * left. It finds the ship by its picture, so it does not count frames.
  */

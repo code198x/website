@@ -1,5 +1,5 @@
 /**
- * Stage 4: three ships, each at its own column, with nothing lit but the ships
+ * Stage 5: three ships, each at its own column, with nothing lit but the ships
  * and the stars. The columns' last three bits differ, so a routine that picks
  * one fixed copy cannot pass.
  */

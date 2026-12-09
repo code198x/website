@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 3: find a pixel in memory.
+; A sprite at any pixel, stage 4: find a pixel in memory.
 ; Every star is lit, walking the table with HL and counting down in C.
  org 32768
 start:

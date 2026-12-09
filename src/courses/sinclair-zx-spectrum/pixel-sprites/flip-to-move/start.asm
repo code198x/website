@@ -1,4 +1,4 @@
-; A sprite at any pixel, stage 5: flip pixels to move.
+; A sprite at any pixel, stage 6: flip pixels to move.
 ; The ship wipes out every star it crosses. Flip pixels instead, and remove the ship before each move.
  org 32768
 SHIP_ROW equ 160
