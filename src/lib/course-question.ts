@@ -27,6 +27,8 @@ export interface Choice {
   text: string;
   /** Why this choice is right, or why it is wrong. */
   why: string;
+  /** The text is binary digits: draw it as pixels too, with the digits beneath. */
+  bits?: boolean;
   right?: true;
 }
 
