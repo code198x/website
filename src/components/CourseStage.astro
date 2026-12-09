@@ -65,9 +65,15 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 
   <div class="course-stage-controls">
     <button type="button" class="course-stage-check course-lead control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
+    <button type="button" class="course-stage-hint control" hidden>Hint</button>
     <button type="button" class="course-stage-show control">Show me</button>
     <button type="button" class="course-stage-again control" hidden>Start again</button>
     <button type="button" class="course-stage-move control">{next ? 'Move on' : 'Skip this stage'}</button>
+  </div>
+
+  <div class="course-stage-hints" role="status" aria-live="polite" hidden>
+    <p class="course-stage-hints-count"></p>
+    <ol></ol>
   </div>
 
   <div class="course-stage-result course-result" role="status" aria-live="polite" hidden>
@@ -90,7 +96,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 <script>
   import { checkInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
-  import { decorateEditor } from '../lib/course-editor';
+  import { decorateEditor, markLine } from '../lib/course-editor';
 
   // Saved progress is about an earlier visit (or a loaded file), not the code
   // in the editor now, so it says so: a bare "You passed" above a program
@@ -151,7 +157,44 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
       show();
 
       checkButton.disabled = false;
-      decorateEditor(root, root.dataset.mark);
+      decorateEditor(root);
+
+      // Hints are a ladder, taken one press at a time. The first marks the line
+      // to change, the written ones follow, and "Show me" is the last rung. A
+      // stage with no hints and no mark offers "Show me" from the start.
+      const hintButton = root.querySelector<HTMLButtonElement>('.course-stage-hint')!;
+      const hintPanel = root.querySelector<HTMLElement>('.course-stage-hints')!;
+      const showButton = root.querySelector<HTMLButtonElement>('.course-stage-show')!;
+      const written = [...document.querySelectorAll<HTMLElement>(`.course-hints-store[data-stage="${CSS.escape(stage)}"] > li`)];
+      const rungs: (() => Node)[] = [];
+      if (root.dataset.mark) {
+        rungs.push(() => {
+          markLine(root, root.dataset.mark!);
+          return document.createTextNode('The place to change is marked in your program.');
+        });
+      }
+      for (const hint of written) rungs.push(() => hint.cloneNode(true));
+      let taken = 0;
+      if (rungs.length) {
+        hintButton.hidden = false;
+        showButton.hidden = true;
+        hintButton.addEventListener('click', () => {
+          const item = document.createElement('li');
+          const made = rungs[taken]();
+          item.append(...(made instanceof HTMLLIElement ? made.childNodes : [made]));
+          hintPanel.querySelector('ol')!.append(item);
+          taken += 1;
+          const last = taken === rungs.length;
+          hintPanel.hidden = false;
+          hintPanel.querySelector('.course-stage-hints-count')!.textContent = last
+            ? `Hint ${taken} of ${rungs.length}. That is every hint: "Show me" now gives a working answer.`
+            : `Hint ${taken} of ${rungs.length}`;
+          hintButton.textContent = 'Another hint';
+          hintButton.hidden = last;
+          showButton.hidden = !last;
+          if (last) showButton.focus();
+        });
+      }
 
       // "Start again" puts the starting program back. It shows only when there
       // are edits to lose, and the next press undoes it, until the learner types.
@@ -276,7 +319,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
    */
   .course-stage {
     display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; margin: 1.5rem 0;
-    grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "result" "answer";
+    grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "hints" "result" "answer";
   }
   .course-stage :global(.sandbox[data-stage]), .course-stage :global(.basic-stage) { display: contents; }
   .course-stage :global(.sandbox[data-stage] > *), .course-stage :global(.basic-stage > *), .course-stage > * { margin: 0 0 12px; }
@@ -287,6 +330,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
   .course-stage :global(.sandbox-editor) { grid-area: editor; }
   .course-stage :global(.sandbox-companions) { grid-area: companions; }
   .course-stage-controls { grid-area: controls; }
+  .course-stage-hints { grid-area: hints; }
   .course-stage-result { grid-area: result; }
   .course-stage-answer { grid-area: answer; }
 
@@ -310,6 +354,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
         "draft      draft"
         "editor     machine"
         "controls   result"
+        "hints      result"
         "build      answer"
         "companions run";
       align-items: start;
@@ -320,7 +365,10 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
   .course-stage-answer { padding: 16px 20px; border: 1px dashed var(--h-ink-muted); background: var(--h-page); font: 1.0625rem/1.55 var(--h-font-ui); }
   /* Once the stage is passed, the way on leads and checking again is the quiet choice. */
   .course-stage[data-state='passed'] .course-stage-check { border-color: var(--h-line); background: var(--h-page); color: var(--h-ink); font-weight: 400; }
-  .course-stage-move[hidden], .course-stage-again[hidden] { display: none; }
+  .course-stage-move[hidden], .course-stage-again[hidden], .course-stage-hint[hidden], .course-stage-show[hidden], .course-stage-hints[hidden] { display: none; }
+  .course-stage-hints { padding: 16px 20px; border: 1px solid var(--h-line); background: var(--h-page); color: var(--h-ink-body); font: 1.0625rem/1.55 var(--h-font-ui); }
+  .course-stage-hints-count { margin: 0 0 8px; color: var(--h-ink-muted); font: 600 var(--h-text-micro)/1.5 var(--h-font-ui); }
+  .course-stage-hints ol { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 8px; }
   .course-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
   .course-stage-result[hidden], .course-stage-result > [hidden] { display: none; }
   .course-stage-progress { color: var(--h-ink-muted); }

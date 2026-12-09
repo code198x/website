@@ -55,10 +55,9 @@ test('the address stage starts with a line that stops short, and one added line 
   await page.screenshot({ path: 'test-results/course-page-screen-address.png', fullPage: true });
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toContainText('Rows 64 to 191 of the line are not where they belong');
-  // The editor numbers its lines and opens on the one to change, with a band across it.
+  // The editor numbers its lines. It does not point at the line to change until a hint is asked for.
   await expect(page.locator('.course-editor-gutter').first()).toContainText('29');
-  await expect(page.locator('.course-editor-mark').first()).toBeVisible();
-  expect(await page.locator('.course-stage .sandbox-source').evaluate((source: HTMLTextAreaElement) => source.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('.course-editor-mark').first()).toBeHidden();
   await expect(page.locator('.course-stage-before')).toBeHidden();
   const source = page.locator('.course-stage .sandbox-source');
   await source.fill((await source.inputValue()).replace(' rrca\n rrca  ', ' rrca\n rrca\n rrca  '));
@@ -75,25 +74,54 @@ test('the address stage starts with a line that stops short, and one added line 
   await page.screenshot({ path: 'test-results/course-page-passed.png', fullPage: true });
 });
 
-test('hints come one at a time, and taking them does not stop a pass', async ({ page }) => {
+test('hints are a ladder: the marked line, the written hints, then the answer', async ({ page }) => {
   await page.goto(`${base}carry-a-pixel/`);
-  const hints = page.locator('.course-hints');
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  const stage = page.locator('.course-stage');
+  const panel = stage.locator('.course-stage-hints');
+  const mark = page.locator('.course-editor-mark').first();
   // "Show me" is the last rung of the hints, not a button offered from the start.
   const answer = page.getByRole('button', { name: 'Show me' });
   await expect(answer).toBeHidden();
-  await hints.locator('summary').click();
-  await expect(hints.locator('li:visible')).toHaveCount(1);
-  await expect(hints.locator('.course-hints-count')).toHaveText('Hint 1 of 3');
-  await hints.getByRole('button', { name: 'Another hint' }).click();
+  await expect(panel).toBeHidden();
+  await expect(mark).toBeHidden();
+  await expect(page.locator('.course-hints')).toHaveCount(0);
+
+  await stage.getByRole('button', { name: 'Hint', exact: true }).click();
+  await expect(mark).toBeVisible();
+  await expect(panel).toContainText('Hint 1 of 4');
+  await expect(panel.locator('li')).toHaveText(['The place to change is marked in your program.']);
+
+  const more = stage.getByRole('button', { name: 'Another hint' });
+  await more.click();
+  await more.click();
+  await expect(panel.locator('li')).toHaveCount(3);
   await expect(answer).toBeHidden();
-  await hints.getByRole('button', { name: 'Another hint' }).click();
-  await expect(hints.locator('li:visible')).toHaveCount(3);
-  await expect(hints.getByRole('button', { name: 'Another hint' })).toBeHidden();
-  await expect(answer).toBeVisible();
+  await more.click();
+  await expect(panel).toContainText('Hint 4 of 4. That is every hint');
+  await expect(panel.locator('li').last()).toContainText('The marked line loads B');
+  await expect(more).toBeHidden();
+  await expect(answer).toBeFocused();
+
+  // Taking every hint does not stop a pass.
   const source = page.locator('.course-stage .sandbox-source');
   await source.fill((await source.inputValue()).replace('ld b,1', 'ld b,3'));
   await page.getByRole('button', { name: 'Run and check' }).click();
   await expect(page.locator('.course-stage-result')).toHaveAttribute('data-outcome', 'passed');
+});
+
+test('the mark follows its line into view from another tab, and a question keeps its hint box', async ({ page }) => {
+  await page.goto(`${base}draw-the-ship/`);
+  await expect(page.locator('.course-stage-check')).toBeEnabled();
+  await page.getByRole('tab', { name: 'plot.inc' }).click();
+  await page.locator('.course-stage').getByRole('button', { name: 'Hint', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Your program' })).toBeVisible();
+  await expect(page.locator('.course-editor-mark').first()).toBeInViewport();
+  expect(await page.locator('.course-stage .sandbox-source').evaluate((source: HTMLTextAreaElement) => source.scrollTop)).toBeGreaterThan(0);
+
+  await page.goto(`${base}eight-positions/`);
+  await page.locator('.course-hints summary').click();
+  await expect(page.locator('.course-hints li:visible')).toHaveCount(1);
 });
 
 test('the last stage opens small, smears until fixed, and passes with four added lines', async ({ page }) => {

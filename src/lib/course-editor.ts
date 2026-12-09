@@ -1,7 +1,7 @@
 /**
  * What a course adds to the stage's editor: line numbers, so a hint or an
- * error can name a line, and a band on the line the challenge is about, so
- * the learner is pointed at the work and need not hunt for it.
+ * error can name a line, and a band on the line the challenge is about. The
+ * band is the stage's first hint, so it is drawn only when `markLine` asks.
  *
  * The editor is a native textarea over a coloured mirror (assembly-editor.ts).
  * Both additions sit in a layer above them that takes no clicks, and follow
@@ -23,7 +23,18 @@ export function lineNumbers(source: string): string {
   return Array.from({ length: source.split('\n').length }, (_, place) => place + 1).join('\n');
 }
 
-function attach(wrapper: HTMLElement, mark: string | undefined) {
+/** Each stage's way to mark a line, once its editor is ready, and the phrase waiting until then. */
+const markers = new WeakMap<HTMLElement, (phrase: string) => void>();
+const waiting = new WeakMap<HTMLElement, string>();
+
+/** Marks the line holding a phrase in a stage's program, and brings it into view. */
+export function markLine(root: HTMLElement, phrase: string) {
+  const marker = markers.get(root);
+  if (marker) marker(phrase);
+  else waiting.set(root, phrase);
+}
+
+function attach(wrapper: HTMLElement): (phrase: string) => void {
   const source = wrapper.querySelector<HTMLTextAreaElement>('textarea')!;
   const layer = document.createElement('div');
   layer.className = 'course-editor-layer';
@@ -36,6 +47,7 @@ function attach(wrapper: HTMLElement, mark: string | undefined) {
   wrapper.append(layer);
   wrapper.classList.add('course-editor');
 
+  let mark: string | undefined;
   let line = -1;
   const follow = () => {
     gutter.style.transform = `translateY(${-source.scrollTop}px)`;
@@ -50,9 +62,13 @@ function attach(wrapper: HTMLElement, mark: string | undefined) {
   source.addEventListener('input', refresh);
   source.addEventListener('scroll', follow);
   refresh();
-  // Open on the work: the marked line a few lines down from the top.
-  if (line > 6) source.scrollTop = (line - 4) * LINE;
-  follow();
+  return (phrase) => {
+    mark = phrase;
+    refresh();
+    // Bring the work into view: the marked line a few lines down from the top.
+    if (line >= 0) source.scrollTop = Math.max(0, (line - 4) * LINE);
+    follow();
+  };
 }
 
 /**
@@ -63,7 +79,7 @@ function attach(wrapper: HTMLElement, mark: string | undefined) {
 function tabs(root: HTMLElement, main: HTMLElement) {
   const files = [...root.querySelectorAll<HTMLTextAreaElement>('textarea.sandbox-companion')];
   const content = main.parentElement;
-  if (!files.length || !content) return;
+  if (!files.length || !content) return undefined;
   const list = document.createElement('div');
   list.className = 'course-tabs';
   list.setAttribute('role', 'tablist');
@@ -106,7 +122,7 @@ function tabs(root: HTMLElement, main: HTMLElement) {
       .then(({ highlightAssemblyEditor }) => highlightAssemblyEditor(file))
       .then(() => {
         const wrapper = file.closest<HTMLElement>('.assembly-editor');
-        if (wrapper) attach(wrapper, undefined);
+        if (wrapper) attach(wrapper);
       })
       .catch(() => {});
   }
@@ -131,15 +147,22 @@ function tabs(root: HTMLElement, main: HTMLElement) {
     choose(named < 0 ? 0 : named);
   }, { capture: true });
   choose(0);
+  return choose;
 }
 
 /** Decorates a stage's editor once its coloured mirror has arrived. */
-export function decorateEditor(root: HTMLElement, mark: string | undefined) {
+export function decorateEditor(root: HTMLElement) {
   const ready = () => {
     const wrapper = root.querySelector<HTMLElement>('.assembly-editor:not(.course-editor)');
     if (wrapper) {
-      attach(wrapper, mark);
-      tabs(root, wrapper);
+      const marker = attach(wrapper);
+      const choose = tabs(root, wrapper);
+      markers.set(root, (phrase) => {
+        choose?.(0);
+        marker(phrase);
+      });
+      const phrase = waiting.get(root);
+      if (phrase) markers.get(root)!(phrase);
     }
     return !!wrapper;
   };
