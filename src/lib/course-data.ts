@@ -13,8 +13,24 @@ export interface CourseStageEntry {
    * course's brief and corrected once readers have tried the stage.
    */
   level: 1 | 2 | 3 | 4 | 5;
+  /** The arc the stage belongs to, in a course that has arcs. Its address carries the arc. */
+  arc?: string;
+  /**
+   * A practice challenge: optional work at the end of an arc. It has a lamp of
+   * its own kind, no number, and the course is passed without it.
+   */
+  practice?: true;
   /** The picture beside the stage in the contents list, if it is not at /images/courses/<slug>/<id>.png. */
   shot?: string;
+}
+
+/** A run of stages that ends on something the learner can see. */
+export interface CourseArc {
+  /** Stable id, from the brief. It is part of each of its stages' addresses. */
+  id: string;
+  title: string;
+  /** Where the arc ends, in a line for the contents page. */
+  summary: string;
 }
 
 export interface CourseData {
@@ -36,5 +52,38 @@ export interface CourseData {
   pictures?: false;
   /** The address of the hand-ticked lessons this course took the place of, if any. Their ticks are not passes. */
   replaces?: string;
+  /** The course's arcs, in order, if it has any. Every stage then names one. */
+  arcs?: CourseArc[];
+  /** The stages in order, with each arc's practice challenge after its last stage. */
   stages: CourseStageEntry[];
+}
+
+/** A stage's address under its course's: its id, after its arc's if it has one. */
+export function stagePath(stage: Pick<CourseStageEntry, 'id' | 'arc'>): string {
+  return stage.arc ? `${stage.arc}/${stage.id}/` : `${stage.id}/`;
+}
+
+/** The stages a learner must pass to pass the course: all but the practice challenges. */
+export function countedStages(course: Pick<CourseData, 'stages'>): CourseStageEntry[] {
+  return course.stages.filter((stage) => !stage.practice);
+}
+
+export interface PlacedStage {
+  entry: CourseStageEntry;
+  /** Its place among the counted stages, from 1; nothing for a practice challenge. */
+  number?: number;
+  /** True for the first stage of every arc after the first, where a gap goes. */
+  opensArc: boolean;
+}
+
+/** Every stage with its number, in one group for each arc; one group in all for a course with no arcs. */
+export function stageGroups(course: Pick<CourseData, 'stages' | 'arcs'>): { arc?: CourseArc; stages: PlacedStage[] }[] {
+  let number = 0;
+  const placed = course.stages.map((entry, place) => ({
+    entry,
+    number: entry.practice ? undefined : ++number,
+    opensArc: place > 0 && entry.arc !== course.stages[place - 1].arc,
+  }));
+  if (!course.arcs) return [{ stages: placed }];
+  return course.arcs.map((arc) => ({ arc, stages: placed.filter((stage) => stage.entry.arc === arc.id) }));
 }

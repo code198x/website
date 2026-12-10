@@ -16,7 +16,7 @@ import PageFrame from './PageFrame.astro';
 import Chip from '@198x-ui/components/Chip.astro';
 import Shell from '@198x-ui/components/Shell.astro';
 import { getPlatformBySlug, getSpotColour } from '../lib/platforms';
-import type { CourseData } from '../lib/course-data';
+import { countedStages, stageGroups, stagePath, type CourseData } from '../lib/course-data';
 
 interface Props {
   course: CourseData;
@@ -28,16 +28,27 @@ interface Props {
   Lesson?: any;
   /** The breadcrumb down to the track. */
   trail: { label: string; href: string }[];
+  /** The course's address, if it is not yet at its place in the catalogue. */
+  address?: string;
+  /** A course still being built: search engines are told to leave it, and the page says so. */
+  draft?: boolean;
 }
 
-const { course, place, stageId, Lesson, trail: above } = Astro.props;
-const base = `/systems/${place}/`;
+const { course, place, stageId, Lesson, trail: above, address, draft = false } = Astro.props;
+const base = address ?? `/systems/${place}/`;
+const groups = stageGroups(course);
+const placed = groups.flatMap((group) => group.stages);
+const counted = countedStages(course);
 const PROGRESS = '/progress/';
 const index = course.stages.findIndex((stage) => stage.id === stageId);
 const stage = course.stages[index];
 const next = stage && course.stages[index + 1];
+const here = placed[index];
+const arc = stage && course.arcs?.find((entry) => entry.id === stage.arc);
+/** Where a stage stands: its number among the stages that count, or that it is practice. */
+const standing = (number?: number) => (number ? `Stage ${number} of ${counted.length}` : 'Practice challenge');
 const previous = stage && course.stages[index - 1];
-const minutes = course.stages.reduce((total, entry) => total + entry.minutes, 0);
+const minutes = counted.reduce((total, entry) => total + entry.minutes, 0);
 const platform = await getPlatformBySlug(place.split('/')[0]);
 const KIND = { code: 'Change a program', question: 'Answer a question' } as const;
 const shot = (entry: CourseData['stages'][number]) => entry.shot ?? `/images/courses/${course.slug}/${entry.id}.png`;
@@ -53,13 +64,14 @@ const trail = [
   spotColor={getSpotColour(platform)}
   breadcrumbs={trail}
   currentLabel={stage ? stage.title : course.title}
+  noindex={draft}
 >
   {stage && (
     <Fragment slot="breadcrumb-end">
       <div class="course-strip">
-        <span>Stage {index + 1} of {course.stages.length}</span>
+        <span>{standing(here.number)}</span>
         <ol aria-hidden="true">
-          {course.stages.map((entry) => <li data-stage={entry.id} data-here={entry.id === stage.id ? '' : undefined}></li>)}
+          {placed.map(({ entry, opensArc }) => <li data-stage={entry.id} data-practice={entry.practice ? '' : undefined} data-opens-arc={opensArc ? '' : undefined} data-here={entry.id === stage.id ? '' : undefined}></li>)}
         </ol>
       </div>
     </Fragment>
@@ -71,7 +83,8 @@ const trail = [
           <h1>{stage.title}</h1>
           <ul class="course-chips" aria-label="About this stage">
             <li><Chip href={base}>{course.title}</Chip></li>
-            <li><Chip>Stage {index + 1} of {course.stages.length}</Chip></li>
+            {arc && <li><Chip>{arc.title}</Chip></li>}
+            <li><Chip>{standing(here.number)}</Chip></li>
             <li><Chip>{KIND[stage.challenge]}</Chip></li>
             <li><Chip>About {stage.minutes} minutes</Chip></li>
           </ul>
@@ -80,10 +93,10 @@ const trail = [
           <nav class="course-rail" aria-label="Stages">
             <p class="course-rail-title"><a href={base}>{course.title}</a></p>
             <ol>
-              {course.stages.map((entry, place) => (
-                <li data-stage={entry.id} aria-current={entry.id === stage.id ? 'step' : undefined}>
-                  <a href={`${base}${entry.id}/`}>
-                    <span class="course-rail-number">{place + 1}</span>
+              {placed.map(({ entry, number, opensArc }) => (
+                <li data-stage={entry.id} data-practice={entry.practice ? '' : undefined} data-opens-arc={opensArc ? '' : undefined} aria-current={entry.id === stage.id ? 'step' : undefined}>
+                  <a href={`${base}${stagePath(entry)}`}>
+                    <span class="course-rail-number">{number ?? '+'}</span>
                     <span class="course-rail-name">{entry.title}</span>
                     <span class="course-rail-state"></span>
                   </a>
@@ -92,12 +105,12 @@ const trail = [
             </ol>
             <p class="course-rail-progress"><a href={PROGRESS}>Your progress</a></p>
           </nav>
-          <Lesson course={course.id} stage={stage.id} next={next ? `${base}${next.id}/` : undefined} />
+          <Lesson course={course.id} stage={stage.id} next={next ? `${base}${stagePath(next)}` : undefined} />
         </div>
         {!next && (
           <section class="course-done" hidden>
             <h2>Course complete</h2>
-            <p class="course-done-lead">You passed all {course.stages.length} stages. You can now:</p>
+            <p class="course-done-lead">You passed all {counted.length} stages. You can now:</p>
             <ul>{course.outcomes.map((outcome) => <li>{outcome}</li>)}</ul>
             <p><strong>Where it leads.</strong> {course.feeds}</p>
             <p class="course-done-on"><a class="course-lead control" href={base}>Back to the course</a> <a class="course-progress-link" href={PROGRESS}>Your progress</a></p>
@@ -105,11 +118,11 @@ const trail = [
         )}
         <nav class="course-turn" aria-label="Previous and next stage">
           {previous
-            ? <Shell href={`${base}${previous.id}/`} class="course-turn-back"><span class="course-turn-way">Previous stage</span><span class="course-turn-name">{previous.title}</span></Shell>
+            ? <Shell href={`${base}${stagePath(previous)}`} class="course-turn-back"><span class="course-turn-way">Previous stage</span><span class="course-turn-name">{previous.title}</span></Shell>
             : <span></span>}
           <Shell href={base} class="course-turn-up"><span class="course-turn-way">Course contents</span><span class="course-turn-name">{course.title}</span></Shell>
           {next
-            ? <Shell href={`${base}${next.id}/`} class="course-turn-on"><span class="course-turn-way">Next stage</span><span class="course-turn-name">{next.title}</span></Shell>
+            ? <Shell href={`${base}${stagePath(next)}`} class="course-turn-on"><span class="course-turn-way">Next stage</span><span class="course-turn-name">{next.title}</span></Shell>
             : <span></span>}
         </nav>
       </>
@@ -120,26 +133,35 @@ const trail = [
           <ul class="course-chips" aria-label="About this course">
             <li><Chip>{course.system}</Chip></li>
             <li><Chip>{course.track}</Chip></li>
-            <li><Chip>{course.stages.length} stages</Chip></li>
+            <li><Chip>{counted.length} stages</Chip></li>
             <li><Chip>About {minutes} minutes</Chip></li>
           </ul>
         </header>
 
         <div class="course-opening">
           <div class="course-pitch">
+            {draft && <p class="course-draft">This course is being built. Only some of its stages are here, and it is not published.</p>}
             <p class="course-summary">{course.summary}</p>
             <p class="course-facts">{course.facts}</p>
-            <p class="course-start"><a class="course-continue course-lead control" href={`${base}${course.stages[0].id}/`}>Start the course</a> <span class="course-tally" role="status"></span> <a class="course-progress-link" href={PROGRESS} hidden>See your progress</a></p>
+            <p class="course-start"><a class="course-continue course-lead control" href={`${base}${stagePath(course.stages[0])}`}>Start the course</a> <span class="course-tally" role="status"></span> <a class="course-progress-link" href={PROGRESS} hidden>See your progress</a></p>
           </div>
           <slot name="finish" />
         </div>
 
         <h2>The stages</h2>
-        <ol class="course-contents" data-pictures={course.pictures === false ? 'none' : undefined}>
-          {course.stages.map((entry, place) => (
-            <li data-stage={entry.id}>
-              <a href={`${base}${entry.id}/`}>
-                <span class="course-contents-number">{place + 1}</span>
+        {groups.map(({ arc, stages }) => (
+          <>
+            {arc && (
+              <header class="course-arc">
+                <h3>{arc.title}</h3>
+                <p>{arc.summary}</p>
+              </header>
+            )}
+            <ol class="course-contents" data-pictures={course.pictures === false ? 'none' : undefined}>
+              {stages.map(({ entry, number }) => (
+            <li data-stage={entry.id} data-practice={entry.practice ? '' : undefined}>
+              <a href={`${base}${stagePath(entry)}`}>
+                <span class="course-contents-number">{number ?? <span class="course-contents-extra">Practice</span>}</span>
                 {course.pictures !== false && <img class="course-contents-shot" src={shot(entry)} width="256" height="192" alt="" loading="lazy" />}
                 <span class="course-contents-text">
                   <strong>{entry.title}</strong>
@@ -158,8 +180,10 @@ const trail = [
                 </span>
               </a>
             </li>
-          ))}
-        </ol>
+              ))}
+            </ol>
+          </>
+        ))}
 
         <div class="course-about">
           <section>
@@ -190,6 +214,8 @@ const trail = [
     const progress = pageProgress();
     const course = page.dataset.course ?? '';
     const entries = [...page.querySelectorAll<HTMLElement>('.course-rail li, .course-contents li')];
+    // A practice challenge shows its state but is not one of the stages the course is passed by.
+    const counted = entries.filter((entry) => !('practice' in entry.dataset));
     const here = page.querySelector<HTMLElement>('.course-rail li[aria-current]');
     page.dataset.here = here ? progress.stage(course, here.dataset.stage ?? '') ?? '' : '';
     const done = page.querySelector<HTMLElement>('.course-done');
@@ -201,16 +227,17 @@ const trail = [
       entry.dataset.state = state ?? '';
       const label = entry.querySelector('.course-rail-state, .course-contents-state');
       if (label) label.textContent = state ? WORDS[state] : '';
+      if ('practice' in entry.dataset) continue;
       if (state === 'passed') passed++;
       else first ??= entry;
     }
     // The last stage's page marks the end of the course, once every stage is passed.
-    if (done) done.hidden = passed !== entries.length;
+    if (done) done.hidden = passed !== counted.length;
     const link = page.querySelector<HTMLAnchorElement>('.course-continue');
     const tally = page.querySelector<HTMLElement>('.course-tally');
     if (!link || !tally) return;
     const touched = entries.some((entry) => entry.dataset.state);
-    tally.textContent = touched ? `${passed} of ${entries.length} stages passed` : '';
+    tally.textContent = touched ? `${passed} of ${counted.length} stages passed` : '';
     const more = page.querySelector<HTMLElement>('.course-progress-link');
     if (more) more.hidden = !touched;
     if (!first) link.textContent = 'Go through it again';
