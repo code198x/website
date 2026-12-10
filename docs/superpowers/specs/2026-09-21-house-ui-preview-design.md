@@ -2,7 +2,7 @@
 
 **Status:** Draft design, 2026-09-21. Not yet approved. Written for review by a person and by a second agent that has no access to the conversation that produced it.
 
-**Scope:** The representative House UI preview that the umbrella's decision on the family visual identity (private) authorises in its final drift trigger: homepage, Spectrum landing page, one BASIC lesson and one Vault entry. Nothing else.
+**Scope:** The representative House UI preview that the 198x family's decision on the family visual identity (private) authorises in its final drift trigger: homepage, Spectrum landing page, one BASIC lesson and one Vault entry. Nothing else.
 
 **Repo:** `code198x/website`. The four routes are:
 
@@ -24,7 +24,7 @@ The site is warm and readable, and it is generic. Screenshots of the live site o
 - Dark mode is the light layout with inverted grounds.
 - The one element with personality is the "WANTED" stamp in the dark band at the foot of the homepage.
 
-The project already holds the answer. `public/images/` contains 641 PNG captures the project made itself with its own emulator, which is tier one of the umbrella's decision on publishing third-party imagery (private) ("we make the artefact"). The flagship pages use almost none of them above thumbnail size.
+The project already holds the answer. `public/images/` contains 641 PNG captures the project made itself with its own emulator, which is tier one of the 198x family's decision on publishing third-party imagery (private) ("we make the artefact"). The flagship pages use almost none of them above thumbnail size.
 
 The preview therefore has two aims: **put the project's own captures on the page at a size that shows the pixel**, and **stop making every content unit a card**.
 
@@ -32,7 +32,7 @@ The preview therefore has two aims: **put the project's own captures on the page
 
 These records bind this work. Read them before changing anything; the summaries below are digests, not substitutes.
 
-**The umbrella's decision on the family visual identity (private)**
+**The 198x family's decision on the family visual identity (private)**
 
 - Project colour (Code198x rust `#a93800`) appears in the plate's prefix cell and, at the ceiling, as an ambient ground tint. Never on anything attached to an object: no border, heading, link, rule, card accent or glow at rest.
 - Machine colour is the *subject* axis. It may appear on content markers, cards, headings and platform badges. It is declared as `color:` in `src/content/systems/*.yaml` and is contrast-adjusted through `src/lib/contrast.ts` wherever it carries meaning. Never write a derived ink down.
@@ -42,7 +42,7 @@ These records bind this work. Read them before changing anything; the summaries 
 - The type scale, 4px space unit and lift ladder in `_198x-ui/tokens.css` are the tokens to use. `--h-ink-faint` is decorative only, never small text. Text in the accent uses `--h-accent-ink`, never `--h-accent`.
 - Extend adoption only after reviewing readability, navigation, mobile behaviour and both themes.
 
-**The umbrella's decision on publishing third-party imagery (private)**
+**The 198x family's decision on publishing third-party imagery (private)**
 
 - Our own captures and our own photographs of our own hardware: yes.
 - Any image found online: never. This includes Wikimedia Commons.

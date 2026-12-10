@@ -1,6 +1,6 @@
 # Roll out the approved Code198x design
 
-Approved 2026-10-06 after the homepage, learning routes, lesson layouts and editable BASIC/modal previews were accepted. The reference is the umbrella's visual-direction plan of 5 October 2026 (private); the rejected curriculum-browser experiment is excluded. Scope is Code198x production source, with real content and existing route/data contracts. Publishing is a separate final step after release checks; no new content announcements.
+Approved 2026-10-06 after the homepage, learning routes, lesson layouts and editable BASIC/modal previews were accepted. The reference is the 198x family's visual-direction plan of 5 October 2026 (private); the rejected curriculum-browser experiment is excluded. Scope is Code198x production source, with real content and existing route/data contracts. Publishing is a separate final step after release checks; no new content announcements.
 
 1. **Identity and shared shell.** Replace the old plate in `src/layouts/Layout.astro` with the approved vector, copy identity artwork to `public/brand/`, migrate breadcrumb styling in `src/components/Breadcrumbs.astro`, retain search, responsive navigation, footer resources, family links and rights notice. Add scoped rollout CSS. Verify complete mark, current navigation, narrow breadcrumbs and keyboard focus.
 2. **Homepage and entry routes.** Port approved homepage and Start Here composition to `src/pages/index.astro` and `start-here.astro`, reusing approved imagery with provenance and converting preview links to production routes. Migrate `systems.astro` and `foundations.astro` using their existing catalogues, keeping published/planned distinctions. Keep `/curriculum` reachable as the existing secondary map. Verify destination links and source-backed availability.
@@ -14,7 +14,7 @@ This rollout applies the incumbent family system; `198x/DESIGN.md`, its sidecar 
 
 ## Adopted exception
 
-The user’s instruction to roll out the accepted pages carries the approved homepage showcase treatment into production: the three featured-game captures share a 768px display width and fit a narrower viewport proportionally. This narrowly overrides the umbrella's decision on the family visual identity (private) §7’s whole-number scaling for those three showcase figures, for the same equal-width purpose the user approved. It does not permit cropping, filtering, distortion or caption overflow. Opening, lesson and machine captures retain native-or-viewport sizing.
+The user’s instruction to roll out the accepted pages carries the approved homepage showcase treatment into production: the three featured-game captures share a 768px display width and fit a narrower viewport proportionally. This narrowly overrides the 198x family's decision on the family visual identity (private) §7’s whole-number scaling for those three showcase figures, for the same equal-width purpose the user approved. It does not permit cropping, filtering, distortion or caption overflow. Opening, lesson and machine captures retain native-or-viewport sizing.
 
 ## Verification, 2026-10-06
 

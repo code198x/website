@@ -224,7 +224,7 @@ if (problems.length) {
   console.error(`\nVault imagery check failed (${problems.length}):\n`);
   for (const p of problems) console.error(`  · ${p}`);
   console.error(
-    '\nSee the umbrella decisions on publishing third-party imagery and ' +
+    '\nSee the 198x family's decisions on publishing third-party imagery and ' +
     'capturing published software (private).\n'
   );
   process.exit(1);
