@@ -59,3 +59,14 @@ test('the question stage is passed by the right bytes', async ({ page }) => {
   await expect(question).toHaveAttribute('data-ready', '');
   await expect(question.getByRole('radio')).toHaveCount(4);
 });
+
+test('the pixel stage magnifies the corner its program draws in', async ({ page }) => {
+  await page.goto(`${arc}a-byte-becomes-pixels/`);
+  const lens = page.locator('.course-lens canvas');
+  await expect(lens).toBeVisible();
+  // The program lights the left four pixels of the top row: black ink beside white paper.
+  await expect.poll(() => lens.evaluate((canvas: HTMLCanvasElement) => {
+    const row = canvas.getContext('2d')!.getImageData(0, 0, 8, 1).data;
+    return [0, 7].map((pixel) => (row[pixel * 4] < 96 ? 'ink' : 'paper')).join(' ');
+  }), { timeout: 15_000 }).toBe('ink paper');
+});
