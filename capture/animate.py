@@ -3,7 +3,7 @@
 
 Why this exists
 ---------------
-198x/decisions/capturing-published-software.md permits exactly one moving-image
+The umbrella's decision *Capture published software ourselves, publish it as criticism, and keep audio out* (private) permits exactly one moving-image
 form for published software: a silent looping animation, delivered as animated
 WebP from a captured PNG frame sequence. Video is excluded — not because motion
 is a problem, but because the container carries an audio track, and audio is the
