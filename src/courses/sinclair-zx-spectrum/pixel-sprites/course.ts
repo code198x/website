@@ -1,16 +1,7 @@
 /** A sprite at any pixel: the course's page data. The brief is in the docs repository. */
-export interface CourseStageEntry {
-  /** Stable id, from the brief. */
-  id: string;
-  title: string;
-  /** One line for the course's contents list. */
-  summary: string;
-  /** What the learner does to pass. */
-  challenge: 'code' | 'question';
-  minutes: number;
-}
+import type { CourseData } from '../../../lib/course-data';
 
-export const course = {
+export const course: CourseData = {
   /** The skill-tree production id progress is kept under. */
   id: 'assembly/pixel-sprites',
   /** The folder under src/courses/. */
@@ -28,6 +19,7 @@ export const course = {
     'Explain every step of a routine that draws a whole sprite at any column.',
     'Move a sprite by flipping its pixels, so whatever is behind it survives.',
   ],
+  facts: 'Every stage is checked in your browser by a real Spectrum. There is nothing to install.',
   assumes: 'Meet Assembly: registers, writing bytes to the screen, reading keys and HALT.',
   feeds: 'Meteor Storm. The ship and the stars are the game’s own, so you finish with the first thing the game needs.',
   stages: [
@@ -37,5 +29,5 @@ export const course = {
     { id: 'find-a-pixel', title: 'Light a pixel', summary: 'Pick the right bit inside the byte, and light a field of stars.', challenge: 'code', minutes: 6 },
     { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 7 },
     { id: 'flip-to-move', title: 'Flip pixels to move', summary: 'Fly the ship over the stars without rubbing them out.', challenge: 'code', minutes: 10 },
-  ] satisfies CourseStageEntry[],
+  ],
 };
