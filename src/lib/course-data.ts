@@ -8,6 +8,11 @@ export interface CourseStageEntry {
   /** What the learner does to pass. */
   challenge: 'code' | 'question';
   minutes: number;
+  /**
+   * How hard the stage is, from 1 (the easiest) to 5. An estimate, set in the
+   * course's brief and corrected once readers have tried the stage.
+   */
+  level: 1 | 2 | 3 | 4 | 5;
   /** The picture beside the stage in the contents list, if it is not at /images/courses/<slug>/<id>.png. */
   shot?: string;
 }

@@ -23,11 +23,11 @@ export const course: CourseData = {
   assumes: 'Meet Assembly: registers, writing bytes to the screen, reading keys and HALT.',
   feeds: 'Meteor Storm. The ship and the stars are the game’s own, so you finish with the first thing the game needs.',
   stages: [
-    { id: 'carry-a-pixel', title: 'Carry a pixel into the next byte', summary: 'A picture that moves right leaves one byte and enters the next.', challenge: 'code', minutes: 5 },
-    { id: 'eight-positions', title: 'Prepare eight positions', summary: 'Shift the picture ahead of time, once for each of the eight places it can sit.', challenge: 'question', minutes: 4 },
-    { id: 'screen-address', title: 'Find a row in memory', summary: 'Work out the address of any byte on the screen, whose rows are not stored in order.', challenge: 'code', minutes: 6 },
-    { id: 'find-a-pixel', title: 'Light a pixel', summary: 'Pick the right bit inside the byte, and light a field of stars.', challenge: 'code', minutes: 6 },
-    { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 7 },
-    { id: 'flip-to-move', title: 'Flip pixels to move', summary: 'Fly the ship over the stars without rubbing them out.', challenge: 'code', minutes: 10 },
+    { id: 'carry-a-pixel', title: 'Carry a pixel into the next byte', summary: 'A picture that moves right leaves one byte and enters the next.', challenge: 'code', minutes: 5, level: 1 },
+    { id: 'eight-positions', title: 'Prepare eight positions', summary: 'Shift the picture ahead of time, once for each of the eight places it can sit.', challenge: 'question', minutes: 4, level: 1 },
+    { id: 'screen-address', title: 'Find a row in memory', summary: 'Work out the address of any byte on the screen, whose rows are not stored in order.', challenge: 'code', minutes: 6, level: 1 },
+    { id: 'find-a-pixel', title: 'Light a pixel', summary: 'Pick the right bit inside the byte, and light a field of stars.', challenge: 'code', minutes: 6, level: 1 },
+    { id: 'draw-the-ship', title: 'Draw the whole ship', summary: 'Sixteen rows, the right copy, at any column.', challenge: 'code', minutes: 7, level: 1 },
+    { id: 'flip-to-move', title: 'Flip pixels to move', summary: 'Fly the ship over the stars without rubbing them out.', challenge: 'code', minutes: 10, level: 1 },
   ],
 };
