@@ -52,3 +52,14 @@ test('ticks from the old lessons are kept, and the page says the course starts a
   await expect(page.locator('.progress-lessons li')).toContainText(['These lessons are now a course']);
   await expect(page.locator('.progress-course[data-course="machine/meet-the-machine"] .progress-tally')).toHaveText('Not started');
 });
+
+test('the photograph’s credit is in the page and shows when its mark is reached', async ({ page }) => {
+  await page.goto(base);
+  const credit = page.locator('.course-credit');
+  // Always in the page for a screen reader; shown to the eye on hover, tap or focus.
+  await expect(credit).toContainText('Photo: Bill Bertram · CC BY-SA 2.5');
+  await expect(credit.locator('.course-credit-text')).toHaveCSS('width', '1px');
+  await credit.focus();
+  await expect(credit.locator('.course-credit-text')).not.toHaveCSS('width', '1px');
+  await expect(credit.getByRole('link', { name: 'Bill Bertram' })).toHaveAttribute('href', /commons\.wikimedia\.org/);
+});
