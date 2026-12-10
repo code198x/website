@@ -99,7 +99,7 @@ const systems = defineCollection({
     toolchainExtras: z.array(z.string()).default([]),
 
     // Family support surfaces — curated per-machine flags, orthogonal to `tier`
-    // (umbrella decision: 198x/decisions/support-surfaces.md). Only write the
+    // (umbrella decision *Support is three independent surfaces, not one status* (private)). Only write the
     // key when true; absence is the queryable gap (`npm run surfaces:gaps`).
     // Bars: emu198x = an Emu198x core boots and validates this machine;
     // devReady = the end-to-end path (assemble → frame program → master media)

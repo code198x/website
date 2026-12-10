@@ -3,8 +3,8 @@
  * Fail the build if published Vault imagery breaks the family's imagery rules.
  *
  * Two umbrella decisions govern what may appear on a Vault page:
- *   198x/decisions/capturing-published-software.md
- *   198x/decisions/publishing-third-party-imagery.md
+ *   *Capture published software ourselves, publish it as criticism, and keep audio out*
+ *   *Publish third-party imagery by class, and prefer the artefact we made ourselves*
  *
  * Both are written down, and until now nothing enforced either. The first one
  * names that gap as its own design principle — "a rule the format enforces
@@ -224,8 +224,8 @@ if (problems.length) {
   console.error(`\nVault imagery check failed (${problems.length}):\n`);
   for (const p of problems) console.error(`  · ${p}`);
   console.error(
-    '\nSee 198x/decisions/publishing-third-party-imagery.md and ' +
-    'capturing-published-software.md.\n'
+    '\nSee the umbrella decisions on publishing third-party imagery and ' +
+    'capturing published software (private).\n'
   );
   process.exit(1);
 }

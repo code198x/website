@@ -1,6 +1,6 @@
 /**
  * Family support surfaces — helpers over the per-system `emu198x` / `devReady`
- * flags (umbrella decision: 198x/decisions/support-surfaces.md).
+ * flags (umbrella decision *Support is three independent surfaces, not one status* (private)).
  *
  * Pure module: no astro:content imports, so scripts/support-gaps.mjs can
  * import it directly under Node.
