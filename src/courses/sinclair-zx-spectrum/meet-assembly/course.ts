@@ -24,6 +24,7 @@ export const course: CourseData = {
   pictures: false,
   arcs: [
     { id: 'first-instructions', title: 'First instructions', summary: 'From one instruction to a cell of the screen in colours you chose.' },
+    { id: 'draw-a-character', title: 'Draw a character', summary: 'Eight rows make a character. You draw your own, then draw it twice with one routine.' },
   ],
   stages: [
     { id: 'change-the-border', arc: 'first-instructions', title: 'Change the border', summary: 'Put a number in the processor, and send it to the border.', challenge: 'code', minutes: 4, level: 1 },
@@ -31,5 +32,10 @@ export const course: CourseData = {
     { id: 'a-byte-becomes-pixels', arc: 'first-instructions', title: 'A byte becomes pixels', summary: 'One byte of screen memory is eight pixels, a bit for each.', challenge: 'code', minutes: 5, level: 1 },
     { id: 'ink-and-paper', arc: 'first-instructions', title: 'Ink and paper', summary: 'A second byte, elsewhere in memory, colours the cell.', challenge: 'code', minutes: 6, level: 2 },
     { id: 'a-cell-of-your-own', arc: 'first-instructions', practice: true, title: 'A cell of your own', summary: 'From an empty editor: a border, a striped byte and its colours.', challenge: 'code', minutes: 8, level: 2 },
+    { id: 'eight-rows', arc: 'draw-a-character', title: 'Build an eight-row shape', summary: 'The row below a byte is 256 bytes further on.', challenge: 'code', minutes: 5, level: 1 },
+    { id: 'make-it-yours', arc: 'draw-a-character', title: 'Make it yours', summary: 'The picture is data, kept apart from the instructions that draw it.', challenge: 'code', minutes: 5, level: 1 },
+    { id: 'counted-loop', arc: 'draw-a-character', title: 'Draw with a counted loop', summary: 'One pair of instructions, run eight times, in place of eight pairs.', challenge: 'code', minutes: 7, level: 2 },
+    { id: 'call-a-routine', arc: 'draw-a-character', title: 'Call a drawing routine', summary: 'Name a piece of work once, and call it wherever you need it.', challenge: 'code', minutes: 7, level: 2 },
+    { id: 'a-row-of-five', arc: 'draw-a-character', practice: true, title: 'A row of five', summary: 'From an empty editor: your own character, five times side by side.', challenge: 'code', minutes: 12, level: 3 },
   ],
 };
