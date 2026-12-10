@@ -63,3 +63,12 @@ test('the photograph’s credit is in the page and shows when its mark is reache
   await expect(credit.locator('.course-credit-text')).not.toHaveCSS('width', '1px');
   await expect(credit.getByRole('link', { name: 'Bill Bertram' })).toHaveAttribute('href', /commons\.wikimedia\.org/);
 });
+
+test('each stage in the list shows an estimated difficulty and a time', async ({ page }) => {
+  await page.goto(base);
+  const first = page.locator('.course-contents li').first();
+  await expect(first.locator('.course-contents-level')).toContainText('Difficulty 1 of 5, estimated.');
+  await expect(first.locator('.course-contents-pip[data-on]')).toHaveCount(1);
+  await expect(first.locator('.course-contents-pip')).toHaveCount(5);
+  await expect(first.locator('.course-contents-time')).toHaveText(/About\s*4 min\s*utes/);
+});
