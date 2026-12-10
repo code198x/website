@@ -168,4 +168,4 @@ the earlier full release and WebKit results are retained at their stated scope.
 Portable screenshots, capture measurements and test summaries are in `evidence/`.
 Source commits: preview sizing `759c8e909`, Timeline `3c1afc75`, utility/editorial
 finish `03874f58`. Shared capture policy was merged in
-umbrella PR #54 (private).
+private 198x pull request #54.

@@ -2,7 +2,7 @@
 
 **Status:** Design approved in conversation with Steve on 2026-09-25. This written spec awaits his review before an implementation plan is written.
 
-**Scope:** How the shared Emu198x browser player sits on Code198x system pages (all 30 runtime families) and lesson pages. This is the follow-up design work that the umbrella's decision *Browser players on both public sites* (private) leaves open: "How the players are integrated into pages for best effect is follow-up design work, not settled by this decision."
+**Scope:** How the shared Emu198x browser player sits on Code198x system pages (all 30 runtime families) and lesson pages. This is the follow-up design work that the 198x family's decision *Browser players on both public sites* (private) leaves open: "How the players are integrated into pages for best effect is follow-up design work, not settled by this decision."
 
 **Repo:** `code198x/website`. The player itself (`public/emulators/`, built from `emu198x/emu198x/web-player`) is not changed by this work.
 
@@ -30,9 +30,9 @@ The rollout decision's own reason for publishing the players is the measure of s
 
 These records bind the work. The summaries are digests, not substitutes.
 
-- **The umbrella's decision *Browser players on both public sites* (private)**: the player is BYO firmware on system pages, Spectrum included; existing permissioned curriculum embeds keep their ROMs. Firmware and media stay local and are never uploaded. Lesson launchers use staged unit artefacts, and missing artefacts never produce a launch button. The demo allowlist covers eight console families with project-owned programs.
-- **The umbrella's decision on the family visual identity (private)**: machine colour is the subject axis (markers, headings, rules, badges); project colour (rust) never attaches to objects. Three faces with fixed jobs: Nebula Sans for interface, Literata for reading and all captions (italic), JetBrains Mono for anything the machine said. One motion rule, off under `prefers-reduced-motion`.
-- **The umbrella's decisions on publishing third-party imagery and on capturing published software (private)**: our own captures, yes; found images, never.
+- **The 198x family's decision *Browser players on both public sites* (private)**: the player is BYO firmware on system pages, Spectrum included; existing permissioned curriculum embeds keep their ROMs. Firmware and media stay local and are never uploaded. Lesson launchers use staged unit artefacts, and missing artefacts never produce a launch button. The demo allowlist covers eight console families with project-owned programs.
+- **The 198x family's decision on the family visual identity (private)**: machine colour is the subject axis (markers, headings, rules, badges); project colour (rust) never attaches to objects. Three faces with fixed jobs: Nebula Sans for interface, Literata for reading and all captions (italic), JetBrains Mono for anything the machine said. One motion rule, off under `prefers-reduced-motion`.
+- **The 198x family's decisions on publishing third-party imagery and on capturing published software (private)**: our own captures, yes; found images, never.
 - **Captures are evidence**: no overlays, tints, scanlines or ligatures over a capture. Buttons and labels sit outside the picture, never on it.
 - **`Code198x/docs/website.md`, "Rendering and design"**: one outer frame; prose keeps a readable measure; keep contrast, keyboard focus, narrow layouts and reduced motion.
 - **The House UI preview spec** (`2026-09-21-house-ui-preview-design.md`, draft): overlaps this work; section 7 reconciles the two.
