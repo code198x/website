@@ -171,7 +171,7 @@ test('one page shows progress through the course, and starts it again when asked
 
   await page.getByRole('link', { name: 'Your progress' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your progress');
-  const board = page.locator('.progress-course');
+  const board = page.locator('.progress-course[data-course="assembly/pixel-sprites"]');
   await expect(board.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
   await expect(board.locator('li[data-stage="eight-positions"] .progress-state')).toHaveText('Passed');
   await expect(board.locator('li[data-stage="carry-a-pixel"] .progress-state')).toHaveText('Not started');
@@ -200,18 +200,18 @@ test('forgetting everything asks first, then clears courses, lessons and drafts'
     localStorage.setItem('code198x:assembly-draft:v1:/somewhere:courses/sinclair-zx-spectrum/pixel-sprites/carry-a-pixel/start.asm', '{}');
   });
   await page.reload();
-  await expect(page.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await expect(page.locator('.progress-course[data-course="assembly/pixel-sprites"] .progress-tally')).toHaveText('1 of 6 stages passed');
   await expect(page.locator('.progress-lessons li')).toContainText(['Meteor storm']);
   await expect(page.locator('.progress-lessons li')).toContainText(['2 lessons done']);
   await page.screenshot({ path: 'test-results/course-page-progress-full.png', fullPage: true });
 
   await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
   await page.getByRole('button', { name: 'Keep my progress' }).last().click();
-  await expect(page.locator('.progress-tally')).toHaveText('1 of 6 stages passed');
+  await expect(page.locator('.progress-course[data-course="assembly/pixel-sprites"] .progress-tally')).toHaveText('1 of 6 stages passed');
   await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, forget everything' }).click();
   await expect(page.locator('.progress-all-done')).toContainText('Everything is forgotten');
-  await expect(page.locator('.progress-tally')).toHaveText('Not started');
+  await expect(page.locator('.progress-course[data-course="assembly/pixel-sprites"] .progress-tally')).toHaveText('Not started');
   await expect(page.locator('.progress-lessons')).toBeHidden();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('code198x:assembly-draft:') || key === 'code198x-progress'))).toEqual([]);
 });

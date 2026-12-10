@@ -26,6 +26,7 @@ import { sonarRedirects } from './src/lib/sonar-redirects.mjs';
 import { touchdownRedirects } from './src/lib/touchdown-redirects.mjs';
 import { brightSparkRedirects } from './src/lib/bright-spark-redirects.mjs';
 import { meetBasicRedirects } from './src/lib/meet-basic-redirects.mjs';
+import { meetTheMachineRedirects } from './src/lib/meet-the-machine-redirects.mjs';
 import { crashLiveRedirects } from './src/lib/crash-live-redirects.mjs';
 import { spectrumAssemblyRetirementRedirects } from './src/lib/spectrum-assembly-retirement-redirects.mjs';
 import { spectrumSlotRetirementRedirects } from './src/lib/spectrum-slot-retirement-redirects.mjs';
@@ -64,6 +65,7 @@ export default defineConfig({
     ...legacySystemRedirects(),
     ...foundationsSplitRedirects(),
     ...meetBasicRedirects(),
+    ...meetTheMachineRedirects(),
     ...brightSparkRedirects,
     ...touchdownRedirects,
     ...sonarRedirects,

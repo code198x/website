@@ -7,6 +7,12 @@
  * page with the class `track-continue` carries on from the first row not yet
  * finished.
  *
+ * `shared` names courses that live on another track and belong at the top of
+ * this one, such as a machine's briefing. A shared row is optional: it shows
+ * its own progress but takes no number, is not counted in the tally and is
+ * never where the page's start button carries on from. With `sharedOnly` the
+ * list is those rows alone, for a track's page that has no list of its own yet.
+ *
  * See code198x/docs specifications/course.md ("How a track lists its courses
  * and games").
  */
@@ -18,14 +24,20 @@ import { getUnitsAvailableCount } from '../lib/units';
 interface Props {
   platform: string;
   track: 'assembly' | 'basic' | 'amos' | 'blitz' | 'machine';
+  /** Courses from other tracks to show first, each as `{track}/{slug}` on this platform. */
+  shared?: string[];
+  /** Show the shared rows and nothing else. */
+  sharedOnly?: boolean;
+  /** The section's heading. */
+  heading?: string;
 }
 
-const { platform, track } = Astro.props;
+const { platform, track, shared = [], sharedOnly = false, heading = 'The route' } = Astro.props;
 const home = `/systems/${platform}/${track}/`;
-const modules = await getTrackList(platform, track);
+const modules = sharedOnly ? [] : await getTrackList(platform, track);
 
 interface Row {
-  kind: 'opening' | 'course' | 'game';
+  kind: 'opening' | 'course' | 'game' | 'shared';
   title: string;
   line: string;
   href: string;
@@ -51,6 +63,18 @@ const gameFor = (slug: string, place: number) =>
   modules.slice(place + 1).find((module) => module.kind === 'game' && [...module.requires, ...module.suggests].some((ref) => slugOf(ref) === slug))?.name;
 
 const rows: Row[] = [];
+for (const ref of shared) {
+  const [from, slug] = ref.split('/');
+  const module = (await getTrackList(platform, from as Props['track'])).find((entry) => entry.slug === slug);
+  const course = findCourse(platform, from, slug);
+  if (!module || !course) throw new Error(`${platform}/${track} shares the course ${ref}, which the catalogue or src/courses/index.ts does not have`);
+  rows.push({
+    kind: 'shared', title: module.name, line: module.tagline, href: courseAddress(`${platform}/${from}/${slug}`), picture: module.thumbnail,
+    parts: course.stages.length, noun: 'stage', minutes: course.stages.reduce((total, stage) => total + stage.minutes, 0),
+    course: course.id, stages: course.stages.map((stage) => stage.id),
+  });
+}
+const numbered = rows.length;
 for (const [place, module] of modules.entries()) {
   const address = `${home}${module.slug}/`;
   if (module.kind === 'course') {
@@ -70,20 +94,20 @@ for (const [place, module] of modules.entries()) {
     ? { kind: 'game', title: module.name, line: module.tagline, href: address, picture: module.thumbnail, parts, noun: 'unit', skills: module.skills, lessons: address }
     : { kind: 'opening', title: module.name, line: module.tagline, href: address, picture: module.thumbnail, parts, noun: 'lesson', lessons: address });
 }
-const KIND = { opening: 'Opening course', course: 'Course', game: 'Game' } as const;
+const KIND = { opening: 'Opening course', course: 'Course', game: 'Game', shared: 'Optional · shared by this machine’s tracks' } as const;
 ---
 <section class="track-ladder">
-  <h2>The route</h2>
-  <p class="track-order">Start at the top and work down. The order is a recommendation: you can open any row.</p>
-  <p class="track-start">
+  <h2>{heading}</h2>
+  {rows.length > 1 && <p class="track-order">Start at the top and work down. The order is a recommendation: you can open any row.</p>}
+  <p class="track-start" hidden={sharedOnly}>
     <span class="track-tally" role="status"></span>
     <a class="track-progress-link" href="/progress/">See your progress</a>
   </p>
   <ol class="track-rows">
     {rows.map((row, place) => (
-      <li class="track-row" data-kind={row.kind} data-course={row.course} data-stages={row.stages?.join(' ')} data-lessons={row.lessons} data-parts={row.parts} data-noun={row.noun}>
+      <li class="track-row" data-kind={row.kind} data-optional={row.kind === 'shared' ? '' : undefined} data-course={row.course} data-stages={row.stages?.join(' ')} data-lessons={row.lessons} data-parts={row.parts} data-noun={row.noun}>
         <a href={row.href}>
-          <span class="track-number">{place + 1}</span>
+          <span class="track-number">{row.kind === 'shared' ? '' : place + 1 - numbered}</span>
           {row.picture ? <img class="track-shot" src={row.picture} alt="" loading="lazy" /> : <span class="track-shot"></span>}
           <span class="track-text">
             <span class="track-kind">
@@ -134,11 +158,14 @@ const KIND = { opening: 'Opening course', course: 'Course', game: 'Game' } as co
       row.querySelector('.track-state-words')!.textContent =
         state === 'finished' ? 'Finished' : state === 'started' ? `${done} of ${parts} ${noun} ${row.dataset.course ? 'passed' : 'done'}` : 'Not started';
       row.querySelector<HTMLElement>('.track-bar span')!.style.width = `${(done / parts) * 100}%`;
+      // An optional row shows its own progress and leaves the route's alone.
+      if ('optional' in row.dataset) continue;
       if (state === 'finished') finished += 1;
       else next ??= row;
     }
     const tally = page.querySelector<HTMLElement>('.track-tally')!;
-    const started = rows.some((row) => row.dataset.state);
+    const route = rows.filter((row) => !('optional' in row.dataset));
+    const started = route.some((row) => row.dataset.state);
     // The page's own start button, wherever it sits, carries on from the first row not finished.
     for (const link of document.querySelectorAll<HTMLAnchorElement>('.track-continue')) {
       link.dataset.start ??= link.textContent ?? '';
@@ -147,7 +174,7 @@ const KIND = { opening: 'Opening course', course: 'Course', game: 'Game' } as co
       link.href = next && started ? next.querySelector('a')!.href : link.dataset.first;
       link.textContent = !next ? 'Look back over the route' : started ? `Carry on: ${next.querySelector('strong')!.textContent}` : link.dataset.start;
     }
-    tally.textContent = started ? `${finished} of ${rows.length} finished` : '';
+    tally.textContent = started ? `${finished} of ${route.length} finished` : '';
     for (const row of rows) row.toggleAttribute('data-next', row === next && started);
   }
   showProgress();
@@ -160,6 +187,7 @@ const KIND = { opening: 'Opening course', course: 'Course', game: 'Game' } as co
 
 <style is:global>@layer blocks {
   .track-ladder { color: var(--h-ink-body); font-family: var(--h-font-ui); }
+  .track-start[hidden] { display: none; }
   .track-start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0 0 24px; }
   .track-tally { color: var(--h-ink-muted); }
   .track-tally:empty { display: none; }
