@@ -1,0 +1,165 @@
+---
+import { gameZones, inspect, pixelPath, rock, rockBox, ship, shipBox, walk } from '../lib/meteor-storm-collision';
+const [dx, dy] = walk[0];
+const initial = inspect(dx, dy);
+const result = (hit: boolean) => hit ? 'Hit' : 'Miss';
+const span = (lo: number, hi: number) => hi - lo + 1;
+---
+
+<meteor-storm-collision class="collision">
+  <svg class="scene" viewBox="-29 -22 82 57" role="img"
+    aria-label="Meteor Storm ship and medium rock shown at pixel scale" shape-rendering="crispEdges">
+    <g data-plain visibility="hidden">
+      <rect x={shipBox.left} y={shipBox.top} width={span(shipBox.left, shipBox.right)} height={span(shipBox.top, shipBox.bottom)} />
+      <g data-box-rock>
+        <rect x={rockBox.left} y={rockBox.top} width={span(rockBox.left, rockBox.right)} height={span(rockBox.top, rockBox.bottom)} />
+      </g>
+    </g>
+    <g class="zones" data-zones visibility="hidden">
+      {gameZones.map(z => <rect x={z.left} y={z.top} width={span(z.left, z.right)} height={span(z.top, z.bottom)} />)}
+    </g>
+    <g class="rock" data-rock transform={`translate(${dx} ${dy})`}>
+      <path d={pixelPath(rock)} />
+    </g>
+    <path class="ship" d={pixelPath(ship)} />
+    <path class="shared" data-shared />
+    <g class="origin" data-origin visibility="hidden">
+      <path d="M0 0h3M0 0v3" />
+    </g>
+  </svg>
+  <div class="content">
+    <output class="results" data-result aria-live="polite" aria-atomic="true">
+      Rock offset ({dx}, {dy}). Bounding box: {result(initial.box)}. Game rule: {result(initial.game)}. Pixel test: {result(initial.shared.length > 0)} ({initial.shared.length} shared pixel).
+    </output>
+    <div data-controls hidden>
+      <div class="buttons" role="group" aria-label="One-pixel walkthrough">
+        <button type="button" data-walk="-1">Previous</button>
+        <button type="button" data-walk="1">Next</button>
+        <button type="button" data-reset>Reset</button>
+      </div>
+      <div class="buttons" role="group" aria-label="Move the rock one pixel">
+        <button type="button" data-move="-1,0">Left</button>
+        <button type="button" data-move="0,-1">Up</button>
+        <button type="button" data-move="0,1">Down</button>
+        <button type="button" data-move="1,0">Right</button>
+      </div>
+      <label>Show
+        <select data-overlay>
+          <option value="none">Just the sprites</option>
+          <option value="box">Bounding boxes</option>
+          <option value="game">Game-rule regions</option>
+          <option value="pixels">Shared pixels</option>
+        </select>
+      </label>
+      <p data-key-help>Focus the picture and use the arrow keys, or use the move buttons.</p>
+      <p data-overlay-help hidden></p>
+    </div>
+  </div>
+</meteor-storm-collision>
+
+<style>
+  .collision {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid currentColor;
+    border-radius: .5rem;
+    margin-block: 1rem;
+  }
+  .scene { width: 100%; height: auto; align-self: start; background: #181924; border-radius: .25rem; }
+  .scene:focus-visible { outline: .16rem solid currentColor; outline-offset: .2rem; }
+  .scene .ship { fill: #b8f4ff; }
+  .scene .rock { fill: #ff9577; }
+  .scene [data-plain] { fill: none; stroke: #ffeb86; stroke-width: .3; }
+  .scene .zones { fill: #7160cd; stroke: #d6ceff; stroke-width: .3; }
+  .scene .origin { fill: none; stroke: #fff; stroke-width: .45; }
+  .scene .shared { fill: #fff560; }
+  .results { display: block; font-weight: 650; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .25rem; margin-block: .5rem; }
+  button, select { min-height: 2.75rem; font: inherit; }
+  [data-key-help], [data-overlay-help] { font-size: .9em; margin: .55rem 0 0; }
+</style>
+
+<script>
+  import { inspect, limits, pixelPath, walk } from '../lib/meteor-storm-collision';
+
+  class MeteorStormCollision extends HTMLElement {
+    connectedCallback() {
+      if (this.dataset.ready) return;
+      const scene = this.querySelector<SVGSVGElement>('svg');
+      const controls = this.querySelector<HTMLElement>('[data-controls]');
+      const output = this.querySelector<HTMLOutputElement>('[data-result]');
+      const overlay = this.querySelector<HTMLSelectElement>('[data-overlay]');
+      const help = this.querySelector<HTMLElement>('[data-overlay-help]');
+      if (!scene || !controls || !output || !overlay || !help) return;
+      this.dataset.ready = 'true';
+      controls.hidden = false;
+      scene.tabIndex = 0;
+      scene.setAttribute('aria-label', 'Move the rock with the arrow keys');
+      let index = 0;
+      let [x, y]: [number, number] = [...walk[index]];
+      const elements = (selector: string) => Array.from(this.querySelectorAll(selector));
+      const position = (selector: string) => {
+        for (const element of elements(selector)) element.setAttribute('transform', `translate(${x} ${y})`);
+      };
+      const visible = (selector: string, on: boolean) => {
+        for (const element of elements(selector)) element.setAttribute('visibility', on ? 'visible' : 'hidden');
+      };
+      const result = (hit: boolean) => hit ? 'Hit' : 'Miss';
+      const draw = () => {
+        const { box, game, shared } = inspect(x, y);
+        const mode = overlay.value;
+        position('[data-rock], [data-box-rock], [data-origin]');
+        visible('[data-plain]', mode === 'box');
+        visible('[data-zones], [data-origin]', mode === 'game');
+        this.querySelector('[data-shared]')?.setAttribute('d', mode === 'pixels' ? pixelPath(shared) : '');
+        help.textContent = ({
+          box: 'The outlines enclose each sprite’s opaque pixels, empty corners included.',
+          game: 'The shaded rectangles are rock-origin positions that count as hits. The white marker is the rock’s origin.',
+          pixels: 'Yellow marks the pixels shared by both sprites.',
+        } as Record<string, string>)[mode] ?? '';
+        help.hidden = !help.textContent;
+        output.textContent = `Rock offset (${x}, ${y}). Bounding box: ${result(box)}. Game rule: ${result(game)}. Pixel test: ${result(shared.length > 0)} (${shared.length} shared ${shared.length === 1 ? 'pixel' : 'pixels'}).`;
+        for (const button of this.querySelectorAll<HTMLButtonElement>('[data-walk]')) {
+          button.disabled = (index === 0 && button.dataset.walk === '-1')
+            || (index === walk.length - 1 && button.dataset.walk === '1');
+        }
+      };
+      const nudge = (dx: number, dy: number) => {
+        x = Math.min(limits.x[1], Math.max(limits.x[0], x + dx));
+        y = Math.min(limits.y[1], Math.max(limits.y[0], y + dy));
+        index = walk.findIndex(([wx, wy]) => wx === x && wy === y);
+        draw();
+      };
+      controls.addEventListener('click', event => {
+        const button = (event.target as HTMLElement).closest('button');
+        if (button?.dataset.move) {
+          const [dx, dy] = button.dataset.move.split(',').map(Number);
+          nudge(dx, dy);
+        } else if (button?.dataset.walk || button?.hasAttribute('data-reset')) {
+          index = !button.dataset.walk || index < 0 ? 0
+            : Math.max(0, Math.min(walk.length - 1, index + Number(button.dataset.walk)));
+          [x, y] = [...walk[index]];
+          draw();
+          if (button.disabled) controls.querySelector<HTMLButtonElement>('[data-reset]')?.focus();
+        }
+      });
+      scene.addEventListener('keydown', event => {
+        const deltas: Record<string, [number, number]> = {
+          ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+        };
+        const pair = deltas[event.key];
+        if (!pair) return;
+        event.preventDefault();
+        nudge(...pair);
+      });
+      overlay.addEventListener('change', draw);
+      draw();
+    }
+  }
+
+  if (!customElements.get('meteor-storm-collision')) {
+    customElements.define('meteor-storm-collision', MeteorStormCollision);
+  }
+</script>
