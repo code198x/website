@@ -1,0 +1,21 @@
+# Authoring Play / Build / Understand projects
+
+Start with a question a player can answer by trying something. Use the same decision again in code, then ask where the rule would need to change outside the game. Safe Cracker and Locksmith make a useful pair. Both give a correct answer priority on the final turn, although one counts down and the other counts up.
+
+## Opt in
+
+1. Set `presentation: house` on the module index. Its MDX body supplies the Play material. Preserve setup advice and links to earlier courses.
+2. Add `experience` to the corresponding units YAML. See Safe Cracker for a short example. Use `language` for the actual dialect or CPU, `play` for the player question and `build` for the destination.
+3. For a staged playable file set `stagedPlayer: true`. The last unit supplies the existing run strip, modal and downloads when media is staged. The final lesson remains reachable without media. For an editor, omit that flag and supply the appropriate component in MDX. See Locksmith and Meteor Storm.
+4. Keep the existing phase ranges. Cover every published unit exactly once, in order. Add a `challenge` with an observable check to each phase. Lesson numbers resolve through the catalogue, including custom slugs.
+5. List `ideas` as [unit number, concept, question] triples. Author `briefs` with title, task, check, hint and unit. Include an independent application outside games.
+
+## Share an idea across languages
+
+An optional `decision` adds a two-condition investigation and reciprocal links to the other decision examples. Supply a question, two inputs and four outcomes in order (neither, second only, first only, both). Supply a short code excerpt from the finished program, explain the rule and identify any simplifications. The interactive model selects authored outcomes. It does not execute the excerpt. The `transfer` question should change the context and ask the learner to decide what still holds.
+
+For another experiment use `investigations` with an id, prompt and unit numbers. The id selects a component by filename under `src/investigations`. Put lesson-specific instructions and unit links in the catalogue. Render the slot where learners should test the model against the program. Give controls visible labels and scope state to one instance. An existing investigation needs no layout or registry change.
+
+## Verify
+
+Run the content and type checks. Run Playwright against the project experience and Meteor Storm specs with built media available. Check narrow screens, each input combination, a cross-language link, the source and the final lesson. The player opening is a separate check from completing a game or validating original hardware behaviour.

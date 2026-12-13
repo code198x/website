@@ -597,7 +597,29 @@ const units = defineCollection({
     platform: z.string(),
     track: z.enum(['assembly', 'basic', 'amos', 'blitz', 'machine']),
     moduleSlug: z.string(),
+    experience: z.object({
+      language: z.string(),
+      play: z.string(),
+      build: z.string(),
+      ideas: z.array(z.tuple([z.number().int(), z.string(), z.string()])),
+      stagedPlayer: z.boolean().default(false),
+      investigations: z.array(z.object({
+        id: z.string().regex(/^[a-z0-9-]+$/),
+        prompt: z.string(),
+        units: z.array(z.number().int()),
+      })).default([]),
+      decision: z.object({
+        question: z.string(),
+        inputs: z.tuple([z.string(), z.string()]),
+        outcomes: z.tuple([z.string(), z.string(), z.string(), z.string()]),
+        code: z.string(),
+        explanation: z.string(),
+        transfer: z.string(),
+      }).optional(),
+      briefs: z.array(z.object({ title: z.string(), task: z.string(), check: z.string(), hint: z.string(), unit: z.number().int() })),
+    }).optional(),
     phases: z.array(z.object({
+      challenge: z.string().optional(),
       name: z.string(),
       description: z.string(),
       hours: z.string(), // e.g., "16-24"

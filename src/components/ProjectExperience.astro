@@ -1,0 +1,112 @@
+---
+import '../styles/investigation.css';
+import { getCollection } from 'astro:content';
+import type { AstroComponentFactory } from 'astro/runtime/server/index.js';
+import { unitSlug, type UnitsEntry } from '../lib/units';
+import RunIt from './RunIt.astro';
+import RunPanel from './RunPanel.astro';
+import DecisionLab from './DecisionLab.astro';
+
+interface Props {
+  catalogue: UnitsEntry['data'];
+  experience: NonNullable<UnitsEntry['data']['experience']>;
+  title: string;
+}
+const { catalogue, experience, title } = Astro.props;
+const { platform, track, moduleSlug, phases, units } = catalogue;
+const base = '/systems/' + [platform, track, moduleSlug].join('/') + '/';
+const lesson = (number: number) => {
+  const unit = units.find(u => u.number === number && u.available);
+  if (!unit) throw new Error(base + ' missing published unit ' + number);
+  return base + unitSlug(unit) + '/';
+};
+const milestones = phases.map(phase => {
+  if (!phase.challenge) throw new Error(base + ' needs a challenge for ' + phase.name);
+  return {...phase, lessons: units.filter(u => u.number >= phase.start && u.number <= phase.end)};
+});
+if (milestones.flatMap(m => m.lessons).some((u,i) => u !== units[i]) ||
+    milestones.reduce((n,m) => n + m.lessons.length,0) !== units.length)
+  throw new Error(base + ' milestones must cover each lesson once in order');
+const registry = import.meta.glob<AstroComponentFactory>('../investigations/*.astro', {eager:true, import:'default'});
+const labs = experience.investigations.map(({id,prompt,units}) => {
+  const component = registry['../investigations/' + id + '.astro'];
+  if (!component) throw new Error('Unknown investigation ' + id);
+  return {component,prompt,units};
+});
+const projects = await getCollection('units', item => Boolean(item.data.experience));
+const pages = await getCollection('module-pages');
+const comparisons = projects.filter(item => item.data.experience?.decision &&
+  [item.data.platform,item.data.track,item.data.moduleSlug].join('/') !== [platform,track,moduleSlug].join('/'))
+  .map(({data}) => {
+    const path = [data.platform,data.track,data.moduleSlug].join('/');
+    return {href:'/systems/'+path+'/#understand', name:pages.find(p => p.id===path || p.id===path+'/index')?.data.title ?? data.moduleSlug,
+      language:data.experience!.language, question:data.experience!.decision!.question};
+  }).sort((a,b)=>a.name.localeCompare(b.name));
+---
+<div class="experience">
+  <section id="play">
+    <h2>Play · {experience.play}</h2>
+    {experience.stagedPlayer && <>
+      <RunIt lessonPath={lesson(units.at(-1)!.number)} watch="Try the finished game before building it." />
+      <RunPanel />
+    </>}
+    <slot />
+    <p><a href={lesson(units.at(-1)!.number)}>Open the final lesson and source →</a></p>
+  </section>
+  <section id="build">
+    <h2 id="lessons-title">Build · {experience.build}</h2>
+    <p>Working in {experience.language}. <a href={lesson(units[0].number)}>Start with {units[0].title}</a> or pick a milestone below.</p>
+    {milestones.map(({name,description,end,challenge,lessons},i) => <section class="split milestone" id={'milestone-'+(i+1)}>
+      <div>
+        <small>{i+1} / {milestones.length}</small>
+        <h3>{name}</h3>
+        <p>{description}</p>
+        <p><strong>Try it yourself.</strong> {challenge}</p>
+        <a href={lesson(end)}>Open the milestone checkpoint →</a>
+      </div>
+      <ol start={lessons[0].number}>{lessons.map(u => <li><a href={lesson(u.number)}>{u.title}</a></li>)}</ol>
+    </section>)}
+    <a href="#projects">Ready for a project of your own? →</a>
+  </section>
+  <section id="understand">
+    <h2>Understand · {experience.decision ? 'How does a program make a decision?' : 'Explore the ideas'}</h2>
+    {experience.decision && <>
+    <DecisionLab decision={experience.decision} language={experience.language} />
+    <h3>Try the same idea in another language</h3>
+    <p>Before you look at the instructions, say what the program needs to remember. Which test changes the outcome?</p>
+    <div class="map">{comparisons.map(c => <a href={c.href}><strong>{c.name} · {c.language}</strong><br/>{c.question}</a>)}</div>
+    </>}
+    {labs.length > 0 && <p>Explore these simplified models, then follow the lesson links to check the running program.</p>}
+    {labs.map(({component:Lab,prompt,units}) => <Lab>
+      <p>{prompt} {units.map(n => <a href={lesson(n)}>Unit {n} → </a>)}</p>
+    </Lab>)}
+    <h3>Explore the ideas in the game</h3>
+    <div class="map">{experience.ideas.map(([n,topic,prompt]) => <a href={lesson(n)}><strong>{n} · {topic}</strong><br/>{prompt}</a>)}</div>
+  </section>
+  <section id="projects">
+    <h2>What can you do on your own?</h2>
+    <p>Choose a brief. Write down what changes over time, what you need to remember and one test that could prove your design wrong.</p>
+    <div class="split">{experience.briefs.map(brief => <article>
+      <h3>{brief.title}</h3>
+      <p>{brief.task}</p>
+      <p><strong>Show it works.</strong> {brief.check}</p>
+      <details><summary>Need a starting point?</summary><p>{brief.hint} <a href={lesson(brief.unit)}>Revisit unit {brief.unit}.</a></p></details>
+    </article>)}</div>
+    <p>What did you borrow from {title}? What had to change? Save your program and one example that helped you find a mistake.</p>
+    <a href="#play">Play again ↑</a>
+  </section>
+</div>
+<style>
+  .experience {font: 1.125rem/1.55 var(--h-font-ui); color:var(--h-ink)}
+  .experience :global([id]) {scroll-margin-top:7rem}
+  .experience > section {border-top:3px solid var(--h-spot-ink);padding:2rem 0 3rem}
+  .split,.map {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem 3rem}
+  .split > * {min-width:0}
+  .milestone,.map a {border-top:1px solid var(--h-line);padding:1.5rem 0}
+  h3 {font:italic 900 2rem/1.15 var(--h-font-mag);margin:.5rem 0}
+  small,.map strong,li::marker {color:var(--h-spot-ink);font-weight:700}
+  ol {padding-left:2.5rem;margin:0}
+  li a {display:block;padding:.55rem 0;min-height:44px}
+  summary {cursor:pointer;font-weight:700;padding:.6rem 0}
+  @media(max-width:800px){.split,.map {grid-template-columns:minmax(0,1fr);gap:1rem}}
+</style>
