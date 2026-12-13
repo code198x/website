@@ -1,0 +1,40 @@
+import {test,expect} from '@playwright/test';
+
+test('three first experiences work from the homepage',async({page})=>{
+  await page.goto('/');
+  await expect(page.locator('.play-capture')).toHaveCount(4);
+  for (const route of ['play','build','understand']) {
+    await page.locator('.directions a[href="/'+route+'/"]').click();
+    await expect(page.locator('.activity h1')).toHaveText(new RegExp(route,'i'));
+    await expect(page.locator('.nav-links a[aria-current=page]')).toHaveAttribute('href','/'+route);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.locator(route==='play' ? '.games a[href^="/play/"]' : '.games a[href$="#'+route+'"]').count()).toBeGreaterThanOrEqual(4);
+    if (route==='play' && await page.locator('.runit-button').count()) {
+      await page.locator('.runit-button').click();
+      await expect(page.locator('.rp-dialog')).toBeVisible();
+      await page.locator('.rp-close').click();
+    }
+    if (route==='build') {
+      const code=page.locator('.listing-editor textarea');
+      await code.fill((await code.inputValue()).replace('Welcome','Hello'));
+      await page.locator('.listing-run').click();
+      await expect(page.locator('.machine-status')).toContainText('Running',{timeout:15000});
+    }
+    if (route==='understand') {
+      for(const box of await page.locator('decision-lab input').all()) await box.check();
+      await expect(page.locator('decision-lab output')).toContainText('Open the safe');
+    }
+    await page.goto('/');
+  }
+});
+
+test('arcade pages offer controls and routes back to the game collection',async({page})=>{
+  for(const game of ['safe-cracker','meteor-storm','locksmith','dash','flock']){
+    const response=await page.goto('/play/'+game+'/');
+    expect(response?.status()).toBe(200);
+    await expect(page.locator('.arcade h1')).toHaveCount(1);
+    await expect(page.locator('.arcade a[href="/play/"]')).toBeVisible();
+    await expect(page.locator('.arcade a[href$="#build"]')).toHaveCount(1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+});

@@ -1009,7 +1009,22 @@ const catalogueGenreFit = defineCollection({
   }).strict(),
 });
 
+// A playable release can precede any course, unit or language track.
+const arcade = defineCollection({
+  loader: glob({pattern: '*.mdx', base: 'src/arcade'}),
+  schema: z.object({
+    title: z.string(),
+    machine: z.string(),
+    image: z.string().startsWith('/images/'),
+    invitation: z.string(),
+    controls: z.string(),
+    build: z.string().startsWith('/').optional(),
+    understand: z.string().startsWith('/').optional(),
+  }),
+});
+
 export const collections = {
+  arcade,
   systems,
   updates,
   manufacturers,
