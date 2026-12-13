@@ -19,3 +19,11 @@ For another experiment use `investigations` with an id, prompt and unit numbers.
 ## Verify
 
 Run the content and type checks. Run Playwright against the project experience and Meteor Storm specs with built media available. Check narrow screens, each input combination, a cross-language link, the source and the final lesson. The player opening is a separate check from completing a game or validating original hardware behaviour.
+
+## Publish a game before writing lessons
+
+Play lists the arcade collection independently of the curriculum. Add a single MDX file under `src/arcade/`. Its filename determines the stable address `/play/<slug>/`. Supply title, machine, image, invitation and controls. Put the runnable experience in the body. Use a game component that loads the release directly, or reuse an existing staged program with RunIt and RunPanel when that is the intended version.
+
+Leave out build and understand until their destinations are ready. Each link is optional. Check the game with its actual release files on both desktop and mobile. A screenshot alone does not make a playable release.
+
+A later course can explain one technique, a small playable version or the entire game. Keep the arcade URL and controls stable as that material grows. Label any differences between the teaching version and the game players encounter.

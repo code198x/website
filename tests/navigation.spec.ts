@@ -26,8 +26,8 @@ test('mobile menu remains usable after client navigation and closes with Escape'
   await expect(menu).toBeHidden();
 
   await toggle.click();
-  await menu.getByRole('link', { name: 'Start here', exact: true }).click();
-  await expect(page).toHaveURL(/\/start-here\/?$/);
+  await menu.getByRole('link', { name: 'Play', exact: true }).click();
+  await expect(page).toHaveURL(/\/play\/?$/);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 });

@@ -1,0 +1,106 @@
+---
+import { getCollection, render } from 'astro:content';
+import Layout from '../layouts/Layout.astro';
+import BasicAndRun from '../components/BasicAndRun.astro';
+import DecisionLab from '../components/DecisionLab.astro';
+import { getModules } from '../lib/modules';
+import { getPlatformBySlug } from '../lib/platforms';
+import { unitSlug } from '../lib/units';
+
+export function getStaticPaths() {
+  return ['play', 'build', 'understand'].map(activity => ({params:{activity}}));
+}
+const activity = Astro.params.activity as 'play' | 'build' | 'understand';
+const title = {play:'Play',build:'Build',understand:'Understand'}[activity];
+const arcade = await getCollection('arcade');
+const featured = arcade.find(game => game.id === 'safe-cracker')!;
+const {Content: FeaturedGame} = await render(featured);
+const entries = activity === 'play' ? [] : await getCollection('units', ({data}) => Boolean(data.experience));
+const projects = await Promise.all(entries.map(async ({data}) => {
+  const {platform,track,moduleSlug,units} = data;
+  const game = (await getModules(platform,track)).find(m => m.slug === moduleSlug);
+  const machine = await getPlatformBySlug(platform);
+  const base = '/systems/'+[platform,track,moduleSlug].join('/')+'/';
+  const experience = data.experience!;
+  const prompt = {play:experience.play,build:experience.build,understand:experience.decision?.question ?? experience.ideas[0]?.[2]};
+  return {base,name:game?.name ?? moduleSlug,image:game?.thumbnail,system:machine?.data.shortName ?? platform,
+    prompt:prompt[activity],experience,final:base+unitSlug(units.at(-1)! )+'/'};
+}));
+projects.sort((a,b)=>a.name.localeCompare(b.name));
+const safe = projects.find(p=>p.base==='/systems/commodore-64/basic/safe-cracker/')!;
+const cards = activity === 'play'
+  ? arcade.filter(game => game.id !== featured.id).sort((a,b)=>a.data.title.localeCompare(b.data.title)).map(({id,data}) => ({
+      name:data.title, image:data.image, label:data.machine, prompt:data.invitation, href:'/play/'+id+'/'
+    }))
+  : projects.filter(p=>activity==='build'||p!==safe).map(p=>({
+      name:p.name,image:p.image,label:p.system+' · '+p.experience.language,prompt:p.prompt,href:p.base+'#'+activity
+    }));
+const greeting = '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/';
+const more = {
+  play: [['Try a first session','/try/'],['Explore a machine','/systems/'],['Demoscene','/demoscene/']],
+  build: [['My progress','/progress/'],['Curriculum map','/curriculum/'],['Start here','/start-here/']],
+  understand: [['Foundations','/foundations/'],['The Craft','/craft/'],['From the Metal','/from-the-metal/'],['About Code198x','/about/']],
+}[activity];
+---
+<Layout title={title}>
+  <div class="activity">
+    <h1>{title}.</h1>
+    <section class="opening">
+      {activity==='play' && <>
+        <div>
+          <h2>{featured.data.invitation}</h2>
+          <p>{featured.data.controls}</p>
+          <FeaturedGame />
+          {featured.data.build && <a href={featured.data.build}>Build {featured.data.title} →</a>}
+          <a href="/understand/">What if your last guess is right? →</a>
+        </div>
+        <img src={featured.data.image} alt="The safe opens with two guesses left." width="416" height="312" />
+      </>}
+      {activity==='build' && <>
+        <div>
+          <h2>Make the Spectrum say hello.</h2>
+          <p>Replace Welcome inside the quotes with a message of your own. Which words will appear first? Choose <strong>Run this code</strong> to check.</p>
+          <p>Now swap the words inside the quotes on lines 15 and 20. Run it again.</p>
+          <a href={greeting}>Explore how numbered instructions work →</a>
+          <a href="/try/spectrum-assembly/">Prefer to change the screen colour? →</a>
+        </div>
+        <BasicAndRun src="sinclair-zx-spectrum/basic/meet-basic/opening/unit-01/steps/step-04.bas" name="greeting" />
+      </>}
+      {activity==='understand' && <>
+        <div>
+          <h2>Two rules. Which wins?</h2>
+          <p>In Safe Cracker, a correct answer opens the safe. Running out of guesses locks it. Try making both things happen at once.</p>
+          <a href="/play/">Play Safe Cracker →</a>
+          <a href={safe.final}>See the two tests in the finished program →</a>
+        </div>
+        <DecisionLab decision={safe.experience.decision!} language={safe.experience.language} />
+      </>}
+    </section>
+    <nav aria-label="More ways in">{more.map(([label,href])=><a href={href}>{label}</a>)}</nav>
+    <h2>{{play:'Choose another game',build:'Build a game',understand:'Follow a question'}[activity]}</h2>
+    <div class="games">
+      {cards.map(p=>
+        <a href={p.href}>
+          {p.image && <img src={p.image} alt="" loading="lazy" />}
+          <div><strong>{p.name}</strong><span>{p.label}</span>{p.prompt}</div>
+        </a>)}
+    </div>
+  </div>
+</Layout>
+<style>
+  .activity {font:1.125rem/1.55 var(--h-font-ui);color:var(--h-ink);padding-bottom:4rem}
+  h1,h2,strong {font:italic 900 clamp(2rem,4vw,3.5rem)/1.08 var(--h-font-mag);margin:0}
+  h1 {font-size:clamp(2.35rem,9vw,7rem);color:var(--h-spot-ink);margin-bottom:1.5rem}
+  .opening,.games {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem;align-items:start}
+  .opening > * {min-width:0}
+  img {max-width:100%;height:auto;image-rendering:pixelated}
+  .opening img {justify-self:center}
+  p {margin:1rem 0}
+  a {color:var(--h-spot-ink);text-underline-offset:.2em;display:block;min-height:44px;padding:.5rem 0;font-weight:600}
+  nav {display:flex;gap:.25rem 2rem;flex-wrap:wrap;border-block:1px solid var(--h-line);padding-block:.75rem;margin:2rem 0}
+  .games {margin-top:1.5rem}
+  .games a {display:grid;grid-template-columns:36% 1fr;gap:1rem;align-items:center;color:inherit;font-weight:400;text-decoration:none;border-top:1px solid var(--h-line);padding:1rem 0}
+  strong {font-size:1.75rem;text-decoration:underline;color:var(--h-spot-ink)}
+  span {display:block;font-size:.95rem;margin:.4rem 0}
+  @media(max-width:850px){.opening,.games{grid-template-columns:minmax(0,1fr);gap:1rem}}
+</style>
