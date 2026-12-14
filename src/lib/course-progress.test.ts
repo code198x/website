@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CourseProgress, STORAGE_KEY } from './course-progress';
+import { CourseProgress, QUESTIONS_KEY, STORAGE_KEY, forgetDrafts, lessonsDone } from './course-progress';
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -66,5 +66,76 @@ describe('course progress', () => {
     const store = memory();
     store.setItem(STORAGE_KEY, '{broken');
     expect(new CourseProgress(store).stage('c', 's')).toBeUndefined();
+  });
+
+  it('forgets one course when asked, and leaves the others', () => {
+    const store = memory();
+    const progress = new CourseProgress(store);
+    progress.record('a/one', 's', 'passed');
+    progress.record('a/two', 's', 'passed');
+    store.setItem('code198x-course-questions', JSON.stringify({ 'a/one/s': 1, 'a/two/s': 2 }));
+    progress.reset('a/one');
+    expect(progress.stage('a/one', 's')).toBeUndefined();
+    expect(progress.stage('a/two', 's')).toBe('passed');
+    expect(progress.courses()).toEqual(['a/two']);
+    expect(new CourseProgress(store).stage('a/one', 's')).toBeUndefined();
+    expect(JSON.parse(store.getItem('code198x-course-questions')!)).toEqual({ 'a/two/s': 2 });
+  });
+
+  it('forgets everything when asked', () => {
+    const store = memory();
+    const progress = new CourseProgress(store);
+    progress.record('a/one', 's', 'passed');
+    store.setItem('code198x-course-questions', JSON.stringify({ 'a/one/s': 1 }));
+    progress.reset();
+    expect(progress.courses()).toEqual([]);
+    expect(JSON.parse(store.getItem('code198x-course-questions')!)).toEqual({});
+  });
+
+  const shelf = (start: Record<string, string>) => {
+    const items = new Map(Object.entries(start));
+    return {
+      get length() { return items.size; },
+      key: (place: number) => [...items.keys()][place] ?? null,
+      removeItem: (key: string) => void items.delete(key),
+      getItem: (key: string) => items.get(key) ?? null,
+      keys: () => [...items.keys()],
+    };
+  };
+
+  it('forgets one course\u2019s drafts, or every draft, and nothing else', () => {
+    const start = {
+      'code198x:assembly-draft:v1:/c/one:courses/sys/one/a/start.asm': '{}',
+      'code198x:assembly-draft:v1:/c/one:courses/sys/one/b/start.asm': '{}',
+      'code198x:assembly-draft:v1:/c/two:courses/sys/two/a/start.asm': '{}',
+      'code198x:assembly-draft:v1:/lesson:unit.asm': '{}',
+      'code198x-sound': 'on',
+    };
+    const one = shelf(start);
+    forgetDrafts(one, 'sys/one');
+    expect(one.keys()).toEqual(['code198x:assembly-draft:v1:/c/two:courses/sys/two/a/start.asm', 'code198x:assembly-draft:v1:/lesson:unit.asm', 'code198x-sound']);
+    const all = shelf(start);
+    forgetDrafts(all);
+    expect(all.keys()).toEqual(['code198x-sound']);
+  });
+
+  it('lists the lessons marked done, and survives a damaged record', () => {
+    expect(lessonsDone(shelf({ 'code198x-progress': '{"/a/":true,"/b/":false}' }))).toEqual(['/a/']);
+    expect(lessonsDone(shelf({ 'code198x-progress': 'nonsense' }))).toEqual([]);
+    expect(lessonsDone(shelf({}))).toEqual([]);
+  });
+
+  it('forgets one stage and leaves the rest', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
+    const progress = new CourseProgress(storage);
+    progress.record('a/one', 'first', 'passed');
+    progress.record('a/one', 'second', 'passed');
+    store.set(QUESTIONS_KEY, JSON.stringify({ 'a/one/first': 2, 'a/one/second': 1 }));
+    progress.forget('a/one', 'first');
+    expect(progress.stage('a/one', 'first')).toBeUndefined();
+    expect(progress.stage('a/one', 'second')).toBe('passed');
+    expect(JSON.parse(store.get(QUESTIONS_KEY)!)).toEqual({ 'a/one/second': 1 });
+    expect(new CourseProgress(storage).stage('a/one', 'first')).toBeUndefined();
   });
 });

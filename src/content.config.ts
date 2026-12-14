@@ -99,7 +99,7 @@ const systems = defineCollection({
     toolchainExtras: z.array(z.string()).default([]),
 
     // Family support surfaces — curated per-machine flags, orthogonal to `tier`
-    // (umbrella decision: 198x/decisions/support-surfaces.md). Only write the
+    // (198x family decision *Support is three independent surfaces, not one status* (private)). Only write the
     // key when true; absence is the queryable gap (`npm run surfaces:gaps`).
     // Bars: emu198x = an Emu198x core boots and validates this machine;
     // devReady = the end-to-end path (assemble → frame program → master media)
@@ -566,7 +566,9 @@ const modules = defineCollection({
       name: z.string(),
       group: z.string().optional(),
       // What sort of module: a buildable game, a teaching module (the Primer),
-      // or an interval. A game can be taught by several modules (revisits) —
+      // an interval, or a course. A course's stages live in src/courses, not in
+      // the units collection; the catalogue only says where it sits in the
+      // track. A game can be taught by several modules (revisits) —
       // `game` ties them together, `pass` orders them. See code198x/docs
       // specifications/curriculum.md ("Guided development and multiple entry points").
       kind: z.enum(['game', 'teaching', 'interval', 'course']).default('game'),

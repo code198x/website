@@ -113,6 +113,13 @@ export interface Check {
     /** Listen to the beeper during the run, so `machine.sound()` can say what it played. */
     listen?: boolean;
   };
+  /**
+   * Assembly only: companion files the learner's program may `include`, by
+   * name. They hold finished routines and data, so the editor shows only the
+   * part the stage is about. The stage's page shows them beside the editor,
+   * read-only, and the check assembles the learner's program with them.
+   */
+  files?: Record<string, string>;
   test(machine: StageMachine): Result;
 }
 

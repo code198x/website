@@ -38,7 +38,7 @@ new family-wide visual world. Existing design documents and sidecars stay intact
 
 Steve explicitly approved verified public-domain/openly licensed hardware
 photographs in this chat. The narrow rule amendment is retained in umbrella
-PR https://github.com/stevehill1981/198x/pull/175 , commit
+PR #175 (private), commit
 `24e2d7da2b6a9a4ef41555fb0d0234a54512cbb8`. It does not widen rules for portraits,
 software captures, scanned publication art or software shown on screens.
 

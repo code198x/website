@@ -26,6 +26,9 @@ const isState = (value: unknown): value is StageState => typeof value === 'strin
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
+/** Where each question stage keeps which version of its question is due next. */
+export const QUESTIONS_KEY = 'code198x-course-questions';
+
 /** The browser's localStorage, or null where reading or writing it throws. */
 export function browserStorage(): Store | null {
   try {
@@ -73,6 +76,44 @@ export class CourseProgress {
     this.#save();
   }
 
+  /** The courses with anything recorded. */
+  courses(): string[] {
+    return Object.keys(this.#courses).filter((course) => Object.keys(this.#courses[course]).length > 0);
+  }
+
+  /**
+   * Forgets one course, or everything. The learner asks for this; nothing else
+   * calls it. A question stage's due version goes too, so the course starts as new.
+   */
+  reset(course?: string) {
+    if (course === undefined) this.#courses = {};
+    else delete this.#courses[course];
+    this.#save();
+    try {
+      const due: Record<string, unknown> = JSON.parse(this.#store?.getItem(QUESTIONS_KEY) ?? '{}');
+      const kept = Object.fromEntries(Object.entries(due).filter(([key]) => course !== undefined && !key.startsWith(`${course}/`)));
+      this.#store?.setItem(QUESTIONS_KEY, JSON.stringify(kept));
+    } catch {
+      // Nothing readable to forget.
+    }
+  }
+
+  /**
+   * Forgets one stage, so the learner can do it again from nothing. Only the
+   * learner asks for this. A question stage's due version goes with it.
+   */
+  forget(course: string, stage: string) {
+    delete this.#courses[course]?.[stage];
+    this.#save();
+    try {
+      const due: Record<string, unknown> = JSON.parse(this.#store?.getItem(QUESTIONS_KEY) ?? '{}');
+      delete due[`${course}/${stage}`];
+      this.#store?.setItem(QUESTIONS_KEY, JSON.stringify(due));
+    } catch {
+      // Nothing readable to forget.
+    }
+  }
+
   #merge(file: ProgressFile) {
     for (const [course, stages] of Object.entries(file.courses)) {
       for (const [stage, state] of Object.entries(stages)) this.#set(course, stage, state);
@@ -91,6 +132,35 @@ export class CourseProgress {
     } catch {
       // A full or blocked store keeps progress for this visit only.
     }
+  }
+}
+
+/** Where the older lessons keep their "mark as done" ticks, by page path. */
+export const LESSONS_KEY = 'code198x-progress';
+
+const DRAFT_PREFIX = 'code198x:assembly-draft:';
+
+/**
+ * Removes the editor drafts the browser has kept: one course's, given its
+ * folder under src/courses/, or every draft on the site. A course started
+ * again should open on its starting programs, not on old attempts.
+ */
+export function forgetDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>, folder?: string) {
+  const doomed: string[] = [];
+  for (let place = 0; place < storage.length; place++) {
+    const key = storage.key(place);
+    if (key?.startsWith(DRAFT_PREFIX) && (folder === undefined || key.includes(`:courses/${folder}/`))) doomed.push(key);
+  }
+  doomed.forEach((key) => storage.removeItem(key));
+}
+
+/** The lessons marked done, as page paths. */
+export function lessonsDone(storage: Pick<Storage, 'getItem'>): string[] {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(LESSONS_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? Object.keys(saved).filter((path) => (saved as Record<string, unknown>)[path] === true) : [];
+  } catch {
+    return [];
   }
 }
 

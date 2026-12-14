@@ -22,10 +22,12 @@
  *     <p slot="answer">Why the answer works.</p>
  *   </CourseStage>
  */
+import '../styles/course.css';
 import fs from 'node:fs';
 import path from 'node:path';
 import AssembleAndRun from './AssembleAndRun.astro';
 import BasicStage from './BasicStage.astro';
+import type { Check } from '../lib/course-check';
 
 interface Props {
   /** The course's skill-tree production id, such as `assembly/paging`. */
@@ -37,9 +39,11 @@ interface Props {
   dialect?: string;
   /** The next stage's address, if there is one. */
   next?: string;
+  /** A phrase on the line the challenge is about, usually from a comment. The editor opens on that line and marks it. */
+  mark?: string;
 }
 
-const { course, stage, check, dialect = 'pasmonext', next } = Astro.props;
+const { course, stage, check, dialect = 'pasmonext', next, mark } = Astro.props;
 const folder = path.resolve(process.cwd(), 'src/courses', check);
 // The check's language decides the fixtures' extension; the start file shows which it is.
 const basic = fs.existsSync(path.join(folder, 'start.bas'));
@@ -47,24 +51,38 @@ const extension = basic ? 'bas' : 'asm';
 const start = fs.readFileSync(path.join(folder, `start.${extension}`), 'utf-8');
 const reference = fs.readFileSync(path.join(folder, `reference.${extension}`), 'utf-8');
 if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage: no check.ts in src/courses/${check}`);
+// The check names the companion files the program may include; the learner can read them beside the editor.
+const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
+const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 ---
 
-<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next}>
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next} data-mark={mark}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
   {basic
     ? <BasicStage name={stage} source={start} />
-    : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" stage />}
+    : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" companionSources={files} stage />}
 
   <div class="course-stage-controls">
-    <button type="button" class="course-stage-check control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
+    <button type="button" class="course-stage-check course-lead control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
+    <button type="button" class="course-stage-hint control" hidden>Hint</button>
     <button type="button" class="course-stage-show control">Show me</button>
+    <button type="button" class="course-stage-again control" hidden>Start again</button>
     <button type="button" class="course-stage-move control">{next ? 'Move on' : 'Skip this stage'}</button>
   </div>
 
-  <div class="course-stage-result" role="status" aria-live="polite" hidden>
+  <div class="course-stage-hints" role="status" aria-live="polite" hidden>
+    <p class="course-stage-hints-count"></p>
+    <ol></ol>
+  </div>
+
+  <div class="course-stage-result course-result" role="status" aria-live="polite" hidden>
     <p class="course-stage-verdict" hidden></p>
     <p class="course-stage-progress" hidden></p>
+    <figure class="course-stage-before" hidden>
+      <canvas width="352" height="296" aria-label="The screen as it was before your change"></canvas>
+      <figcaption>Before your change</figcaption>
+    </figure>
   </div>
 
   <div class="course-stage-answer" hidden>
@@ -78,6 +96,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 <script>
   import { checkInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
+  import { decorateEditor, markLine } from '../lib/course-editor';
 
   // Saved progress is about an earlier visit (or a loaded file), not the code
   // in the editor now, so it says so: a bare "You passed" above a program
@@ -106,6 +125,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       const answer = root.querySelector<HTMLElement>('.course-stage-answer')!;
       const status = root.querySelector<HTMLElement>('.course-stage-progress')!;
       const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
+      const moveButton = root.querySelector<HTMLButtonElement>('.course-stage-move')!;
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
 
@@ -117,6 +137,10 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
         status.hidden = !text;
         status.textContent = text ?? '';
         root.dataset.state = state ?? '';
+        // Passed: the way on leads. With nowhere to go on to, there is nothing to skip.
+        moveButton.textContent = state === 'passed' ? 'Next stage' : next ? 'Move on' : 'Skip this stage';
+        moveButton.classList.toggle('course-lead', state === 'passed');
+        moveButton.hidden = state === 'passed' && !next;
         result.hidden = verdict.hidden && status.hidden;
       };
       const say = (text: string) => {
@@ -133,6 +157,75 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       show();
 
       checkButton.disabled = false;
+      decorateEditor(root);
+
+      // Hints are a ladder, taken one press at a time. The first marks the line
+      // to change, the written ones follow, and "Show me" is the last rung. A
+      // stage with no hints and no mark offers "Show me" from the start.
+      const hintButton = root.querySelector<HTMLButtonElement>('.course-stage-hint')!;
+      const hintPanel = root.querySelector<HTMLElement>('.course-stage-hints')!;
+      const showButton = root.querySelector<HTMLButtonElement>('.course-stage-show')!;
+      const written = [...document.querySelectorAll<HTMLElement>(`.course-hints-store[data-stage="${CSS.escape(stage)}"] > li`)];
+      const rungs: (() => Node)[] = [];
+      if (root.dataset.mark) {
+        rungs.push(() => {
+          markLine(root, root.dataset.mark!);
+          return document.createTextNode('The place to change is marked in your program.');
+        });
+      }
+      for (const hint of written) rungs.push(() => hint.cloneNode(true));
+      let taken = 0;
+      if (rungs.length) {
+        hintButton.hidden = false;
+        showButton.hidden = true;
+        hintButton.addEventListener('click', () => {
+          const item = document.createElement('li');
+          const made = rungs[taken]();
+          item.append(...(made instanceof HTMLLIElement ? made.childNodes : [made]));
+          hintPanel.querySelector('ol')!.append(item);
+          taken += 1;
+          const last = taken === rungs.length;
+          hintPanel.hidden = false;
+          hintPanel.querySelector('.course-stage-hints-count')!.textContent = last
+            ? `Hint ${taken} of ${rungs.length}. That is every hint: "Show me" now gives a working answer.`
+            : `Hint ${taken} of ${rungs.length}`;
+          hintButton.textContent = 'Another hint';
+          hintButton.hidden = last;
+          showButton.hidden = !last;
+          if (last) showButton.focus();
+        });
+      }
+
+      // "Start again" puts the starting program back. It shows only when there
+      // are edits to lose, and the next press undoes it, until the learner types.
+      const again = root.querySelector<HTMLButtonElement>('.course-stage-again')!;
+      const editors = () => [...root.querySelectorAll<HTMLTextAreaElement>('.sandbox-source, .sandbox-companion')];
+      let setAside: string[] | null = null;
+      let mine = false;
+      const offer = () => {
+        again.textContent = setAside ? 'Put my edits back' : 'Start again';
+        again.hidden = !setAside && editors().every((editor) => editor.value === editor.defaultValue);
+      };
+      root.addEventListener('input', () => {
+        if (!mine) setAside = null;
+        offer();
+      });
+      again.addEventListener('click', () => {
+        mine = true;
+        if (setAside) {
+          editors().forEach((editor, place) => {
+            editor.value = setAside![place];
+            editor.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          setAside = null;
+        } else {
+          setAside = editors().map((editor) => editor.value);
+          root.querySelector<HTMLButtonElement>('.sandbox-revert')!.click();
+        }
+        mine = false;
+        offer();
+      });
+      offer();
 
       const reference = root.querySelector<HTMLTemplateElement>('.course-stage-reference')!.content.textContent ?? '';
       // Line endings and trailing spaces aside, is this the answer "Show me" gave?
@@ -160,6 +253,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
           }
           result.dataset.outcome = outcome.passed ? 'passed' : 'failed';
           say(`${outcome.passed ? 'Passed' : 'Not yet'}: ${outcome.message}`);
+          before.hidden = !(outcome.passed && kept);
           if (outcome.passed) record('passed');
         } catch (error) {
           result.dataset.outcome = 'failed';
@@ -171,7 +265,24 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
       };
       // The sandbox's run button is hidden on a stage but still pressed, by
       // "Run and check" and by Ctrl+Enter, so every run is also a check.
-      runButton.addEventListener('click', () => void runCheck());
+      // The one exception is a page that runs the starting program on arrival,
+      // to give the learner something to see: it marks the stage `data-arriving`,
+      // and that run is not checked. Nobody should be told "Not yet" before they try.
+      // The screen as the learner found it, kept to set beside the screen they fixed.
+      const before = root.querySelector<HTMLElement>('.course-stage-before')!;
+      let kept = false;
+      runButton.addEventListener('click', () => {
+        if (kept || 'arriving' in root.dataset) return;
+        const screen = root.querySelector<HTMLCanvasElement>('.sandbox-screen');
+        const copy = before.querySelector('canvas')!.getContext('2d');
+        if (!screen || !copy) return;
+        copy.drawImage(screen, 0, 0);
+        kept = true;
+      }, { capture: true });
+      runButton.addEventListener('click', () => {
+        if ('arriving' in root.dataset) delete root.dataset.arriving;
+        else void runCheck();
+      });
       checkButton.addEventListener('click', () => {
         if (runButton.disabled) void runCheck();
         else runButton.click();
@@ -208,7 +319,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
    */
   .course-stage {
     display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; margin: 1.5rem 0;
-    grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "result" "answer";
+    grid-template-areas: "machine" "run" "draft" "build" "editor" "companions" "controls" "hints" "result" "answer";
   }
   .course-stage :global(.sandbox[data-stage]), .course-stage :global(.basic-stage) { display: contents; }
   .course-stage :global(.sandbox[data-stage] > *), .course-stage :global(.basic-stage > *), .course-stage > * { margin: 0 0 12px; }
@@ -219,6 +330,7 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
   .course-stage :global(.sandbox-editor) { grid-area: editor; }
   .course-stage :global(.sandbox-companions) { grid-area: companions; }
   .course-stage-controls { grid-area: controls; }
+  .course-stage-hints { grid-area: hints; }
   .course-stage-result { grid-area: result; }
   .course-stage-answer { grid-area: answer; }
 
@@ -228,15 +340,21 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
     flex: 1; display: grid; grid-template-rows: auto minmax(320px, 1fr); gap: 0.5rem;
   }
   .course-stage :global(.source-drawer--fixed .assembly-editor) { display: grid; height: 100%; }
-  .course-stage :global(.source-drawer--fixed .sandbox-source) { height: 100%; }
+  .course-stage :global(.source-drawer--fixed :is(.sandbox-source, .assembly-editor > .sandbox-companion)) { height: 100%; }
+  .course-stage :global(.course-tab-panel) { display: grid; min-height: 0; }
+  .course-stage :global(.course-tab-panel[hidden]), .course-stage :global(.source-drawer--fixed .assembly-editor[hidden]) { display: none; }
+  /* With tabs, the files are in the editor; the list under it is the fallback. */
+  .course-stage[data-tabs] :global(.sandbox-companions) { display: none; }
 
   @media (min-width: 64rem) {
     .course-stage {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      /* The editor gets the room: long lines matter more than a large screen. */
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
       grid-template-areas:
         "draft      draft"
         "editor     machine"
         "controls   result"
+        "hints      result"
         "build      answer"
         "companions run";
       align-items: start;
@@ -244,13 +362,19 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
     .course-stage :global(.sandbox-editor) { align-self: stretch; }
   }
   .course-stage-controls { display: flex; flex-wrap: wrap; gap: 8px; }
-  .course-stage-result, .course-stage-answer {
-    padding: 12px 16px; border: 1px solid var(--h-line); border-inline-start-width: 4px; background: var(--h-ground);
-  }
-  .course-stage-result[data-outcome='passed'] { border-inline-start-color: var(--h-spot); }
+  .course-stage-answer { padding: 16px 20px; border: 1px dashed var(--h-ink-muted); background: var(--h-page); font: 1.0625rem/1.55 var(--h-font-ui); }
+  /* Once the stage is passed, the way on leads and checking again is the quiet choice. */
+  .course-stage[data-state='passed'] .course-stage-check { border-color: var(--h-line); background: var(--h-page); color: var(--h-ink); font-weight: 400; }
+  .course-stage-move[hidden], .course-stage-again[hidden], .course-stage-hint[hidden], .course-stage-show[hidden], .course-stage-hints[hidden] { display: none; }
+  .course-stage-hints { padding: 16px 20px; border: 1px solid var(--h-line); background: var(--h-page); color: var(--h-ink-body); font: 1.0625rem/1.55 var(--h-font-ui); }
+  .course-stage-hints-count { margin: 0 0 8px; color: var(--h-ink-muted); font: 600 var(--h-text-micro)/1.5 var(--h-font-ui); }
+  .course-stage-hints ol { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 8px; }
   .course-stage-result { display: flex; flex-direction: column; gap: 0.5rem; }
   .course-stage-result[hidden], .course-stage-result > [hidden] { display: none; }
-  .course-stage-result p { margin: 0; }
   .course-stage-progress { color: var(--h-ink-muted); }
+  .course-stage-before { display: flex; align-items: center; gap: 16px; margin: 8px 0 0; font-weight: 400; }
+  .course-stage-before[hidden] { display: none; }
+  .course-stage-before canvas { width: 132px; height: auto; image-rendering: pixelated; background: #000; box-shadow: 0 0 0 4px var(--h-screen-bezel); margin: 4px; }
+  .course-stage-before figcaption { color: var(--h-ink-body); font-size: 1rem; }
 }
 </style>

@@ -1,4 +1,14 @@
-/** Local recovery for the source and every editable companion, as one draft. */
+/**
+ * Local recovery for the source and every editable companion, as one draft.
+ *
+ * It works in two ways. A lesson's editor asks before it touches anything:
+ * a saved draft locks the editor until the reader restores, downloads or
+ * discards it. A course stage is quiet: the reader's edits are simply there
+ * when they come back, and the stage's own "Start again" puts the starting
+ * program back. A quiet draft that no longer fits its stage, because the
+ * starting program or its files have changed, is dropped with a one-line
+ * note and the stage opens fresh.
+ */
 interface Draft {
   version: 1;
   revision: string;
@@ -60,6 +70,10 @@ export function installAssemblyDraft(
   const exportDraft = root.querySelector<HTMLButtonElement>('.sandbox-draft-download')!;
   const run = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
   const revert = root.querySelector<HTMLButtonElement>('.sandbox-revert')!;
+  const quiet = 'stage' in root.dataset;
+  const row = root.querySelector<HTMLElement>('.sandbox-draft')!;
+  // A quiet row shows only when it has something the reader must know.
+  const note = (text: string) => { status.textContent = text; row.dataset.note = ''; };
   let pending: string | null = null;
   let stored = true;
   let lastStored: string | null = null;
@@ -85,12 +99,14 @@ export function installAssemblyDraft(
       else localStorage.removeItem(key);
       lastStored = dirty() ? value : null;
       stored = true;
+      if (quiet) return;
       status.textContent = dirty()
         ? 'Draft saved in this browser. Download source for a copy you can keep.'
         : 'Edits are saved in this browser. Keep a downloaded copy of work you want to keep.';
     } catch {
       stored = false;
-      status.textContent = 'These edits could not be saved. Download your source and companion files before leaving.';
+      if (quiet) note('These edits could not be saved in this browser. They will be lost when you leave the page.');
+      else status.textContent = 'These edits could not be saved. Download your source and companion files before leaving.';
     }
   }
 
@@ -102,6 +118,18 @@ export function installAssemblyDraft(
       const draft = parseAssemblyDraft(pending);
       const sameFiles = draft && JSON.stringify(Object.keys(draft.files).sort()) ===
         JSON.stringify(Object.keys(current().files).sort());
+      if (quiet) {
+        if (draft && sameFiles && draft.revision === revision) {
+          source.value = draft.source;
+          companions.forEach(editor => { editor.value = draft.files[editor.dataset.filename!]; });
+          editors.forEach(editor => editor.dispatchEvent(new Event('input', { bubbles: true })));
+        } else {
+          localStorage.removeItem(key);
+          lastStored = null;
+          note('This stage’s starting program has changed since your last visit, so it opens fresh.');
+        }
+        pending = null;
+      } else {
       restore.disabled = !draft || !sameFiles;
       status.textContent = !draft
         ? 'This saved draft could not be read. Download it before discarding it.'
@@ -111,10 +139,12 @@ export function installAssemblyDraft(
             ? 'The starting source has changed since your draft. Restore your edits, download them, or discard them to use the new starter.'
             : 'A saved draft is available. Restore your edits, download them, or discard them to use the starting source.';
       lock(true);
+      }
     }
   } catch {
     stored = false;
-    status.textContent = 'This browser cannot save drafts. Download your source and companion files before leaving.';
+    if (quiet) note('This browser cannot save your edits. They will be lost when you leave the page.');
+    else status.textContent = 'This browser cannot save drafts. Download your source and companion files before leaving.';
   }
 
   function restoreDraft() {

@@ -7,7 +7,16 @@
  *   <Search />
  *
  * Opens a modal search dialog. Pagefind indexes the site at build time.
+ *
+ * When a search finds nothing, the panel shows one machine waiting at its
+ * prompt: a window onto a real capture (public/images/search-empty/), at twice
+ * its pixels. Family record §7 names empty search results as a place for it.
  */
+/* Each window is given in the capture's own pixels: 16 characters by 4 lines. */
+const prompts = [
+  { id: 'zx', src: '/images/search-empty/zx-empty-prompt.png', iw: 352, ih: 296, x: 48, y: 216, w: 128, h: 32 },
+  { id: 'c64', src: '/images/search-empty/c64-empty-prompt.png', iw: 416, ih: 312, x: 48, y: 59, w: 128, h: 32 },
+];
 ---
 
 <button class="search-trigger" type="button" aria-label="Search" title="Search (Ctrl+K)">
@@ -20,6 +29,14 @@
 <dialog class="search-modal" aria-label="Search the site">
   <div class="search-container">
     <div id="search"></div>
+    <div class="search-empty" aria-hidden="true">
+      {prompts.map((p, i) => (
+        <span class="search-empty-crop" data-machine={p.id} hidden={i > 0}
+          style={`--iw:${p.iw};--ih:${p.ih};--x:${p.x};--y:${p.y};--w:${p.w};--h:${p.h}`}>
+          <img src={p.src} alt="" width={p.iw} height={p.ih} loading="lazy" decoding="async" />
+        </span>
+      ))}
+    </div>
     <button class="search-close" aria-label="Close search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -107,6 +124,34 @@
     color: var(--h-ink);
   }
 
+  /* A machine at its prompt, shown only when Pagefind has drawn its results
+     list and the list has nothing in it. The window is a crop of the capture
+     at twice its pixels, never a fraction (§7). */
+  .search-empty {
+    display: none;
+    margin-top: var(--h-space-4);
+  }
+  .search-container:has(:global(.pagefind-ui__results:empty)) .search-empty {
+    display: block;
+  }
+  .search-empty-crop {
+    display: block;
+    width: calc(var(--w) * 2px);
+    height: calc(var(--h) * 2px);
+    overflow: hidden;
+  }
+  .search-empty-crop[hidden] {
+    display: none;
+  }
+  .search-empty-crop img {
+    display: block;
+    width: calc(var(--iw) * 2px);
+    max-width: none;
+    height: calc(var(--ih) * 2px);
+    margin: calc(var(--y) * -2px) 0 0 calc(var(--x) * -2px);
+    image-rendering: pixelated;
+  }
+
   /* Pagefind UI overrides */
   #search {
     --pagefind-ui-scale: 1;
@@ -176,6 +221,13 @@
     async function openSearch() {
       const dialog = modal();
       if (!dialog) return;
+      // One machine per page view waits at its prompt when nothing is found.
+      const crops = [...dialog.querySelectorAll('.search-empty-crop')];
+      if (crops.length && !dialog.dataset.machine) {
+        const pick = crops[Math.floor(Math.random() * crops.length)];
+        for (const crop of crops) crop.hidden = crop !== pick;
+        dialog.dataset.machine = pick.dataset.machine;
+      }
       if (!dialog.open) {
         // A keyboard shortcut has no trigger click to restore focus to.
         document.querySelector('.search-trigger')?.focus();

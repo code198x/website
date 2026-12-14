@@ -1,0 +1,26 @@
+; A sprite at any pixel, stage 1: carry a pixel into the next byte.
+; Three pixels right, written out without a loop.
+ org 32768
+WING equ %11111101      ; eight pixels of the ship's wing
+start:
+ di
+ ld sp,$FCF0
+ call clear
+ ld h,WING           ; H holds the pixels
+ ld l,0              ; L catches the pixels that fall off H
+ srl h
+ rr l
+ srl h
+ rr l
+ srl h
+ rr l
+ ld a,h
+ ld ($4800),a        ; the screen byte at row 64, column 0
+ ld a,l
+ ld ($4801),a        ; and the byte beside it
+ call show           ; and show them large
+hold:
+ jr hold
+
+ include "helpers.inc"  ; clear and show
+ end start

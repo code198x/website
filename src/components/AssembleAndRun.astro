@@ -16,6 +16,7 @@
  *     src="sinclair-zx-spectrum/assembly/meet-assembly/opening/first-program.asm"
  *   />
  */
+import '../lib/assembly-editor.css';
 import SourceDrawer from './SourceDrawer.astro';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,15 +48,17 @@ interface Props {
   /**
    * For a course stage, whose own "Run and check" presses this run button:
    * the editor is always shown rather than in a drawer, this control row is hidden, the draft row shows
-   * only when there is a saved draft to restore, and a run leaves focus where
+   * only when it has a note for the reader (a saved draft is restored without asking), and a run leaves focus where
    * it was instead of moving it to the screen.
    */
   stage?: boolean;
   /** The starting source itself, for a caller that keeps it outside code-samples; `src` then only names it. */
   source?: string;
+  /** Companion files given as their text, by name, for a caller that keeps them outside code-samples. */
+  companionSources?: Record<string, string>;
 }
 
-const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, source: givenSource } = Astro.props;
+const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, source: givenSource, companionSources = {} } = Astro.props;
 
 const codeSamplesPath =
   process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
@@ -73,9 +76,12 @@ try {
 // The tape's block header carries this, the way pasmo puts the output path
 // there. It is what the machine prints while loading, so a reader sees a name
 // they recognise rather than a path from someone else's disk.
-const companions = Object.entries(includes).map(([name, sample]) => ({
-  name, source: fs.readFileSync(path.join(codeSamplesPath, sample), 'utf-8'),
-}));
+const companions = [
+  ...Object.entries(includes).map(([name, sample]) => ({
+    name, source: fs.readFileSync(path.join(codeSamplesPath, sample), 'utf-8'),
+  })),
+  ...Object.entries(companionSources).map(([name, source]) => ({ name, source })),
+];
 const tapeName = path.basename(src).replace(/\.asm$/, '.tap');
 const draftRevision = createHash('sha256').update(JSON.stringify({ source, companions, dialect })).digest('hex');
 ---
@@ -137,8 +143,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   </SourceDrawer>
 
   {companions.length > 0 && <details class="sandbox-companions">
-    <summary>Companion file: {companions.map(file => file.name).join(', ')}</summary>
-    <p>The include line reads this editable data when you assemble. Keep it beside your source for a local build.</p>
+    <summary>{stage ? 'Files this program uses' : 'Companion file'}: {companions.map(file => file.name).join(', ')}</summary>
+    <p>{stage ? 'Your program includes these. They are here to read; the challenge is all in your source.' : 'The include line reads this editable data when you assemble. Keep it beside your source for a local build.'}</p>
     {companions.map(file => <label>{file.name}<textarea class="sandbox-companion" readonly data-filename={file.name} rows="12" spellcheck="false" wrap="off">{file.source}</textarea></label>)}
   </details>}
 </div>
@@ -147,6 +153,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   import { expandAssemblyIncludes, expandAssemblyProject } from '../lib/assembly-includes';
   import { formatAssemblyDiagnostics, type SourceLocation } from '../lib/assembly-diagnostics';
   import { SpectrumRunner, type Verdict } from '../lib/spectrum-runner';
+  import { watchCanvas } from '../lib/screen-canvas';
   import { SoundControl } from '../lib/lesson-audio';
   import { installAssemblyDraft } from '../lib/assembly-draft';
 
@@ -184,6 +191,9 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       root.dataset.sandboxReady = 'true';
       const source = root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const canvas = root.querySelector<HTMLCanvasElement>('.sandbox-screen')!;
+      if (root.closest('.unit-container, .lesson-machine') && !root.closest('.course-page')) {
+        cleanups.add(watchCanvas(canvas, root.closest('.lesson-machine') ? 1 : 2));
+      }
       const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
       const revert = root.querySelector<HTMLButtonElement>('.sandbox-revert')!;
       const status = root.querySelector<HTMLParagraphElement>('.sandbox-status')!;
@@ -490,7 +500,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
 
   /* The source sits inside SourceDrawer, a child component, so these rules
      anchor on .sandbox rather than on the drawer's own class. */
-  .sandbox :global(.assembly-editor),
+  /* Lesson wrappers also contain a resize handle below the textarea. */
+  .sandbox :global(.assembly-editor:not(.lesson-editor)),
   .sandbox .sandbox-source { height: 320px; min-height: 0; contain: none; }
   .sandbox .sandbox-source { box-sizing: border-box; width: 100%; }
 
@@ -536,13 +547,16 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     border: 1px solid var(--h-line);
   }
 
+  .sandbox-screen[data-scale] { border: 0; outline: 1px solid var(--h-line); }
   .sandbox-screen:focus-visible {
     outline: 2px solid var(--h-spot);
     outline-offset: 2px;
   }
 
   .sandbox[data-stage] .sandbox-controls,
-  .sandbox[data-stage] .sandbox-draft:not(:has(.sandbox-draft-choices:not([hidden]))) { display: none; }
+  /* A stage keeps drafts quietly: the row is a note, shown only when there is one. */
+  .sandbox[data-stage] .sandbox-draft:not([data-note]),
+  .sandbox[data-stage] .sandbox-draft :is(.sandbox-draft-choices, .sandbox-draft-download) { display: none; }
   .sandbox-controls {
     grid-column: 1 / -1;
     display: flex;

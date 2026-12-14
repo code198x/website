@@ -80,7 +80,9 @@ export function legacySystemRedirects() {
     const data = load(readFileSync(path.join(MODULES, rel), 'utf8'));
     if (!data?.platform || !data.track) continue;
     const track = `${data.platform}/${data.track}`;
-    for (const { slug } of data.modules ?? []) {
+    for (const { slug, kind } of data.modules ?? []) {
+      // A course has pages of its own at this address, made of stages, not units.
+      if (kind === 'course') continue;
       const dir = path.join(CURRICULUM, track, slug);
       const hasUnits = existsSync(dir) && readdirSync(dir).some((name) => /^unit-.+\.mdx$/.test(name));
       if (hasUnits) continue;

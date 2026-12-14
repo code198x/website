@@ -1,0 +1,243 @@
+---
+/**
+ * A course stage's question: pick one answer, and read why it is right or wrong.
+ *
+ * A deciding question comes from src/courses/<question>/question.ts and
+ * records the stage as passed or skipped, as CourseStage does
+ * (src/lib/course-progress.ts). It is passed only by the right answer first
+ * time: with four choices, trying each in turn would otherwise always pass.
+ * So the file gives several versions. A wrong answer locks the version on
+ * screen, says why, and offers a fresh one to pass on. There is no "Show me":
+ * a wrong answer already explains itself. The version
+ * a learner is due is remembered, so reloading does not bring back one they
+ * have seen answered.
+ *
+ * An opening question comes from opening.ts, opens a coded stage with a
+ * prediction, records nothing and may be answered as often as the learner likes.
+ * Without JavaScript the first version's choices and reasons are on the page.
+ * See the docs repository, specifications/course.md.
+ *
+ * Usage:
+ *   <CourseQuestion course="assembly/pixel-sprites" stage="eight-positions"
+ *     question="sinclair-zx-spectrum/pixel-sprites/eight-positions" />
+ *   <CourseQuestion course="assembly/pixel-sprites" stage="find-a-pixel"
+ *     question="sinclair-zx-spectrum/pixel-sprites/find-a-pixel" opening />
+ */
+import BitCells from './BitCells.astro';
+import '../styles/course.css';
+import { decidingProblems, problems, versionsOf, type Question } from '../lib/course-question';
+
+interface Props {
+  /** The course's skill-tree production id, such as `assembly/pixel-sprites`. */
+  course: string;
+  /** The stage's stable id, from the course brief. */
+  stage: string;
+  /** The folder under src/courses/ holding the question. */
+  question: string;
+  /** An opening question: it does not decide whether the stage is passed. */
+  opening?: boolean;
+  /** The next stage's address, if there is one. */
+  next?: string;
+}
+
+const { course, stage, question, opening = false, next } = Astro.props;
+const modules = import.meta.glob<{ default: Question | Question[] }>(['../courses/**/question.ts', '../courses/**/opening.ts'], { eager: true });
+const file = `../courses/${question}/${opening ? 'opening' : 'question'}.ts`;
+const asked = modules[file]?.default;
+if (!asked) throw new Error(`CourseQuestion: no ${opening ? 'opening' : 'question'}.ts in src/courses/${question}`);
+if (opening && Array.isArray(asked)) throw new Error(`CourseQuestion: src/courses/${question}/opening.ts must be one question`);
+const faults = opening ? problems(asked as Question) : decidingProblems(asked);
+if (faults.length) throw new Error(`CourseQuestion: src/courses/${question}: ${faults.join('; ')}`);
+const versions = versionsOf(asked);
+const name = `${course}/${stage}/${opening ? 'opening' : 'question'}`.replace(/[^a-z0-9]+/gi, '-');
+---
+
+<section class="course-question" data-course={course} data-stage={stage} data-opening={opening ? '' : undefined} data-next={next}>
+  {versions.map((version, place) => (
+    <div class="course-question-version" data-version={place} hidden={place > 0}>
+      <fieldset>
+        <legend>{version.prompt}</legend>
+        {version.choices.map((choice) => (
+          <label class="course-question-choice">
+            <input type="radio" name={`${name}-${place}`} value={choice.id} data-right={choice.right ? '' : undefined} />
+            {choice.bits
+              ? <span class="course-question-bits"><BitCells bits={choice.text} /><code>{choice.text}</code></span>
+              : <span>{choice.text}</span>}
+          </label>
+        ))}
+      </fieldset>
+      {/* Each choice's reason. The script shows the one for the answer picked; without it they are all readable. */}
+      <dl class="course-question-reasons">
+        {version.choices.map((choice) => (
+          <div data-choice={choice.id}>
+            <dt>{choice.text}</dt>
+            <dd>{choice.why}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  ))}
+
+  <div class="course-question-controls">
+    <button type="button" class="course-question-check course-lead control">Check my answer</button>
+    {!opening && <button type="button" class="course-question-another control" hidden>Try another question</button>}
+    {!opening && <button type="button" class="course-question-move control">{next ? 'Move on' : 'Skip this stage'}</button>}
+  </div>
+  {!opening && <p class="course-question-rule">To pass, get it right first time. Get one wrong and you'll see why, then get a fresh question.</p>}
+
+  <div class="course-question-result course-result" role="status" aria-live="polite" hidden>
+    <p class="course-question-verdict"></p>
+  </div>
+</section>
+
+<script>
+  import { PROGRESS_EVENT, QUESTIONS_KEY, pageProgress, type StageState } from '../lib/course-progress';
+
+  /** Which version each deciding question is due to show next, by course and stage. */
+  const DUE_KEY = QUESTIONS_KEY;
+  function due(): Record<string, number> {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(DUE_KEY) ?? '{}');
+      return saved && typeof saved === 'object' ? (saved as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  }
+  function setDue(key: string, version: number) {
+    try {
+      localStorage.setItem(DUE_KEY, JSON.stringify({ ...due(), [key]: version }));
+    } catch {
+      // Blocked storage: the next version is still offered on this visit.
+    }
+  }
+
+  function initialiseQuestions() {
+    const progress = pageProgress();
+    for (const root of document.querySelectorAll<HTMLElement>('.course-question:not([data-ready])')) {
+      const { course = '', stage = '', next } = root.dataset;
+      const opening = 'opening' in root.dataset;
+      const key = `${course}/${stage}`;
+      const versions = [...root.querySelectorAll<HTMLElement>('.course-question-version')];
+      const result = root.querySelector<HTMLElement>('.course-question-result')!;
+      const verdict = root.querySelector<HTMLElement>('.course-question-verdict')!;
+      const another = root.querySelector<HTMLButtonElement>('.course-question-another');
+      // With the script running, a reason is shown only for the answer picked.
+      for (const reasons of root.querySelectorAll<HTMLElement>('.course-question-reasons')) reasons.hidden = true;
+
+      let current = 0;
+      // A deciding version is spent once it has been answered: it can no longer be passed.
+      let spent = false;
+      const choices = () => [...versions[current].querySelectorAll<HTMLInputElement>('input[type=radio]')];
+      const why = (id: string) => versions[current].querySelector(`[data-choice="${CSS.escape(id)}"] dd`)?.textContent ?? '';
+      const present = (version: number) => {
+        current = ((version % versions.length) + versions.length) % versions.length;
+        versions.forEach((element, place) => (element.hidden = place !== current));
+        for (const choice of choices()) {
+          choice.checked = false;
+          choice.disabled = false;
+        }
+        spent = false;
+        result.hidden = true;
+        if (another) another.hidden = true;
+      };
+      const record = (state: StageState) => {
+        if (opening) return;
+        progress.record(course, stage, state);
+        document.dispatchEvent(new Event(PROGRESS_EVENT));
+      };
+      const say = (text: string, outcome: 'passed' | 'failed') => {
+        verdict.textContent = text;
+        result.dataset.outcome = outcome;
+        result.hidden = false;
+      };
+      /** Locks the version on screen and lines up a fresh one, now and after a reload. */
+      const spend = () => {
+        if (opening) return;
+        spent = true;
+        for (const choice of choices()) choice.disabled = true;
+        setDue(key, (current + 1) % versions.length);
+        if (another) another.hidden = false;
+      };
+
+      // Passed: the way on leads, and with nowhere to go on to there is nothing to skip.
+      const move = root.querySelector<HTMLButtonElement>('.course-question-move');
+      const lead = () => {
+        if (opening) return;
+        const passed = progress.stage(course, stage) === 'passed';
+        root.dataset.state = passed ? 'passed' : '';
+        if (!move) return;
+        move.textContent = passed ? 'Next stage' : next ? 'Move on' : 'Skip this stage';
+        move.classList.toggle('course-lead', passed);
+        move.hidden = passed && !next;
+      };
+      document.addEventListener(PROGRESS_EVENT, lead);
+      lead();
+
+      if (!opening) present(due()[key] ?? 0);
+      root.dataset.ready = '';
+
+      root.querySelector('.course-question-check')!.addEventListener('click', () => {
+        if (spent) return;
+        const picked = choices().find((choice) => choice.checked);
+        if (!picked) return say('Pick one of the answers first.', 'failed');
+        const right = 'right' in picked.dataset;
+        if (right) {
+          say(`Yes. ${why(picked.value)}`, 'passed');
+          record('passed');
+          if (!opening) {
+            spent = true;
+            for (const choice of choices()) choice.disabled = true;
+          }
+        } else {
+          say(`Not quite. ${why(picked.value)}${opening ? '' : ' Try another question to pass.'}`, 'failed');
+          spend();
+        }
+      });
+      another?.addEventListener('click', () => {
+        present(current + 1);
+        choices()[0]?.focus();
+      });
+      root.querySelector('.course-question-move')?.addEventListener('click', () => {
+        if (!progress.stage(course, stage)) record('skipped');
+        if (next) window.location.assign(next);
+      });
+    }
+  }
+  initialiseQuestions();
+  document.addEventListener('astro:page-load', initialiseQuestions);
+</script>
+
+<style>@layer blocks {
+  .course-question { margin: 1.5rem 0; display: grid; gap: 12px; }
+  .course-question-version { display: grid; gap: 12px; }
+  .course-question-version[hidden] { display: none; }
+  /* No border on the fieldset: a prompt long enough to wrap would cut through it. */
+  .course-question fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+  .course-question legend { padding: 0; margin-bottom: 12px; color: var(--h-ink); font: 600 1.25rem/1.5 var(--h-font-ui); text-wrap: pretty; }
+  /* Each choice is a whole row to press, and the chosen one is plain to see. */
+  .course-question-choice {
+    display: flex; gap: 12px; align-items: baseline; min-height: 48px; box-sizing: border-box; padding: 12px 16px;
+    border: 1px solid var(--h-line); background: var(--h-page); cursor: pointer; font: 1.0625rem/1.5 var(--h-font-ui);
+  }
+  .course-question-choice:hover { border-color: var(--h-ink-muted); }
+  .course-question-choice:has(input:checked) { border-color: var(--h-ink); box-shadow: inset 0 0 0 1px var(--h-ink); }
+  .course-question-choice:has(input:disabled) { cursor: default; }
+  .course-question-choice:has(input:focus-visible) { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .course-question-choice input { accent-color: var(--h-ink); flex: none; }
+  .course-question-choice span { font-variant-numeric: tabular-nums; }
+  .course-question-choice { align-items: center; }
+  .course-question-bits { display: grid; gap: 4px; --bit: 16px; }
+  .course-question-bits code { color: var(--h-ink-muted); font: 0.875rem/1.3 var(--h-font-mono); font-variant-ligatures: none; }
+  .course-question-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .course-question-controls [hidden] { display: none; }
+  .course-question-rule { margin: 0; color: var(--h-ink-muted); font-size: 0.9rem; }
+  .course-question-reasons { padding: 16px 20px; border: 1px solid var(--h-ink-muted); background: var(--h-page); margin: 0; font: 1.0625rem/1.55 var(--h-font-ui); }
+  .course-question-reasons[hidden] { display: none; }
+  .course-question[data-state='passed'] .course-question-check { border-color: var(--h-line); background: var(--h-page); color: var(--h-ink); font-weight: 400; }
+  /* A guess before the lesson gets a quieter panel than the stage's own task. */
+  .course-question[data-opening] { padding: 24px; border: 1px solid var(--h-line); background: var(--h-ground); }
+  .course-question-reasons { display: grid; gap: 8px; }
+  .course-question-reasons dt { font-weight: 600; }
+  .course-question-reasons dd { margin: 0; }
+}
+</style>

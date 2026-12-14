@@ -21,7 +21,7 @@
  * The affected pages never reached DOMContentLoaded. Spans cost more
  * elements and no script, and they print.
  */
-import { createHighlighter, bundledLanguages, type Highlighter, type ThemeRegistration } from 'shiki';
+import { createHighlighter, bundledLanguages, type Highlighter } from 'shiki';
 import asmLang from 'shiki/langs/asm.mjs';
 import basicGrammar from '../syntax/basic.tmLanguage.json';
 import asm6502Grammar from '../syntax/6502.tmLanguage.json';
@@ -33,36 +33,9 @@ import z80Grammar from '../syntax/z80.tmLanguage.json';
 import m68kGrammar from '../syntax/m68k.tmLanguage.json';
 import forthGrammar from '../syntax/forth.tmLanguage.json';
 
-export type Role = 'kw' | 'str' | 'num' | 'c' | 'ln';
+import { houseTheme, roleOf, ROLE_THEME, type Role } from './syntax-roles';
+export type { Role };
 export interface Token { role?: Role; text: string }
-
-/* Sentinels: never rendered, only read back. */
-const SENTINEL: Record<string, Role | undefined> = {
-  '#000001': 'c',
-  '#000002': 'str',
-  '#000003': 'num',
-  '#000004': 'kw',
-  '#000005': 'ln',
-};
-
-const houseTheme: ThemeRegistration = {
-  name: 'house-roles',
-  type: 'dark',
-  fg: '#000000',
-  bg: '#ffffff',
-  settings: [
-    { settings: { foreground: '#000000', background: '#ffffff' } },
-    { scope: ['comment', 'punctuation.definition.comment'], settings: { foreground: '#000001' } },
-    { scope: ['string', 'punctuation.definition.string', 'constant.character.escape', 'constant.character'], settings: { foreground: '#000002' } },
-    { scope: ['constant.numeric', 'constant.language'], settings: { foreground: '#000003' } },
-    // A BASIC line number is part of the program, drawn muted as the kit's
-    // `numbers="source"` draws it.
-    { scope: ['constant.numeric.line-number'], settings: { foreground: '#000005' } },
-    { scope: ['keyword', 'storage', 'support.function'], settings: { foreground: '#000004' } },
-    // Operators are punctuation to a reader: plain ink.
-    { scope: ['keyword.operator', 'constant.numeric.operator', 'constant.language.operator'], settings: { foreground: '#000000' } },
-  ],
-};
 
 const custom = [
   [basicGrammar, ['basic', 'commodore-basic', 'c64basic']],
@@ -107,11 +80,11 @@ export async function tokenise(code: string, lang = 'text'): Promise<Token[][]> 
   }
   // No time limit: a busy build machine must not leave the end of a long
   // line uncoloured, which would differ from run to run.
-  const { tokens } = hl.codeToTokens(code, { lang: use, theme: 'house-roles', tokenizeTimeLimit: 0 });
+  const { tokens } = hl.codeToTokens(code, { lang: use as keyof typeof bundledLanguages, theme: ROLE_THEME, tokenizeTimeLimit: 0 });
   return tokens.map((line) => {
     const out: Token[] = [];
     for (const t of line) {
-      const role = SENTINEL[(t.color ?? '').toLowerCase()];
+      const role = roleOf(t.color);
       const last = out.at(-1);
       if (last && last.role === role) last.text += t.content;
       else out.push({ role, text: t.content });

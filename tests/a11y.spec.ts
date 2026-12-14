@@ -39,7 +39,10 @@ const PAGES: Record<string, string> = {
   'patterns platform': '/patterns/platform/sinclair-zx-spectrum',
   'commodore-64 landing': '/commodore-64',
   'crash-live': '/crash-live',
-  notfound: '/404',
+  // The 404 page shows one machine per visit, picked at random; ask for each so
+  // neither is left to chance.
+  'notfound spectrum': '/404?machine=zx',
+  'notfound c64': '/404?machine=c64',
   'commodore-amiga landing': '/commodore-amiga',
   'nintendo landing': '/nintendo-entertainment-system',
   'vault detail': '/vault/hardware/sid-chip',
