@@ -3,43 +3,77 @@ import { getCollection, render } from 'astro:content';
 import Layout from '../layouts/Layout.astro';
 import BasicAndRun from '../components/BasicAndRun.astro';
 import DecisionLab from '../components/DecisionLab.astro';
-import { getModules } from '../lib/modules';
+import CourseQuestion from '../components/CourseQuestion.astro';
+import { courseAddress, courses } from '../courses';
+import { getAllGamesEntries, getModules } from '../lib/modules';
 import { getPlatformBySlug } from '../lib/platforms';
-import { unitSlug } from '../lib/units';
+import { getUnitsAvailableCount, unitSlug } from '../lib/units';
 
 export function getStaticPaths() {
-  return ['play', 'build', 'understand'].map(activity => ({params:{activity}}));
+  return ['play', 'learn', 'build', 'understand'].map(activity => ({params:{activity}}));
 }
-const activity = Astro.params.activity as 'play' | 'build' | 'understand';
-const title = {play:'Play',build:'Build',understand:'Understand'}[activity];
+const activity = Astro.params.activity as 'play' | 'learn' | 'build' | 'understand';
+const title = {play:'Play',learn:'Learn',build:'Build',understand:'Understand'}[activity];
 const arcade = await getCollection('arcade');
 const featured = arcade.find(game => game.id === 'safe-cracker')!;
 const {Content: FeaturedGame} = await render(featured);
-const entries = activity === 'play' ? [] : await getCollection('units', ({data}) => Boolean(data.experience));
+const entries = activity === 'play' || activity === 'learn' ? [] : await getCollection('units', ({data}) => Boolean(data.experience));
 const projects = await Promise.all(entries.map(async ({data}) => {
   const {platform,track,moduleSlug,units} = data;
   const game = (await getModules(platform,track)).find(m => m.slug === moduleSlug);
   const machine = await getPlatformBySlug(platform);
   const base = '/systems/'+[platform,track,moduleSlug].join('/')+'/';
   const experience = data.experience!;
-  const prompt = {play:experience.play,build:experience.build,understand:experience.decision?.question ?? experience.ideas[0]?.[2]};
+  const prompt = activity === 'build' ? experience.build : experience.decision?.question ?? experience.ideas[0]?.[2];
   return {base,name:game?.name ?? moduleSlug,image:game?.thumbnail,system:machine?.data.shortName ?? platform,
-    prompt:prompt[activity],experience,final:base+unitSlug(units.at(-1)! )+'/'};
+    prompt,experience,final:base+unitSlug(units.at(-1)! )+'/'};
 }));
 projects.sort((a,b)=>a.name.localeCompare(b.name));
-const safe = projects.find(p=>p.base==='/systems/commodore-64/basic/safe-cracker/')!;
+const safe = projects.find(p=>p.base==='/systems/commodore-64/basic/safe-cracker/');
+/* Learn lists what the catalogue publishes: each course, then the module that opens each language. */
+const LANGUAGE: Record<string, string> = {assembly:'assembly',basic:'BASIC',amos:'AMOS',blitz:'Blitz BASIC 2',machine:'the machine'};
+const courseCards: {name:string,image?:string,label:string,prompt:string,href:string}[] = [];
+const openings: {name:string,label:string,prompt:string,href:string,order:number}[] = [];
+if (activity === 'learn') for (const {data} of await getAllGamesEntries()) {
+  if (!data.platform || !data.track) continue;
+  const machine = await getPlatformBySlug(data.platform);
+  const system = machine?.data.shortName ?? data.platform;
+  const opening = data.modules.find(module => module.kind === 'teaching');
+  for (const module of data.modules) {
+    if (module.status !== 'complete') continue;
+    const key = [data.platform,data.track,module.slug].join('/');
+    const label = system+' · '+LANGUAGE[data.track];
+    if (module.kind === 'course') {
+      const course = courses[key as keyof typeof courses];
+      if (!course) throw new Error('Learn lists '+key+', which src/courses/index.ts does not have');
+      const minutes = course.stages.reduce((total,stage)=>total+stage.minutes,0);
+      courseCards.push({name:module.name,image:module.thumbnail,label:label+' · '+course.stages.length+' stages · about '+minutes+' minutes',prompt:module.tagline,href:courseAddress(key)});
+    } else if (module === opening) {
+      const lessons = await getUnitsAvailableCount(data.platform,data.track,module.slug);
+      if (lessons) openings.push({name:system+' '+LANGUAGE[data.track],label:module.name+' · '+lessons+' lessons',prompt:module.tagline,href:'/systems/'+key+'/',order:machine?.data.navOrder ?? 99});
+    }
+  }
+}
+// BASIC comes before assembly on a machine that has both; neither requires the other.
+const basicFirst = (href: string) => href.includes('/basic/') ? 0 : 1;
+openings.sort((a,b)=>a.order-b.order || basicFirst(a.href)-basicFirst(b.href));
+// The machine's briefing assumes nothing, so it leads.
+courseCards.sort((a,b)=>Number(b.href.includes('/machine/'))-Number(a.href.includes('/machine/')));
+const briefing = '/systems/sinclair-zx-spectrum/machine/meet-the-machine/';
 const cards = activity === 'play'
   ? arcade.filter(game => game.id !== featured.id).sort((a,b)=>a.data.title.localeCompare(b.data.title)).map(({id,data}) => ({
       name:data.title, image:data.image, label:data.machine, prompt:data.invitation, href:'/play/'+id+'/'
     }))
+  : activity === 'learn' ? courseCards
   : projects.filter(p=>activity==='build'||p!==safe).map(p=>({
       name:p.name,image:p.image,label:p.system+' · '+p.experience.language,prompt:p.prompt,href:p.base+'#'+activity
     }));
 const greeting = '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/';
 const more = {
   play: [['Try a first session','/try/'],['Explore a machine','/systems/'],['Demoscene','/demoscene/']],
-  build: [['My progress','/progress/'],['Curriculum map','/curriculum/'],['Start here','/start-here/']],
-  understand: [['Foundations','/foundations/'],['The Craft','/craft/'],['From the Metal','/from-the-metal/'],['About Code198x','/about/']],
+  learn: [['Foundations','/foundations/'],['The Craft','/craft/'],['My progress','/progress/'],['Curriculum map','/curriculum/']],
+  build: [['Pattern Library','/patterns/'],['Setup guide','/setup/'],['Start here','/start-here/']],
+  understand: [['From the Metal','/from-the-metal/'],['The Vault','/vault/'],['Timeline','/timeline/'],['About Code198x','/about/']],
 }[activity];
 ---
 <Layout title={title}>
@@ -56,6 +90,17 @@ const more = {
         </div>
         <img src={featured.data.image} alt="The safe opens with two guesses left." width="416" height="312" />
       </>}
+      {activity==='learn' && <>
+        <div>
+          <h2>Two colours. One square.</h2>
+          <p>A ZX Spectrum divides its picture into squares, eight pixels by eight. Each square can show just two colours.</p>
+          <img src="/images/learning/colour-clash.png" alt="A white ghost meets a red brick wall, drawn twice. Where they share a square, either the bricks turn white or the ghost turns red." width="1076" height="446" />
+          <p>The ghost is white and the wall is red. Where they share a square, one of them has to change. Now try the question.</p>
+          <a href={briefing+'two-colours-per-square/'}>Read the whole stage →</a>
+          <a href={briefing}>See all of Meet the Machine →</a>
+        </div>
+        <CourseQuestion course="machine/meet-the-machine" stage="two-colours-per-square" question="sinclair-zx-spectrum/meet-the-machine/two-colours-per-square" next={briefing+'one-bit-of-sound/'} />
+      </>}
       {activity==='build' && <>
         <div>
           <h2>Make the Spectrum say hello.</h2>
@@ -66,7 +111,7 @@ const more = {
         </div>
         <BasicAndRun src="sinclair-zx-spectrum/basic/meet-basic/opening/unit-01/steps/step-04.bas" name="greeting" />
       </>}
-      {activity==='understand' && <>
+      {activity==='understand' && safe && <>
         <div>
           <h2>Two rules. Which wins?</h2>
           <p>In Safe Cracker, a correct answer opens the safe. Running out of guesses locks it. Try making both things happen at once.</p>
@@ -77,7 +122,7 @@ const more = {
       </>}
     </section>
     <nav aria-label="More ways in">{more.map(([label,href])=><a href={href}>{label}</a>)}</nav>
-    <h2>{{play:'Choose another game',build:'Build a game',understand:'Follow a question'}[activity]}</h2>
+    <h2>{{play:'Choose another game',learn:'Take a short course',build:'Build a game',understand:'Follow a question'}[activity]}</h2>
     <div class="games">
       {cards.map(p=>
         <a href={p.href}>
@@ -85,6 +130,15 @@ const more = {
           <div><strong>{p.name}</strong><span>{p.label}</span>{p.prompt}</div>
         </a>)}
     </div>
+    {activity==='learn' && <>
+      <h2 class="second">Begin a language</h2>
+      <div class="games openings">
+        {openings.map(p=>
+          <a href={p.href}>
+            <div><strong>{p.name}</strong><span>{p.label}</span>{p.prompt}</div>
+          </a>)}
+      </div>
+    </>}
   </div>
 </Layout>
 <style>
@@ -100,6 +154,8 @@ const more = {
   nav {display:flex;gap:.25rem 2rem;flex-wrap:wrap;border-block:1px solid var(--h-line);padding-block:.75rem;margin:2rem 0}
   .games {margin-top:1.5rem}
   .games a {display:grid;grid-template-columns:36% 1fr;gap:1rem;align-items:center;color:inherit;font-weight:400;text-decoration:none;border-top:1px solid var(--h-line);padding:1rem 0}
+  .games.openings a {grid-template-columns:minmax(0,1fr);align-items:start}
+  .second {margin-top:3rem}
   strong {font-size:1.75rem;text-decoration:underline;color:var(--h-spot-ink)}
   span {display:block;font-size:.95rem;margin:.4rem 0}
   @media(max-width:850px){.opening,.games{grid-template-columns:minmax(0,1fr);gap:1rem}}
