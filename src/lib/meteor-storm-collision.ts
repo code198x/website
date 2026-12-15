@@ -25,7 +25,7 @@ export const rock = pixels(rockRows);
 export const shipBox = bounds(ship);
 export const rockBox = bounds(rock);
 export const walk = [[10, -1], [11, -1], [11, 0], [11, 1]] as const;
-export const limits = { x: [-26, 26], y: [-20, 16] } as const;
+export const limits = { x: [-20, 20], y: [-14, 14] } as const;
 const shipY = 160;
 const reach = 12;
 const nose = 7;
@@ -36,6 +36,15 @@ const bottom = 172 - shipY;
 export const gameZones = [
   { left: 1 - nose, right: nose - 1, top, bottom: wing - 1 },
   { left: 1 - reach, right: reach - 1, top: wing, bottom: bottom - 1 },
+];
+
+// The same rule drawn as boxes, one in the rock and two in the ship, so a
+// picture can show it where the sprites are. An overlap with either ship box
+// is a hit at exactly the offsets gameZones gives (see the test).
+export const gameRockBox: Bounds = { left: 6, top: 2, right: 17, bottom: 6 };
+export const gameShipBoxes: readonly Bounds[] = [
+  { left: 11, top: 0, right: 12, bottom: 5 },
+  { left: 6, top: 6, right: 17, bottom: 13 },
 ];
 
 const shipPixels = new Set(ship.map(([x, y]) => `${x},${y}`));

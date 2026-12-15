@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspect, walk } from './meteor-storm-collision';
+import { gameRockBox, gameShipBoxes, inspect, walk } from './meteor-storm-collision';
 
 describe('Meteor Storm collision walkthrough', () => {
   it('gives a witness for every pair of rules on a one-pixel path', () => {
@@ -17,6 +17,14 @@ describe('Meteor Storm collision walkthrough', () => {
       const [x, y] = walk[i]!;
       const [prevX, prevY] = walk[i - 1]!;
       expect(Math.abs(x - prevX) + Math.abs(y - prevY)).toBe(1);
+    }
+  });
+
+  it('draws the game rule as boxes that hit at the same offsets', () => {
+    for (let x = -40; x <= 40; x++) for (let y = -40; y <= 40; y++) {
+      const overlap = gameShipBoxes.some(s => gameRockBox.left + x <= s.right && gameRockBox.right + x >= s.left
+        && gameRockBox.top + y <= s.bottom && gameRockBox.bottom + y >= s.top);
+      expect(overlap, `offset ${x}, ${y}`).toBe(inspect(x, y).game);
     }
   });
 
