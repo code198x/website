@@ -11,9 +11,9 @@ test('stepping the rock shows every way the three rules disagree', async ({ page
   const scene = await open(page);
   const verdicts = scene.locator('.verdict');
   const next = scene.locator('[data-next]');
-  // Bounding boxes, smaller boxes, shared pixels.
+  // Bounding boxes, the game's rule, shared pixels.
   await expect(verdicts).toHaveText(['Hit', 'Miss', 'Hit']);
-  for (const expected of [['Hit', 'Miss', 'Miss'], ['Hit', 'Hit', 'Miss'], ['Hit', 'Hit', 'Hit']]) {
+  for (const expected of [['Hit', 'Miss', 'Miss'], ['Hit', 'Hit', 'Hit'], ['Hit', 'Hit', 'Miss']]) {
     await next.click();
     await expect(verdicts).toHaveText(expected);
   }
@@ -35,13 +35,13 @@ test('the rock can be dragged clear of the ship, and nudged by key and by button
   await expect(scene.locator('.verdict')).toHaveText(['Miss', 'Miss', 'Miss']);
 
   await scene.locator('[data-next]').click();
-  await expect(rock).toHaveAttribute('transform', 'translate(10 -1)');
+  await expect(rock).toHaveAttribute('transform', 'translate(11 -7)');
   await scene.locator('svg').focus();
   await page.keyboard.press('ArrowRight');
-  await expect(rock).toHaveAttribute('transform', 'translate(11 -1)');
+  await expect(rock).toHaveAttribute('transform', 'translate(12 -7)');
   await scene.getByRole('button', { name: 'Down' }).click();
-  await expect(rock).toHaveAttribute('transform', 'translate(11 0)');
-  await expect(scene.locator('[data-result]')).toHaveText('Bounding boxes: Hit. Smaller boxes: Hit. Shared pixels: Miss.');
+  await expect(rock).toHaveAttribute('transform', 'translate(12 -6)');
+  await expect(scene.locator('[data-result]')).toHaveText('Bounding boxes: Hit. The game’s rule: Hit. Shared pixels: Hit.');
 });
 
 test('choosing a rule draws that rule alone, and choosing it again clears it', async ({ page }) => {
