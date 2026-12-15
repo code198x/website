@@ -1,0 +1,199 @@
+---
+title: "Sound Effects Over Music"
+summary: "Let an effect take a channel from the song for a few frames while the music underneath keeps counting, so it comes back on the right note."
+platform: "nintendo-nes"
+category: "audio"
+difficulty: "advanced"
+tags: ["apu", "music", "sound-driver", "priority", "audio"]
+evolution:
+  previous: "music-engine"
+  next: null
+related:
+  patterns: ["sound-effects", "music-engine", "priority-arbiter", "nmi-game-loop"]
+  vault: ["apu", "nintendo-nes"]
+---
+
+import CodeFromFile from '@components/CodeFromFile.astro';
+import Sources from '@components/Sources.astro';
+
+**Code status: assembled and emulator-executed.** NTSC NES, NROM, rendering off, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/1691f3aa81533b50fea2ae538074bdacbb2dc065/nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/verification/evidence/results.json) identify the tested sources, programs, tools and observations. They establish the stated cases on that configuration; original-hardware checks and listening are separate.
+
+The NES has five sound channels and a song usually wants most of them. When the player fires, the shot needs a channel *now*. This pattern lets an effect borrow a channel from the music for a few frames. The music on that channel keeps counting underneath, so when the effect ends the song carries on at the right note, in step with the other channels.
+
+<p>The working driver: A is pressed after frames 60 and 200</p>
+<audio controls preload="none" aria-label="NES song with two sound effects over it, working driver" src="/audio/patterns/nintendo-nes/assembly/sfx-over-music/demo.wav"><a href="/audio/patterns/nintendo-nes/assembly/sfx-over-music/demo.wav">Download the working recording (WAV)</a></audio>
+
+<p>The same presses with the music paused under the effect (a deliberate mistake, below)</p>
+<audio controls preload="none" aria-label="NES song with two sound effects, music paused under each effect" src="/audio/patterns/nintendo-nes/assembly/sfx-over-music/wrong-paused.wav"><a href="/audio/patterns/nintendo-nes/assembly/sfx-over-music/wrong-paused.wav">Download the paused-music recording (WAV)</a></audio>
+
+Both were recorded from Emu198x running the programs below; nothing else was mixed in.
+
+## The problem
+
+A [sound effect](/patterns/nintendo-nes/assembly/audio/sound-effects/) written straight to the APU replaces whatever the song had on that channel. Then the song's next write to the channel can cut the effect off. Or the effect can leave the channel's volume, duty or pitch wrong for the music. And if the driver stops the song's channel while the effect plays, that channel falls behind the others.
+
+There are two common answers:
+
+- **Dedicate a channel to effects.** The song never uses it, so nothing has to be shared, but on a five-channel machine it costs a fifth of the music.
+- **Let effects interrupt a music channel.** The song keeps the channel the rest of the time. This is what this pattern does.
+
+## The idea: streams, a shadow and an order
+
+Music and effects are both **streams**: a list of note data with its own position, frame counter and volume. This demo has four: lead on pulse 1, harmony on pulse 2, bass on the triangle, and one effect stream.
+
+Each frame, every active stream advances one frame. Then it writes the register values it wants into a RAM copy of the APU's registers, the **shadow**. Streams write in number order and the effect stream comes last. On a shared channel the effect's values overwrite the music's, and the shadow is copied to the APU once at the end.
+
+Three rules make the music return cleanly:
+
+1. **Every stream advances every frame**, including a music stream whose channel an effect is holding. It keeps its note, its countdown and its volume decay, but its writes are overwritten.
+2. **Every music stream writes its whole state every frame**: volume, duty and pitch, not just the parts that changed on a new note. In the frame the effect ends, the music's values for that frame reach the APU with nothing else to undo.
+3. **A channel nobody claims is switched off.** The shadow starts each frame silent, so an effect on an otherwise unused channel ends cleanly too.
+
+This is the stream model in MetalSlime's Nerdy Nights sound tutorials, and the rule Cadaver gives for C64 music routines: keep the music's timing and sequence position running while an effect holds a voice. The code here is new; the sources are listed at the end.
+
+## The priority policy
+
+Everything about priority lives in `sound_frame`. Call it once a frame; the demo calls it from NMI.
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/sound-frame.inc" lang="6502" title="sound-frame.inc: every stream ticks; the effect writes last" />
+
+The order is the policy. Stream 3 is the effect stream (`SFX_STREAM`), so its `stream_to_shadow` runs after the harmony's in the same frame. Nothing compares priorities or checks which channel the effect is using.
+
+## Use it in a project
+
+Include the driver, the policy and your data. The demo's `demo.asm` is just this list:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/demo.asm" lang="6502" title="demo.asm: what to include" />
+
+| Routine | When to call it | Inputs |
+|---|---|---|
+| `sound_init` | Once, after reset | None |
+| `music_start` | To start the song | `song_streams`: one header address per music stream |
+| `sound_frame` | Once a frame | None |
+| `sfx_play` | Between frames, never while `sound_frame` runs | A = effect number in `sfx_table` |
+
+The driver owns pulse 1, pulse 2 and the triangle (`$4000`–`$400B`). `sound_init` writes `$07` to `$4015`, which also switches noise and DMC off, and sets both sweep units to `$08`: sweep off, with negate set so that low notes are not muted. After that the driver never touches noise, DMC or the frame counter (`$4017`); if your game uses them, share one copy of the `$4015` value between your sound routines. All four change A, X, Y and the flags. If you call `sound_frame` from NMI, save the registers there, as `caller.inc` does.
+
+State costs 3 zero-page bytes and 56 bytes of other RAM. The driver code is 397 bytes, the period table 120, `sound_frame` 29. The demo's song and effect take 162 bytes. These are assembled sizes from Asm198x's symbol table.
+
+A new `sfx_play` replaces an effect that is still playing. `sfx_play` and `sound_frame` share the zero-page pointer `snd_ptr`, so `sound_frame` must not interrupt `sfx_play`. The demo calls it from the main loop straight after each frame's NMI, when the next NMI is most of a frame away. Calling it from the NMI handler, before or after `sound_frame`, also works.
+
+## Streams and their data
+
+Each stream starts from a five-byte header: the channel, the register-0 value a note starts with (duty and volume; for the triangle, its linear counter), the lowest volume the note decays to, and the address of its data. The data is a list of bytes:
+
+| Byte | Meaning |
+|---|---|
+| `$00`–`$3B` | Play this note: an index into the period table, C2 to B6 |
+| `$60` (`REST`) | Silence for the current length |
+| `$81`–`$BF` (`LEN+n`) | Later notes last *n* frames |
+| `$C0`–`$CF` (`VOL+v`) | Later notes start at volume *v* |
+| `$FE` (`JUMP`), address | Carry on from another address: a loop |
+| `$FF` (`END`) | The stream stops and frees its channel |
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/sfx-driver.inc" from="; --- Advance stream X by one frame" to="; --- Put stream X's values" lang="6502" title="stream_tick: one frame of one stream" />
+
+Between notes, a stream's volume falls one step a frame to its floor. A new note starts again at the stream's start volume. The effect's notes last one frame each, so it sets its own volume with a `VOL` byte before every note.
+
+The triangle has no volume. Its start value `%10000001` sets the control flag and a linear-counter reload of 1, which keeps the channel running. A rest clears the low bits to give a reload of 0, which stops it. The floor of 15 stops the decay touching the reload value.
+
+## The shadow and the flush
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/sfx-driver.inc" from="; --- Copy the shadow to the APU" to='.segment "CODE"           ; tables' lang="6502" title="apu_flush: copy the shadow once a frame" />
+
+Writing `$4003` or `$4007` restarts that pulse channel's waveform, which can click if it happens every frame. So the flush writes a high byte only when it differs from the last one written. Volume, duty and the low byte of the period are written every frame. They don't restart anything.
+
+When an effect ends on a different high byte, the music's first frame back writes it again. In the custom run described under *Make it your own*, that happened on both returns; in the demo, the effect's last note and the harmony shared a high byte, so it didn't.
+
+## What happens on the shared channel
+
+These are the values pulse 2 held after each frame's flush, read from the CPU's own stores in the verification run. *Reference* is the same program with no button pressed. The harmony is eight frames a note, so frames 57–64 are its eighth note and frame 81 starts its eleventh.
+
+| Frame | Reference: `$4004` `$4006` `$4007` | Working driver | Harmony position, both runs |
+|---:|---|---|---|
+| 60 | `$36` `$52` `$01` (E4, volume 6) | `$36` `$52` `$01` | note 8, 5 frames left |
+| 61 | `$35` `$52` `$01` | `$BF` `$6A` `$00` (C6, volume 15) | note 8, 4 frames left |
+| 62 | `$34` `$52` `$01` | `$BF` `$70` `$00` (B5) | note 8, 3 frames left |
+| 80 | `$33` `$AB` `$01` | `$B1` `$3F` `$01` (F4, volume 1) | note 10, 1 frame left |
+| 81 | `$39` `$52` `$01` (E4, volume 9) | `$39` `$52` `$01` | note 11, 8 frames left |
+| 82 | `$38` `$52` `$01` | `$38` `$52` `$01` | note 11, 7 frames left |
+
+For 20 frames the effect's values reach the APU; the harmony's position never differs from the reference. In frame 81 pulse 2 holds exactly what the reference holds. The second effect, in frames 201–220, ends in the middle of a harmony note. In frame 221, pulse 2 returns to that note at volume 5, the level the reference has decayed to by then.
+
+The check compares every frame of the run, not only these rows. Before the press, all APU writes and stream state are identical to the reference. During each effect, pulse 1 and the triangle match the reference. After each effect, pulse 2 matches it in every frame. The [trace](https://github.com/code198x/code-samples/blob/1691f3aa81533b50fea2ae538074bdacbb2dc065/nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/verification/evidence/trace.csv) lists every store.
+
+## Make it your own
+
+### Put the effect on another channel
+
+The channel is the first byte of the effect's header. `custom.asm` sets it to pulse 1 and changes nothing else:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/custom.asm" lang="6502" title="custom.asm: the effect takes the lead instead" />
+
+Measured result: in frames 61–80 and 201–220, pulse 1 holds the same 20 effect values, and pulse 2 matches the reference in every frame. Pulse 1 matches the reference again from frame 81. Run the check below to confirm a change of your own keeps those properties.
+
+The effect stream can only use a channel the driver flushes: pulse 1, pulse 2 or the triangle. On the triangle, only the on/off part of its volume byte means anything. Noise needs its own flush code and a different period format.
+
+### Design a different effect
+
+Edit the `zap` data in `song.inc`. Keep `LEN+1` for an effect that changes every frame, put `VOL+v` before each note to shape its volume, and finish with `END`. An effect of *n* frames holds its channel for *n* frames; the music returns in the frame its `END` is read.
+
+The driver does not let an effect use a sweep unit. `sound_init` sets both sweeps to `$08` and the flush never writes them, so if an effect switched a sweep on, nothing would switch it off for the music. Pitch slides here are note steps in the data.
+
+### More effects at once
+
+One effect stream means a new effect replaces the old one. For two at once, add a second effect stream after the first and give `sfx_play` a way to choose between them. Order still decides who wins: the higher stream number writes last. Choosing which effect may interrupt which is a separate policy; see [priority arbitration](/patterns/nintendo-nes/assembly/framework/priority-arbiter/). This variation hasn't been built or run.
+
+## Common mistakes and their symptoms
+
+### Pausing the music under the effect
+
+**Deliberately wrong code.** It seems natural to stop the music stream while the effect holds its channel, since its output would be overwritten anyway. This `sound_frame` skips that stream entirely:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/mistakes/paused-music.inc" lang="6502" title="mistakes/paused-music.inc (do not copy)" />
+
+What was measured: the effect still reaches pulse 2 for 20 frames. But the harmony stream stops counting for 21 frames: the 20 effect frames, plus the frame in which the effect reads its `END`. The test that skips it runs before the effect stream does. In frame 81, pulse 2 is silent, because no stream wrote it. From frame 82 the harmony finishes the eighth note it was paused on. It reaches its ninth note in frame 86, when the lead is on its eleventh. After the second effect the harmony trails the reference by 42 frames. A paused stream never catches up.
+
+The fix is the working `sound-frame.inc`: tick every active stream every frame and let the overwrite do the hiding. If you want to save the time spent on music nobody hears, skip only its register writes, never its counting.
+
+### Writing the effect first
+
+**Deliberately wrong code.** Here the loop runs the streams from last to first:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music/mistakes/effect-first.inc" lang="6502" title="mistakes/effect-first.inc (do not copy)" />
+
+What was measured: after each press, the effect stream runs for 20 frames in RAM, but pulse 2's registers match the reference in every frame. The harmony overwrites the effect in the shadow before the flush, so none of the effect reaches the APU. If an effect plays in a debugger's memory view but you can't hear it, check the order. The fix is to write the effect stream last.
+
+The verification also runs the working program's checks against both mistakes, and both are rejected: the paused run in frame 61, the reordered run on its first effect frame.
+
+## Cost
+
+`sound_frame` took 425–1004 CPU cycles per frame in the demo run, from its first instruction to its return, without the 6-cycle `JSR`. That is up to 3.4% of an NTSC frame, about 29,781 cycles. Most frames cost 439 or less. The dearest, 1004, was frame 257, where all three music streams reached their `JUMP` and fetched their first notes again. Effect frames peaked at 928. These are Emu198x measurements of this song and effect, not a worst case for every song.
+
+Each music stream does its full work every frame even while its output is overwritten. That costs a little CPU in exchange for never having to resynchronise anything.
+
+## Run the complete example
+
+Build with [Asm198x](https://github.com/asm198x/asm198x) from the sample folder:
+
+```sh
+make ASM198X=/path/to/asm198x
+```
+
+Load `build/demo.nes` into an NES emulator and press A to fire the zap. Emu198x maps A to the X key. The screen stays black: this program has rendering off. Download the [source folder](https://github.com/code198x/code-samples/tree/1691f3aa81533b50fea2ae538074bdacbb2dc065/nintendo-entertainment-system/patterns/assembly/audio/sfx-over-music) for the song, caller and mistakes.
+
+To repeat the measurements, run `make verify ASM198X=/path/to/asm198x EMU=/path/to/emu198x-nes`. It builds the demo, the custom variant and both mistakes and runs each from reset in Emu198x. It steps the CPU to every store `apu_flush` makes to the APU and reads the value stored, so the trace is what the CPU wrote, not what the shadow says. Each run is compared frame by frame with a run that presses nothing. The expected effect values are worked out from note names in the check, not read from the source.
+
+The retained record used the Asm198x 0.0.94 and Emu198x 0.54.0 (`emu198x-nes`) releases on macOS. The sample repository's CI rebuilds the four programs and compares their bytes with the record. A separate job runs the whole check with the same releases on Ubuntu and requires it to reproduce the record. That establishes this configuration: NTSC, NROM, rendering off. It doesn't establish original hardware, PAL or Dendy timing, other mappers, or how the recordings sound.
+
+## Related
+
+**Patterns:** [Sound Effects](/patterns/nintendo-nes/assembly/audio/sound-effects/), [A Music Engine](/patterns/nintendo-nes/assembly/audio/music-engine/), [Priority arbitration](/patterns/nintendo-nes/assembly/framework/priority-arbiter/), [NMI Game Loop](/patterns/nintendo-nes/assembly/framework/nmi-game-loop/)
+
+**Vault:** [APU](/vault/hardware/apu) | [Nintendo Entertainment System](/vault/systems/nintendo-entertainment-system)
+
+<Sources>
+
+MetalSlime (credited in the compiled Nerdy Nights collection), "Nerdy Nights Sound, Part 5: Sound Data, Pointer Tables, Headers", from a series first posted on the NintendoAge forums in 2009, collected at [nerdy-nights.nes.science](https://nerdy-nights.nes.science/): music and effects as streams with per-stream state, effect streams processed last. Part 6 of the same series: buffering APU writes in RAM and skipping unchanged `$4003`/`$4007` writes. Lasse Öörni (Cadaver), ["Building a musicroutine"](https://cadaver.github.io/rants/music.html), section 2.9 (sound effects), written for the C64: keep the music's timing and sequence position running while an effect holds a voice. NESdev Wiki, [APU Pulse](https://www.nesdev.org/wiki/APU_Pulse) (a `$4003`/`$4007` write restarts the sequencer), [APU Sweep](https://www.nesdev.org/wiki/APU_Sweep) (muting) and [APU Triangle](https://www.nesdev.org/wiki/APU_Triangle) (the control flag and linear counter); these are community hardware research. Values marked as measured come from the sample's verification run in Emu198x, not from hardware.
+
+</Sources>
