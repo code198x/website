@@ -39,14 +39,14 @@ for (const width of [390, 1440, 1920]) {
         await expect(title).toHaveCSS('font-style','italic');
         await expect(title).toHaveCSS('font-weight','900');
       }
-      // Follow the real header link through Astro navigation, not another goto.
+      // Follow a real link through Astro navigation, not another goto: Systems
+      // from the header, Foundations and About from the footer.
       await page.goto('/');
       const toggle=page.locator('.site-header .nav-toggle');
       const mobile=await toggle.isVisible();
-      if(mobile)await toggle.click();
       // Systems opens a panel; its directory link is the way to the page.
-      if(route==='/systems/'){await page.locator(`${mobile?'#site-menu':'.site-header .nav-links'} .systems-toggle`).click();await page.locator(`${mobile?'#systems-panel-menu':'#systems-panel'} a[href="/systems"]`).click();}
-      else await page.locator(`${mobile?'#site-menu':'.site-header .nav-links'} a[href="${route.slice(0,-1)}"]`).click();
+      if(route==='/systems/'){if(mobile)await toggle.click();await page.locator(`${mobile?'#site-menu':'.site-header .nav-links'} .systems-toggle`).click();await page.locator(`${mobile?'#systems-panel-menu':'#systems-panel'} a[href="/systems"]`).click();}
+      else await page.locator(`.footer a[href="${route.slice(0,-1)}"]`).click();
       await expect(page).toHaveURL(new RegExp(route.replace(/\/$/,'')+'/?$'));
       await expect(page.locator('[data-page-frame]:not(.masthead-frame)')).toHaveCount(1);
       await page.evaluate(()=>document.fonts.ready);
