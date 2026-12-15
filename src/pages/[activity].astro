@@ -12,10 +12,13 @@ import { getUnitsAvailableCount, unitSlug } from '../lib/units';
 export function getStaticPaths() {
   return ['play', 'learn', 'build', 'understand'].map(activity => ({params:{activity}}));
 }
+/* One name per machine on these pages, the one people say. */
+const MACHINE: Record<string, string> = {'sinclair-zx-spectrum':'ZX Spectrum','commodore-64':'Commodore 64','commodore-amiga':'Amiga','nintendo-entertainment-system':'NES'};
+const machineName = (slug: string, fallback?: string) => MACHINE[slug] ?? fallback ?? slug;
 const activity = Astro.params.activity as 'play' | 'learn' | 'build' | 'understand';
 const title = {play:'Play',learn:'Learn',build:'Build',understand:'Understand'}[activity];
 const arcade = await getCollection('arcade');
-const featured = arcade.find(game => game.id === 'safe-cracker')!;
+const featured = arcade.find(game => game.id === 'meteor-storm')!;
 const {Content: FeaturedGame} = await render(featured);
 const entries = activity === 'play' || activity === 'learn' ? [] : await getCollection('units', ({data}) => Boolean(data.experience));
 const projects = await Promise.all(entries.map(async ({data}) => {
@@ -25,7 +28,7 @@ const projects = await Promise.all(entries.map(async ({data}) => {
   const base = '/systems/'+[platform,track,moduleSlug].join('/')+'/';
   const experience = data.experience!;
   const prompt = activity === 'build' ? experience.build : experience.decision?.question ?? experience.ideas[0]?.[2];
-  return {base,name:game?.name ?? moduleSlug,image:game?.thumbnail,system:machine?.data.shortName ?? platform,
+  return {base,name:game?.name ?? moduleSlug,image:game?.thumbnail,system:machineName(platform,machine?.data.shortName),
     prompt,experience,final:base+unitSlug(units.at(-1)! )+'/'};
 }));
 projects.sort((a,b)=>a.name.localeCompare(b.name));
@@ -36,7 +39,7 @@ const openings: {name:string,label:string,prompt:string,href:string,order:number
 if (activity === 'learn') for (const {data} of await getAllGamesEntries()) {
   if (!data.platform || !data.track) continue;
   const machine = await getPlatformBySlug(data.platform);
-  const system = machine?.data.shortName ?? data.platform;
+  const system = machineName(data.platform,machine?.data.shortName);
   const opening = data.modules.find(module => module.kind === 'teaching');
   for (const module of data.modules) {
     if (module.status !== 'complete') continue;
@@ -60,8 +63,8 @@ openings.sort((a,b)=>a.order-b.order || basicFirst(a.href)-basicFirst(b.href));
 courseCards.sort((a,b)=>Number(b.href.includes('/machine/'))-Number(a.href.includes('/machine/')));
 const briefing = '/systems/sinclair-zx-spectrum/machine/meet-the-machine/';
 const cards = activity === 'play'
-  ? arcade.filter(game => game.id !== featured.id).sort((a,b)=>a.data.title.localeCompare(b.data.title)).map(({id,data}) => ({
-      name:data.title, image:data.image, label:data.machine, prompt:data.invitation, href:'/play/'+id+'/'
+  ? arcade.filter(game => game.id !== featured.id).sort((a,b)=>Number(Boolean(a.data.needs))-Number(Boolean(b.data.needs)) || a.data.title.localeCompare(b.data.title)).map(({id,data}) => ({
+      name:data.title, image:data.image, label:data.machine+' · '+(data.needs ? 'Needs '+data.needs.what : 'Runs here'), prompt:data.invitation, href:'/play/'+id+'/'
     }))
   : activity === 'learn' ? courseCards
   : projects.map(p=>({
@@ -83,11 +86,10 @@ const more = {
         <div>
           <h2>{featured.data.invitation}</h2>
           <p>{featured.data.controls}</p>
-          <FeaturedGame />
           {featured.data.build && <a href={featured.data.build}>Build {featured.data.title} →</a>}
-          <a href="/systems/commodore-64/basic/safe-cracker/#understand">What if your last guess is right? →</a>
+          <a href="/understand/">When does a near miss count as a hit? →</a>
         </div>
-        <img src={featured.data.image} alt="The safe opens with two guesses left." width="416" height="312" />
+        <div class="featured" style={`--poster:url(${featured.data.image})`}><FeaturedGame /></div>
       </>}
       {activity==='learn' && <>
         <div>
@@ -117,8 +119,9 @@ const more = {
         <div>
           <h2>Did that hit?</h2>
           <p>The rock and the ship share a single pixel. Should the ship explode? Three rules look at the same picture, and they don’t agree.</p>
-          <p>Drag the rock, or press <strong>Next</strong> to move it a pixel at a time. Can you make all three say hit? Which rule would you want when it’s your ship?</p>
+          <p>Drag the rock, or press <strong>Next</strong> to move it a pixel at a time. Can you find a hit where nothing touches? Which rule would you want when it’s your ship?</p>
           <a href="/vault/techniques/collision-detection/">See how each rule works →</a>
+          <a href="/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-10/">Build the game’s rule →</a>
           <a href="/play/meteor-storm/">Play Meteor Storm →</a>
         </div>
         <MeteorStormCollision />
@@ -129,6 +132,7 @@ const more = {
       <h2>Never programmed before?</h2>
       <p>Start with Spectrum BASIC. In your first lesson you’ll type a greeting, watch the computer answer and turn it into a program. It runs on this site, with nothing to install.</p>
       <a href={greeting}>Make the Spectrum answer →</a>
+      <p>Rather not pick a machine yet? <a href="/foundations/basics/">The Basics</a> covers instructions, values and input without one.</p>
     </section>}
     <h2>{{play:'Choose another game',learn:'Take a short course',build:'Build a game',understand:'Follow a question'}[activity]}</h2>
     <div class="games">
@@ -157,6 +161,13 @@ const more = {
   .opening,.games {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem;align-items:start}
   .opening > * {min-width:0}
   .opening.understand {grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+  /* Wide enough for the Spectrum at exactly double size inside its panel. */
+  .opening.play {grid-template-columns:minmax(0,1fr) minmax(0,754px)}
+  /* Until the machine starts, its screen shows the game instead of black. */
+  .featured :global(.sandbox-screen) {background:#000 var(--poster) center/100% 100% no-repeat}
+  /* Narrower than the Spectrum's own 352 pixels: smooth it, or whole lines drop out. */
+  @media(max-width:430px){.featured :global(.sandbox-screen) {image-rendering:auto}}
+  .featured :global(.sandbox) {margin-top:0}
   img {max-width:100%;height:auto;image-rendering:pixelated}
   .opening img {justify-self:center}
   p {margin:1rem 0}
@@ -168,11 +179,12 @@ const more = {
   .second {margin-top:3rem}
   .beginner {background:color-mix(in srgb,var(--h-spot-ink) 7%,transparent);border-left:4px solid var(--h-spot-ink);padding:1.5rem;margin:2rem 0 3rem}
   .beginner p {max-width:64ch}
+  .beginner p a {display:inline;padding:0}
   figure {margin:1rem 0}
   /* A diagram, drawn large and shown smaller: smooth scaling keeps its grid lines. */
   figure img {display:block;width:100%;image-rendering:auto}
   figcaption {display:grid;grid-template-columns:1fr 1fr;gap:.5rem;font-weight:600}
   .games strong {font-size:1.75rem;text-decoration:underline;color:var(--h-spot-ink)}
   span {display:block;font-size:.95rem;margin:.4rem 0}
-  @media(max-width:850px){.opening,.opening.understand,.games{grid-template-columns:minmax(0,1fr);gap:1rem}}
+  @media(max-width:850px){.opening,.opening:is(.play,.understand),.games{grid-template-columns:minmax(0,1fr);gap:1rem}}
 </style>

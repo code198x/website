@@ -26,9 +26,13 @@ Learn needs no authoring of its own. It lists every module of kind `course` whos
 
 The page opens on one stage of a published course, with enough explanation beside it to answer the question cold. It records the same pass as the stage's own page. Choose a stage with that property if the opening changes. The stage's first question and the picture beside it describe the same scene, so change them together.
 
+The homepage and Learn both answer “Never programmed before?” with the same first lesson. Change them together.
+
 ## Publish a game before writing lessons
 
 Play lists the arcade collection independently of the curriculum. Add a single MDX file under `src/arcade/`. Its filename determines the stable address `/play/<slug>/`. Supply title, machine, image, invitation and controls. Put the runnable experience in the body. Use a game component that loads the release directly, or reuse an existing staged program with RunIt and RunPanel when that is the intended version.
+
+If the visitor has to supply anything, such as system ROM files, say what and how in `needs`. The card and the game's page then show it before anyone presses Run, and Play lists the game after those that start without extra files. Play and the homepage lead with a game that needs nothing.
 
 Leave out build and understand until their destinations are ready. Each link is optional. Check the game with its actual release files on both desktop and mobile. A screenshot alone does not make a playable release.
 
