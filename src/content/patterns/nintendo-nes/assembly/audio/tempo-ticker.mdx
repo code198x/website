@@ -1,0 +1,183 @@
+---
+title: "A Tempo Ticker"
+summary: "Add a tempo to a running total each frame and treat the carry as a tick. A tune can then play between 4 and 5 frames a row, and a sound effect keeps its own speed."
+platform: "nintendo-nes"
+category: "audio"
+difficulty: "intermediate"
+tags: ["apu", "music", "tempo", "nmi", "sound-driver", "audio"]
+evolution:
+  previous: "music-engine"
+  next: null
+related:
+  patterns: ["music-engine", "rational-tick-divider", "music-command-stream", "nmi-game-loop"]
+  vault: ["apu", "nintendo-nes"]
+---
+
+import CodeFromFile from '@components/CodeFromFile.astro';
+import Sources from '@components/Sources.astro';
+
+**Code status: assembled and emulator-executed.** NTSC NES with NROM and rendering off, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/b4f71cc3cce535ebdf1ea8705e50c62ce1f181fd/nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
+
+## Overview
+
+[A music engine](/patterns/nintendo-nes/assembly/audio/music-engine) counts frames down to the next row. With a countdown of 4, each row lasts 4 frames. With 5, each lasts 5. Nothing lies between them: on an NTSC NES that is a jump from about 15 rows a second to about 12.
+
+A **tempo ticker** fills the gap. Each frame, add the stream's tempo to an 8-bit running total. When the total passes 255, the 6502 sets its carry flag. That carry is a **tick**, and a tick moves the stream on one row. The remainder stays in the total, so the next tick comes a little sooner.
+
+A tempo of `$40` ticks every 4 frames, because 4 × `$40` is `$100`. A tempo of `$39` does not divide `$100`. Its rows last 5, 4, 5, 4 frames, 4.49 on average. Each row is still a whole number of frames, but the average sits between 4 and 5.
+
+Give each stream its own total and tempo, and a sound effect keeps its speed whatever the song is doing.
+
+The technique comes from MetalSlime's Nerdy Nights sound tutorials, cited at the foot of this page. The code here is written for this page.
+
+## Listen
+
+The demonstration plays a 16-row tune on pulse 1. At frame 240 it starts an 8-step effect on pulse 2, which has its own ticker. Each recording is six seconds of emulator output.
+
+<p>Tempo <code>$39</code>: rows of 5, 4, 5, 4 frames</p>
+<audio controls preload="none" aria-label="Tune at tempo $39, rows of 5 and 4 frames, with an effect from frame 240" src="/audio/patterns/nintendo-nes/assembly/tempo-ticker/demo.wav"><a href="/audio/patterns/nintendo-nes/assembly/tempo-ticker/demo.wav">Listen to the tempo $39 recording</a></audio>
+
+<p>Tempo <code>$40</code>: every row 4 frames</p>
+<audio controls preload="none" aria-label="Tune at tempo $40, every row 4 frames, with an effect from frame 240" src="/audio/patterns/nintendo-nes/assembly/tempo-ticker/whole-frame.wav"><a href="/audio/patterns/nintendo-nes/assembly/tempo-ticker/whole-frame.wav">Listen to the tempo $40 recording</a></audio>
+
+## The routine
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/tempo-ticker.inc" lang="ca65" title="tempo-ticker.inc" />
+
+`ticker_step` takes the stream number in **X**. It returns with the **carry set on a tick** and clear otherwise. It changes A and the flags and keeps X and Y.
+
+The caller reserves two arrays with one byte per stream: `ticker_total`, which the routine keeps between frames, and `ticker_tempo`, which the caller sets. A tempo means ticks per 256 frames. Tempo 0 never ticks.
+
+Three details make it work:
+
+- **`CLC` before `ADC`.** `ADC` adds the carry as well. Without `CLC`, a carry left set by the caller would add 1 to the sum. In this demonstration the carry happens to be clear at every call, so deleting the `CLC` changed nothing we measured. Keep it anyway: the routine should not depend on its caller's flags.
+- **`STA` keeps the remainder.** The low 8 bits of the sum are what is left over towards the next tick. Throwing them away would round every row up to a whole number of frames, which is the countdown again.
+- **`STA` and `RTS` leave the carry alone.** The caller can branch on it straight after the `JSR`.
+
+Call it once per frame for each playing stream, and only once. A second call in the same frame adds the tempo twice.
+
+## Ticks, frames and rows
+
+A tempo of *t* ticks *t* times in 256 frames. After 256 frames the total is back where it started, and the pattern of row lengths repeats.
+
+| Tempo | Rows in 256 frames | Row lengths measured (frames) | Rows a second, NTSC |
+|-------|-------------------|-------------------------------|--------------------|
+| `$40` | 64 | 4, 4, 4, 4… | 15.0 |
+| `$39` | 57 | 5, 4, 5, 4… with two 4s together once | 13.4 |
+| `$33` | 51 | 6, then 5s, with one more 6 at row 52 | 12.0 |
+
+The row lengths and counts were read from the running programs. The rows a second are calculated from the NTSC frame rate, 60.1 frames a second with rendering off.
+
+A frame countdown of 4 or 5 gives 15.0 or 12.0 rows a second. `$39` sits between them. Raising the tempo by 1 speeds the tune by about 0.23 rows a second, so you can tune a song's speed in small steps.
+
+The price is unevenness. No row can last 4.49 frames, so some last 4 and some 5. That one-frame wobble is called **jitter**. With rows of 4 or 5 frames it is a difference of about 17 ms.
+
+## Use it in the music engine
+
+The ticker replaces the music engine's `dec mus_timer` / `beq @row` test. In this caller, the NMI calls `sound_frame` once per frame. Each stream asks its own ticker:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/player.inc" from="; --- Once per frame" to=".endif" lang="ca65" title="Each stream asks its own ticker" />
+
+The effect stream is asked only while it plays. Its tempo is `$80`, one step every 2 frames, whatever the tune's tempo.
+
+Starting a stream sets its tempo, clears its total and sounds its first row straight away. The first tick then comes `$100 / tempo` frames later:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/player.inc" from="; --- Start the tune" to="; --- Start the effect" lang="ca65" title="Starting a stream" />
+
+To change tempo mid-song, write a new value to `ticker_tempo`. The total carries on from where it was, so the new tempo applies from the next frame. The recorded checks do not change tempo mid-song.
+
+## The complete program
+
+`player.inc` is a complete NROM program. Reset waits for the PPU, clears zero page, enables pulse 1 and pulse 2, starts the tune and turns on the NMI. The NMI counts frames, calls `sound_frame` and starts the effect on frame 240. Rendering stays off, so the screen is black.
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/player.inc" lang="ca65" title="player.inc" />
+
+Each tempo is a short file that sets two constants and includes the player:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/demo.asm" lang="ca65" title="demo.asm" />
+
+Save the sample folder and build all four programs with `make`, or one with:
+
+```sh
+asm198x --dialect ca65 demo.asm -o demo.nes
+```
+
+Load `demo.nes` in an NES emulator set to NTSC. The program ignores the controller.
+
+The tune's rows retrigger pulse 1 with a decaying envelope, so each row starts a new note. Rows never repeat the previous note, which lets the checks below find each row in the audio by its pitch.
+
+## Make it your own
+
+Change the tune's tempo in one place. `custom.asm` is `demo.asm` with `MUSIC_TEMPO = $33` in place of `$39`:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/custom.asm" lang="ca65" title="custom.asm" />
+
+Measured in the emulator, its first row lasts 6 frames, then rows last 5 frames, with one more 6 at row 52. That makes 51 rows in 256 frames. The effect still steps every 2 frames and still falls silent 16 frames after it starts.
+
+<p>Tempo <code>$33</code></p>
+<audio controls preload="none" aria-label="Tune at tempo $33, rows of 5 frames with an occasional 6" src="/audio/patterns/nintendo-nes/assembly/tempo-ticker/custom.wav"><a href="/audio/patterns/nintendo-nes/assembly/tempo-ticker/custom.wav">Listen to the tempo $33 recording</a></audio>
+
+To confirm a change still works, run the sample's checker. It reads the tempo, the totals and the row after every frame and compares them with the arithmetic, naming the first frame that differs. If you change a tempo, change it in the checker's `CASES` table as well.
+
+Some boundaries to keep in mind:
+
+- **Faster than one row a frame needs another design.** By the same arithmetic, the largest tempo, `$FF`, ticks on 255 of every 256 frames. `ticker_step` reports at most one tick per call, so a stream that must step every frame should skip the ticker.
+- **More streams cost two bytes each.** Add a byte to each array and give the stream a number. Pulse 2, triangle and noise could each have their own.
+- **Note lengths count ticks.** A longer driver gives each note a length in ticks and counts it down on each tick, so the tempo scales every note together. That is a separate counter on top of this routine.
+
+## Common mistake: one ticker for everything
+
+It is tempting to keep one ticker for the whole sound driver and step every stream on its tick. Then the effects play at the song's tempo, and an effect's length changes whenever the song's tempo does.
+
+The deliberately wrong program, `wrong.asm`, uses the same tune at `$39` but replaces `sound_frame` with this:
+
+<CodeFromFile src="nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker/mistakes/one-ticker.inc" lang="ca65" title="Deliberately wrong: one ticker drives both streams" />
+
+Measured in the emulator, the tune is unchanged: its rows tick on exactly the same frames as in the working program. The effect is not. Its steps come 3, 5, 4, 4, 5, 4, 5 and 4 frames apart, always on one of the tune's ticks, and pulse 2 falls silent 34 frames after the effect starts. In the working program the steps are 2 frames apart and pulse 2 falls silent after 16 frames.
+
+<p>Deliberately wrong: one ticker</p>
+<audio controls preload="none" aria-label="Deliberately wrong program: the effect steps on the tune's ticks" src="/audio/patterns/nintendo-nes/assembly/tempo-ticker/wrong.wav"><a href="/audio/patterns/nintendo-nes/assembly/tempo-ticker/wrong.wav">Listen to the deliberately wrong recording</a></audio>
+
+The first wrong step waits for whatever is left of the tune's current row, so its delay depends on when the effect starts. The effect still needs 8 of the tune's ticks to finish, so a slower song makes a longer effect.
+
+The fix is the working `sound_frame` above. Give the effect its own stream number, so it has its own total and tempo, and ask its ticker separately. To confirm the fix, compare the effect's step frames in the two programs: every 2 frames in the working one, on the tune's ticks in the wrong one.
+
+## Trade-offs
+
+| Aspect | Cost |
+|--------|------|
+| CPU | 20 cycles through `RTS`, 26 with the `JSR`, per stream per frame, by the assembler's listing |
+| Memory | 8 bytes of code; 2 bytes of RAM per stream |
+| Limitation | Row lengths vary by one frame; at most one tick per frame |
+
+**When to use:** music whose speed should not be limited to whole frames, and any driver where effects and music run at different speeds.
+
+**When to avoid:** a stream that must change every frame, or music that must line up exactly with frame-counted game events. A countdown keeps every row the same length.
+
+For a rate that is not a fraction of 256, such as 50 updates from 60 frames, keep a remainder against any denominator with a [rational tick divider](/patterns/nintendo-nes/assembly/framework/rational-tick-divider). The ticker is the special case where the denominator is 256 and the carry does the comparison for free. [Dash unit 17](/systems/nintendo-entertainment-system/assembly/dash/unit-17/) builds a scheduler with a retained phase like this inside a complete game.
+
+## PAL machines
+
+The ticker counts frames, not seconds. A PAL NES runs 50 frames a second, so the same tempo plays about 17% slower there. Its CPU clock is also slower, so the NTSC note table plays every note lower. A driver for both needs separate tempos and note tables, or a tempo chosen at start-up. Neither PAL behaviour was run for this page.
+
+## What has been checked
+
+The sample's [source and verification recipe](https://github.com/code198x/code-samples/tree/b4f71cc3cce535ebdf1ea8705e50c62ce1f181fd/nintendo-entertainment-system/patterns/assembly/audio/tempo-ticker) builds four programs with the Asm198x 0.0.94 release. Their tempos are `$39`, `$40`, `$33`, and `$39` with the one-ticker mistake. It runs each in the Emu198x 0.54.0 release on its NTSC model, one frame at a time. After every frame it reads the program's own frame counter, both running totals, both tempos, the tune's row and the effect's step. A model written from the arithmetic predicts that state for every frame, and all of them match. Every frame held exactly one NMI.
+
+The audio is checked separately, without the memory record. The checker finds rows where pulse 1's pitch changes, before the effect starts. Their lengths in frames repeat the row lengths read from memory, in order, and each row's pitch is within 1% of the tune's next note. Each capture's duration matches emulated time within 2 ms. A copy with a deliberately wrong sample-rate header fails that check. Each capture's rows also fail to fit another tempo's record. Two runs gave identical records and captures. cc65's ca65 and ld65 V2.19 built the same four programs byte for byte.
+
+These are emulator observations on one NTSC configuration. Nothing was measured on original hardware or on a PAL machine, and the checks do not judge how the recordings sound.
+
+## Related
+
+**Patterns:** [A Music Engine](/patterns/nintendo-nes/assembly/audio/music-engine), [Divide Ticks Without Losing the Remainder](/patterns/nintendo-nes/assembly/framework/rational-tick-divider), [Sequence Counted Notes and Rests](/patterns/nintendo-nes/assembly/audio/music-command-stream), [NMI Game Loop](/patterns/nintendo-nes/assembly/framework/nmi-game-loop)
+
+**Vault:** [APU](/vault/hardware/apu) | [Nintendo Entertainment System](/vault/systems/nintendo-entertainment-system)
+
+<Sources>
+
+MetalSlime, "Nerdy Nights Sound, Part 6: Tempo, Note Lengths, Buffering and Rests", NintendoAge forums, 2009. Collected with the other Nerdy Nights tutorials at [nerdy-nights.nes.science](https://nerdy-nights.nes.science/#audio_tutorial-6). The tutorial describes the per-stream running total and its carry; this page's code and measurements are our own.
+
+NESdev Wiki: [APU Pulse](https://www.nesdev.org/wiki/APU_Pulse), [APU Envelope](https://www.nesdev.org/wiki/APU_Envelope), [APU Length Counter](https://www.nesdev.org/wiki/APU_Length_Counter) and [APU Sweep](https://www.nesdev.org/wiki/APU_Sweep). These pages are community hardware research. The note table is calculated from the pulse timer formula in [A Square Wave](/patterns/nintendo-nes/assembly/audio/square-wave).
+
+</Sources>
