@@ -3,12 +3,20 @@
  *
  * The editor and the sprite stages take every rule from this package: the
  * palette, the cell grid, the pixel shape, which colours a mask uses, the
- * lint and the encoder. The page only presents them, so it can't disagree
+ * lint, the encoder and the reduction of enlarged art. The page only presents them, so it can't disagree
  * with `build198x image lint` or `build198x image sprite`, and Studio198x can
  * put its own editor over the same package (the family's lesson capabilities
  * decision).
  */
-import init, { encodeSprite, lintImage, LintOptions, spriteProfile, SpriteOptions } from '@build198x/web';
+import init, {
+  descaleImage,
+  DescaleOptions,
+  encodeSprite,
+  lintImage,
+  LintOptions,
+  spriteProfile,
+  SpriteOptions,
+} from '@build198x/web';
 
 /** What `spriteProfile` describes, for one machine's sprite. */
 export interface SpriteProfile {
@@ -109,6 +117,31 @@ export function encode(machine: string, art: Pixels, settings: SpriteSettings = 
     if (settings.paper !== undefined) options.setPaper(settings.paper);
     if (settings.frame) options.setFrame(settings.frame[0], settings.frame[1]);
     return JSON.parse(encodeSprite(machine, art.rgba, art.width, art.height, options)) as Encoded;
+  } finally {
+    options.free();
+  }
+}
+
+/**
+ * What `descale` gives: the art reduced to one pixel per art pixel, or why
+ * it couldn't be. `mixed` means some blocks hold more than one colour, so
+ * the image was resampled rather than enlarged.
+ */
+export type Descaled =
+  | { refused?: undefined; width: number; height: number; scale: [number, number]; mixed_blocks: number; rgba: number[] }
+  | { refused: 'not-whole'; width: number; height: number; size: [number, number] }
+  | { refused: 'not-enlarged'; width: number; height: number }
+  | { refused: 'mixed'; first: Cell; colours: number; blocks: number };
+
+/**
+ * Reduces enlarged art, such as a 400% export, to `size`, as `build198x
+ * image descale --size` does. Each block must hold one colour.
+ */
+export function descale(art: Pixels, size: [number, number]): Descaled {
+  const options = new DescaleOptions();
+  try {
+    options.setSize(size[0], size[1]);
+    return JSON.parse(descaleImage(art.rgba, art.width, art.height, options)) as Descaled;
   } finally {
     options.free();
   }
