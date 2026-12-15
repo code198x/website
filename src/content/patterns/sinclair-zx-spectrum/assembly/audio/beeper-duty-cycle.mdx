@@ -1,0 +1,200 @@
+---
+title: "Beeper Duty Cycle"
+summary: "Set how much of each cycle the 48K beeper spends high, the only control of a one-bit voice's timbre and loudness, and change it over a note from a table."
+platform: "sinclair-zx-spectrum"
+category: "audio"
+difficulty: "intermediate"
+tags: ["beeper", "duty-cycle", "pulse-width", "envelope", "audio"]
+evolution:
+  previous: "beeper-music"
+  next: null
+related:
+  patterns: ["sound-beep", "beeper-music"]
+  vault: ["ula", "sinclair-zx-spectrum"]
+---
+
+import CodeFromFile from '@components/CodeFromFile.astro';
+import AssembleAndRun from '@components/AssembleAndRun.astro';
+import Question from '@components/Question.astro';
+import Sources from '@components/Sources.astro';
+
+**Code status: assembled and emulator-executed.** 48K PAL Spectrum (Issue 3), interrupts disabled during notes, in Emu198x 0.54.0. The [recorded checks](https://github.com/code198x/code-samples/blob/09d07d3478cb7cabf129fb8dcd081f356471c8b2/sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/verification/evidence/results.json) time every speaker write and measure every cycle of the captured audio. They establish the stated cases on that configuration; original-hardware checks are separate.
+
+## One bit, two controls
+
+The Spectrum's speaker is one bit of port `$FE`: up or down. A [beep](/patterns/sinclair-zx-spectrum/assembly/audio/sound-beep) spends equal time in each state. Nothing says it has to. The share of each cycle spent high is the **duty cycle**, or **pulse width**. A 50% wave is a square wave; a 12.5% wave is a short pulse followed by a long gap.
+
+On a one-bit voice the width is the only thing left to change once pitch is set. Blake Troise's study of one-bit music describes what it does. Between 50% and about 10%, changing the width mainly changes the timbre. Below about 5%, the change is heard mainly as a drop in volume. Timbre and loudness move together: a one-bit voice cannot get quieter without changing its tone. A 75% wave and a 25% wave are the same shape upside down, so Troise notes they sound the same.
+
+This entry gives a routine that plays one note at a chosen width, and changes the width over the note from a table: a timbre sweep, or a fade that works as a volume envelope.
+
+<p>The complete demo, captured from Emu198x (under 5 seconds)</p>
+<audio controls preload="none" aria-label="Beeper duty-cycle demo" src="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/demo.wav"><a href="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/demo.wav">Download the demo recording</a></audio>
+
+Every note is the same pitch, about 427 Hz. The recording plays, a fifth of a second apart: 50%, 25%, 12.5%, 6.25%, 3.125% and 1.5625%; then 25% and 75%; then a sweep from 50% down to 9.4%; then a fade that starts at 1.5625%, rises to 6.25% and dies away.
+
+## The routine's contract
+
+Put the border/MIC bits in **A**, a pitch step in **DE** (1–32767) and the address of a width table in **IX**, then `call duty_tone`. Disable maskable interrupts first; an interrupt in the middle of a note stretches one pass and bends the waveform. The routine leaves the interrupt state alone.
+
+A width table holds one byte for each **tick** of about 4.7 ms. Each byte is 1–255, and a 0 ends the note. A width of W keeps the speaker high for W/256 of every cycle: 128 is 50%, 64 is 25%, 16 is 6.25%. When the routine returns, the speaker bit is low and IX points just past the 0, so the next table can follow straight on.
+
+It changes AF, BC, HL and IX. DE, IY and the alternate registers are kept. Like the [beep](/patterns/sinclair-zx-spectrum/assembly/audio/sound-beep), it blocks: the program does nothing else while a note plays.
+
+<CodeFromFile src="sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/duty-tone.inc" lang="z80" />
+
+The routine writes your border/MIC bits into the operand of its own `or 0` instruction, so every write to port `$FE` keeps them. That makes it self-modifying: it must run from RAM.
+
+## How a width becomes a pulse
+
+The routine keeps a 16-bit **phase** in HL. Each pass adds the pitch step in DE, so the phase climbs and wraps round once per cycle of the note. The high byte of the phase, H, works like a hand going round a clock face of 256 positions.
+
+`cp c` compares H with the width in C. While H is below the width the carry flag is set, and `sbc a,a` turns that carry into `$FF`; otherwise it gives `$00`. `and $10` keeps only the speaker bit. So the speaker is high for the first W positions of every turn of the clock and low for the rest. There are no branches, so the pulse costs the same time as the gap.
+
+| Width | Share of the cycle | At pitch 512, high for |
+|---|---|---|
+| 192 | 75% | 96 of 128 passes |
+| 128 | 50% | 64 passes |
+| 64 | 25% | 32 passes |
+| 32 | 12.5% | 16 passes |
+| 16 | 6.25% | 8 passes |
+| 8 | 3.125% | 4 passes |
+| 4 | 1.5625% | 2 passes |
+
+Halving the width halves the pulse. Troise's variable-width generator does the same job by comparing a pitch counter with the period divided by 2, 4 or 8; here the "period" is always 256 phase positions, so the width is the threshold itself.
+
+The pulse can only start or stop at a pass, so its length moves in steps of one pass. At pitch 512 a cycle is 128 passes, and the high byte moves 2 a pass, so only even widths give different pulses. A higher pitch has fewer passes per cycle and coarser steps.
+
+<Question prompt="With DE=512, which widths give the same pulse as a width of 6?">
+
+Width 5 does. H only takes even values, so H is below 5 at 0, 2 and 4, and below 6 at the same three values. Both keep the speaker high for 3 passes, 3/128 of the cycle.
+
+</Question>
+
+## Count the loop
+
+Pitch on the beeper comes from timing, so every pass has to take the same time. Counted from the listing:
+
+| Path | T-states | What it means |
+|---|---|---|
+| One pass, `dt_pass` to `jr nz` | 11 + 4 + 4 + 4 + 7 + 7 + 11 + 4 + 12 = **64** | one write to port `$FE` every 64 T-states, about 54,700 a second |
+| From one OUT to the next across a tick step | 11 + 4 + 7 + 69 + 37 = **128** | exactly two passes |
+
+At 3.5 MHz the pitch in hertz is DE × 3,500,000 / (64 × 65,536), about DE × 0.8345. DE=512 gives 427.25 Hz.
+
+The pass is kept short and even for three reasons, all from utz's tutorial on writing one-bit music routines:
+
+- **Every path takes the same time.** A pass that is sometimes a few T-states longer bends the pitch.
+- **The loop stays well under about 250 T-states.** A slow sound loop makes a high whistle of its own, which utz calls the "parasite tone". At 64 T-states, this loop runs far above hearing.
+- **The loop is a multiple of 8 T-states.** On the 48K, the ULA can hold up a write to port `$FE` while it reads the screen. Keeping the loop a multiple of 8 keeps that delay the same on every pass.
+
+Every 256 passes, the tick step fetches the next width. It can't fit in one pass, so it takes exactly two: the `jr nz` falls through in 7 T-states instead of 12, and the step's 69 T-states bring the next OUT 128 T-states after the last. Its `add hl,de` advances the phase for the pass it stands in for, so the pitch does not drift. The `nop` is there only to make the count come out right. The price is that nothing is written during that second pass: if a pulse was due to start or end there, that edge comes one pass (64 T-states) late.
+
+Keep the routine at `$8000` or above. The 48K's lower 16K of RAM, `$4000`–`$7FFF`, is **contended**: the ULA slows the CPU's access to it while it draws the screen. Michael Martin's experiments with one-bit sound on the Spectrum move timed code above it for the same reason.
+
+## Width tables
+
+These are the demo's tables. Each byte is one tick, about 4.7 ms.
+
+<CodeFromFile src="sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/widths.inc" lang="z80" />
+
+The sweep moves through the range Troise describes as timbre: from 50% down to about 10%. The fade follows his advice for one-bit volume envelopes. It never goes wider than 6.25%, the most he suggests so that a fade changes loudness more than timbre. And it is not a straight line. Troise notes that each halving of the width doubles the change in perceived volume, and suggests a non-linear fade to make up for it. This one slows down as it narrows: the drop from 16 to 8 takes 8 ticks and the drop from 8 to 4 takes 16.
+
+A table costs one byte per 4.7 ms. `ds 48,128` fills 48 bytes with 128, so a held width needs only one line of source.
+
+## Run the complete example
+
+Turn on **Sound**, then assemble and run. The border stays blue. The demo enables the ROM interrupt only for the gaps between notes.
+
+<AssembleAndRun system="sinclair-zx-spectrum" src="sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/demo.asm" dialect="pasmonext" includes={{'duty-tone.inc':'sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/duty-tone.inc','widths.inc':'sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/widths.inc'}} executionHints={false} inspectSymbols={['done']} downloads={true} />
+
+The note list is pairs of words: a pitch step and a table address, ended by a 0. To play your own tune, add pairs.
+
+For local work, save the three maintained files together and run:
+
+```sh
+asm198x --dialect pasmonext --cpu z80 --tapbas demo.asm -o demo.tap
+```
+
+Mount the tape in a 48K Spectrum emulator, enter `LOAD ""` and start playback. The sample's [source and verification recipe](https://github.com/code198x/code-samples/tree/09d07d3478cb7cabf129fb8dcd081f356471c8b2/sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle) includes a Makefile for all four programs on this page and the checker that produced the record.
+
+## What the record shows
+
+The checker stops the emulator at every write to port `$FE` and reads the machine's clock and the value written. That gives each pulse's start and end to the T-state. It then measures the same notes again from the captured audio. Each cycle's duty is its high time divided by its period, from one rising edge to the next.
+
+| Width | Measured at the port | Measured in the audio |
+|---|---|---|
+| 128 (50%) | 50.000% | 49.996% |
+| 64 (25%) | 25.008% | 25.008% |
+| 32 (12.5%) | 12.508% | 12.511% |
+| 16 (6.25%) | 6.258% | 6.263% |
+| 8 (3.125%) | 3.133% | 3.140% |
+| 4 (1.5625%) | 1.571% | 1.579% |
+| 192 (75%) | 75.000% | 75.003% |
+
+These are averages over the 95 whole cycles of each note. Every cycle measures exactly W/256, except that each fixed width below 50% has one cycle whose pulse is one pass wider. That is the tick step landing on the pulse's falling edge, and it accounts for the small excess above. Every tick of the fade matches the model of the routine. One tick of width 12 measures 13.3/256 for the same reason.
+
+Passes measure 64 T-states and tick steps 128, as counted. In nine of the ten notes, one write is delayed by 1 T-state the first time it meets the ULA's I/O contention. Every later write in the note then lands on a free slot, because every gap is a multiple of 8. The pitch measures 427.246 Hz at the port.
+
+## Make it your own
+
+To play at a different pitch, change `PITCH`. The maintained `custom.asm` changes one line of the demo:
+
+```z80
+PITCH   equ     1024            ; about 854 Hz: 64 passes per cycle
+```
+
+Listen to the result:
+
+<audio controls preload="none" aria-label="The demo at twice the pitch" src="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/custom.wav"><a href="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/custom.wav">Download the twice-pitch recording</a></audio>
+
+The pitch measures 854.49 Hz. The fixed widths still measure W/256, because they are all multiples of 4. The fade changes, though. A cycle is now 64 passes, so the pulse moves in steps of 1/64, and the high byte moves 4 a pass. A width that is not a multiple of 4 rounds up: the record shows 14 measuring 16/256, 10 measuring 12/256 and 6 measuring 8/256. To keep fine steps at a high pitch, use widths that are multiples of the step, or accept the coarser fade.
+
+To write your own table, keep each byte between 1 and 255 and end with a 0. Each byte lasts about 4.7 ms. Following Troise, keep a volume-style fade at or below 16 (6.25%); widths between 128 and about 26 (10%) change mainly the timbre. The checker compares every write with a model built from the assembled tables, so it shows whether a changed table plays as written. Its other assertions describe the demo's own tables.
+
+Changing the routine itself is a different job. A longer pass, a second voice or a hold count in the tick step all change the T-state counts. Recount both paths, keep them multiples of 8, and measure the result again.
+
+## Common mistakes
+
+These two programs are **deliberately wrong**. Each is the demo with one line changed. Use `duty-tone.inc` and `demo.asm` in your own work.
+
+### The code sits in contended memory
+
+`wrong-contended.asm` changes the demo's `org 32768` to `org 24576`, which puts the routine at `$6000`.
+
+<audio controls preload="none" aria-label="Deliberately wrong: the demo in contended memory" src="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/wrong-contended.wav"><a href="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/wrong-contended.wav">Download the contended-memory recording</a></audio>
+
+The listing still counts 64 T-states a pass, but the measured writes land anywhere from 64 to 197 T-states apart. While the ULA draws the screen, it holds up the CPU's accesses to that memory; while it draws the border, it does not. The pitch measures about 345.5 Hz instead of 427.2 Hz, and single cycles of the 50% note measure from 41.4% to 58.9%. The fix is to keep timed code at `$8000` or above.
+
+### The tick step is not balanced
+
+`wrong-tick.asm` includes `wrong-tick.inc`, whose tick step leaves out the extra `add hl,de` and the `nop`:
+
+<CodeFromFile src="sinclair-zx-spectrum/patterns/assembly/audio/beeper-duty-cycle/wrong-tick.inc" from="; WRONG tick step" to="dt_end:" lang="z80" title="Deliberately unbalanced tick step" />
+
+<audio controls preload="none" aria-label="Deliberately wrong: the unbalanced tick step" src="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/wrong-tick.wav"><a href="/audio/patterns/sinclair-zx-spectrum/assembly/beeper-duty-cycle/wrong-tick.wav">Download the unbalanced-step recording</a></audio>
+
+This looks like a harmless tidy-up. It leaves 113 T-states between two writes at every tick, with only one phase step in that time, so each note runs slow: the pitch measures 425.9 Hz instead of 427.2 Hz. And 113 is not a multiple of 8, so each step moves the writes to a new place in the ULA's 8 T-state pattern. In each full note, 23 writes meet a contention delay of 5 or 6 T-states, against at most one in the balanced version. The balanced step in `duty-tone.inc` is the fix. If you change the step, recount it, or measure it the way the checker does.
+
+## Trade-offs
+
+| Aspect | Cost |
+|---|---|
+| CPU | All of it while a note plays |
+| Memory | 52 bytes of routine; 1 byte of table per 4.7 ms of note |
+| Resolution | One pass, 64 T-states: 1/128 of a cycle at 427 Hz, 1/64 at 854 Hz |
+| Limitation | One voice; the program does nothing else during a note |
+
+**When to use:** title tunes, jingles and effects where a 48K game can stop for its sound, and any time a beeper note should fade or change colour rather than switch on and off.
+
+**When to avoid:** sound during play. The [AY chip](/vault/hardware/ay-3-8912) on the 128K, +2 and +3 has real volume levels and runs in the background. For several beeper voices at once, Troise describes OR-ing very thin pulses together; [Beeper Music](/patterns/sinclair-zx-spectrum/assembly/audio/beeper-music) shows the idea.
+
+## Related
+
+[Sound Beep](/patterns/sinclair-zx-spectrum/assembly/audio/sound-beep) makes a fixed 50% tone with separate pitch and length controls. [Beeper Music](/patterns/sinclair-zx-spectrum/assembly/audio/beeper-music) arranges tones into a tune. The [ULA port reference](/vault/reference/zx-spectrum-hardware-ports) explains the shared output bits of port `$FE`.
+
+<Sources>
+
+Blake Troise, "The 1-Bit Instrument: The Fundamentals of 1-Bit Synthesis, Their Implementational Implications, and Instrumental Possibilities", *Journal of Sound and Music in Games* 1(1): 44–74 (2020), [doi:10.1525/jsmg.2020.1.1.44](https://doi.org/10.1525/jsmg.2020.1.1.44): pulse width and phase inversion (p. 51), width and perceived volume (p. 57), volume envelopes (pp. 59–60), and variable-width generation (pp. 60–61). utz, "How to write a 1-bit music routine", tutorial on the [1-bit forum](http://randomflux.info/1bit/viewtopic.php?id=21): equal timing, the parasite tone and I/O contention (sections 5.3 and 5.4). Michael Martin, ["ZX Spectrum: Experimenting With 1-Bit Sound"](https://bumbershootsoft.wordpress.com/2026/09/05/zx-spectrum-experimenting-with-1-bit-sound/), Bumbershoot Software, 5 September 2026: timed code above contended memory. Zilog, [*Z80 CPU User Manual*, UM008011-0816](https://www.zilog.com/docs/z80/um0080.pdf): instruction timings. Sinclair Research, *ZX Spectrum BASIC Programming*, chapter 23, [IN and OUT](https://worldofspectrum.org/ZXBasicManual/zxmanchap23.html): port 254's speaker, MIC and border outputs. The routine is original; the measurements are Emu198x observations.
+
+</Sources>
