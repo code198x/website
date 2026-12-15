@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -97,6 +98,51 @@ test('export then import gives back the same pixels, and a wrong size is refused
   await expect(other.locator('.pixel-editor-status')).toHaveText(
     'That PNG is 16 × 16 pixels; this sprite is 16 × 8. Nothing was changed.');
   expect(await layerBytes(other, 'art')).toEqual(before);
+});
+
+test('an enlarged export is reduced to the sprite, and a smoothed one is refused', async ({ page }) => {
+  await page.goto(preview);
+  const editor = jar(page);
+  const original = await layerBytes(editor, 'art');
+
+  const download = page.waitForEvent('download');
+  await editor.getByRole('button', { name: 'Export PNG' }).click();
+  const exported = await readFile(await (await download).path());
+
+  // Enlarge the export four times in the page, as a paint program's 400% would:
+  // without smoothing every pixel becomes a solid 4 × 4 block; with it, edges blur.
+  const enlarge = (smooth: boolean) =>
+    page.evaluate(
+      async ([png, smoothing]) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))]));
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width * 4;
+        canvas.height = image.height * 4;
+        const context = canvas.getContext('2d')!;
+        context.imageSmoothingEnabled = smoothing;
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png').split(',')[1];
+      },
+      [exported.toString('base64'), smooth] as const,
+    );
+
+  await editor.locator('canvas').focus();
+  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Space');
+  const spoiled = await layerBytes(editor, 'art');
+  expect(spoiled).not.toEqual(original);
+
+  const blurred = Buffer.from(await enlarge(true), 'base64');
+  await editor.locator('.pixel-editor-file').setInputFiles({ name: 'jar-smooth.png', mimeType: 'image/png', buffer: blurred });
+  await expect(editor.locator('.pixel-editor-status')).toHaveText(
+    "That PNG is 4 times this sprite's size, but some of its blocks hold more than one colour, so it was resized smoothly rather than enlarged. Export it at 100% instead. Nothing was changed.");
+  expect(await layerBytes(editor, 'art')).toEqual(spoiled);
+
+  const sharp = Buffer.from(await enlarge(false), 'base64');
+  await editor.locator('.pixel-editor-file').setInputFiles({ name: 'jar-400.png', mimeType: 'image/png', buffer: sharp });
+  await expect(editor.locator('.pixel-editor-status')).toHaveText(
+    'Imported jar-400.png into the sprite, reduced from 64 × 64 to 16 × 16.');
+  expect(await layerBytes(editor, 'art')).toEqual(original);
 });
 
 test('the mask layer draws only black or white and exports on its own', async ({ page }) => {

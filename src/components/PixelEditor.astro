@@ -106,11 +106,14 @@ const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
   import { COLOURS } from '../lib/course-check';
   import { PixelArt, type Colour } from '../lib/pixel-art';
   import { decodePng, encodePng, pngSize } from '../lib/canvas-png';
-  import { loadSpriteTools, profileOf, rgbaOf, type Pixels, type SpriteProfile } from '../lib/sprite-tools';
+  import { descale, loadSpriteTools, profileOf, rgbaOf, type Pixels, type SpriteProfile } from '../lib/sprite-tools';
 
   type Layer = 'art' | 'mask';
 
   const hex = (c: Colour) => '#' + [c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  /** The largest enlargement imported, so a huge PNG isn't decoded. */
+  const MAX_ENLARGEMENT = 32;
 
   class PixelEditor extends HTMLElement {
     #profile!: SpriteProfile;
@@ -406,15 +409,36 @@ const helpId = `pixel-editor-help-${Math.random().toString(36).slice(2, 8)}`;
         // enormous is refused before it is decoded.
         const size = await pngSize(file);
         const art = this.#art;
-        if (size.width !== art.width || size.height !== art.height) {
-          this.#say(`That PNG is ${size.width} × ${size.height} pixels; this ${this.#layer === 'mask' ? 'mask' : 'sprite'} is ${art.width} × ${art.height}. Nothing was changed.`);
+        const what = this.#layer === 'mask' ? 'mask' : 'sprite';
+        // An enlarged export, such as an editor's 400%, is reduced to the
+        // sprite's own size: both sides enlarged alike, by a whole number no
+        // larger than MAX_ENLARGEMENT. Anything bigger is refused as the
+        // wrong size, before it is decoded.
+        const scale = size.width / art.width;
+        const enlarged = scale >= 2 && scale <= MAX_ENLARGEMENT && Number.isInteger(scale)
+          && size.height === art.height * scale;
+        if (!enlarged && (size.width !== art.width || size.height !== art.height)) {
+          this.#say(`That PNG is ${size.width} × ${size.height} pixels; this ${what} is ${art.width} × ${art.height}. Nothing was changed.`);
           return;
         }
-        const pixels = await decodePng(file);
-        if (pixels.width !== art.width || pixels.height !== art.height) throw new Error('the decoded size differs from the header');
+        let pixels = await decodePng(file);
+        if (pixels.width !== size.width || pixels.height !== size.height) throw new Error('the decoded size differs from the header');
+        if (enlarged) {
+          const reduced = descale(pixels, [art.width, art.height]);
+          if (reduced.refused === 'mixed') {
+            this.#say(`That PNG is ${scale} times this ${what}'s size, but some of its blocks hold more than one colour, so it was resized smoothly rather than enlarged. Export it at 100% instead. Nothing was changed.`);
+            return;
+          }
+          if (reduced.refused) throw new Error(`descale refused: ${reduced.refused}`);
+          pixels = { width: reduced.width, height: reduced.height, rgba: Uint8Array.from(reduced.rgba) };
+        }
         art.replace(pixels);
         this.#changed();
-        this.#say(`Imported ${file.name} into the ${this.#layer === 'mask' ? 'mask' : 'sprite'}.`);
+        this.#say(
+          enlarged
+            ? `Imported ${file.name} into the ${what}, reduced from ${size.width} × ${size.height} to ${art.width} × ${art.height}.`
+            : `Imported ${file.name} into the ${what}.`,
+        );
       } catch {
         this.#say(`${file.name} couldn't be read as a PNG. Nothing was changed.`);
       }
