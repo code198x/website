@@ -62,3 +62,13 @@ for (const width of [390, 1000]) {
     await expect(page.locator('.site-menu')).toBeHidden();
   });
 }
+
+// Foundations and The Craft left the bar for Learn, and From the Metal sits
+// under Understand, so a reader in one of them still sees which way in it is.
+for (const [path, label] of [['/foundations/', 'Learn'], ['/craft/', 'Learn'], ['/from-the-metal/', 'Understand'], ['/vault/', 'Vault']]) {
+  test(`${path} marks ${label}, and only ${label}, as the current section`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(path);
+    await expect(page.locator('.nav-links [aria-current]')).toHaveText([label]);
+  });
+}

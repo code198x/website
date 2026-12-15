@@ -20,6 +20,12 @@ For another experiment use `investigations` with an id, prompt and unit numbers.
 
 Run the content and type checks. Run Playwright against the project experience and Meteor Storm specs with built media available. Check narrow screens, each input combination, a cross-language link, the source and the final lesson. The player opening is a separate check from completing a game or validating original hardware behaviour.
 
+## What Learn lists
+
+Learn needs no authoring of its own. It lists every module of kind `course` whose status is `complete`, and the first `teaching` module of each track, from the module catalogues. A new course appears when its catalogue entry is complete and `src/courses/index.ts` names it.
+
+The page opens on one stage of a published course, with enough explanation beside it to answer the question cold. It records the same pass as the stage's own page. Choose a stage with that property if the opening changes.
+
 ## Publish a game before writing lessons
 
 Play lists the arcade collection independently of the curriculum. Add a single MDX file under `src/arcade/`. Its filename determines the stable address `/play/<slug>/`. Supply title, machine, image, invitation and controls. Put the runnable experience in the body. Use a game component that loads the release directly, or reuse an existing staged program with RunIt and RunPanel when that is the intended version.

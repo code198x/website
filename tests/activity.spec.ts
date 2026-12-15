@@ -1,18 +1,28 @@
 import {test,expect} from '@playwright/test';
 
-test('three first experiences work from the homepage',async({page})=>{
+test('four first experiences work from the homepage',async({page})=>{
   await page.goto('/');
   await expect(page.locator('.play-capture')).toHaveCount(4);
-  for (const route of ['play','build','understand']) {
+  for (const route of ['play','learn','build','understand']) {
     await page.locator('.directions a[href="/'+route+'/"]').click();
     await expect(page.locator('.activity h1')).toHaveText(new RegExp(route,'i'));
     await expect(page.locator('.nav-links a[aria-current=page]')).toHaveAttribute('href','/'+route);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    expect(await page.locator(route==='play' ? '.games a[href^="/play/"]' : '.games a[href$="#'+route+'"]').count()).toBeGreaterThanOrEqual(4);
+    const cards = {play:'.games a[href^="/play/"]',learn:'.games a[href^="/systems/"]',build:'.games a[href$="#build"]',understand:'.games a[href$="#understand"]'}[route]!;
+    expect(await page.locator(cards).count()).toBeGreaterThanOrEqual(4);
     if (route==='play' && await page.locator('.runit-button').count()) {
       await page.locator('.runit-button').click();
       await expect(page.locator('.rp-dialog')).toBeVisible();
       await page.locator('.rp-close').click();
+    }
+    if (route==='learn') {
+      // The opening question is a real stage: passing it here lights it on the course's own page.
+      await expect(page.locator('.course-question')).toHaveAttribute('data-ready','');
+      await page.locator('.course-question-version:visible .course-question-choice').filter({hasText:'takes the colours of the square'}).click();
+      await page.locator('.course-question-check').click();
+      await expect(page.locator('.course-question-verdict')).toContainText('attribute clash');
+      await page.goto('/systems/sinclair-zx-spectrum/machine/meet-the-machine/');
+      await expect(page.locator('.course-contents li[data-stage=two-colours-per-square]')).toHaveAttribute('data-state','passed');
     }
     if (route==='build') {
       const code=page.locator('.listing-editor textarea');

@@ -24,7 +24,7 @@ This task extends the existing editorial article composition. The owner approved
 
 ## Brand Commitments
 
-Play · Build · Understand. Enthusiastic, concrete British English; explain unfamiliar ideas without assuming prior knowledge or nostalgia. Preserve the familiar website identity while supporting ambitious, colourful editorial composition.
+Play · Learn · Build · Understand. Enthusiastic, concrete British English; explain unfamiliar ideas without assuming prior knowledge or nostalgia. Preserve the familiar website identity while supporting ambitious, colourful editorial composition.
 
 ## Evidence on Hand
 
