@@ -16,7 +16,7 @@ test('the course lists five stages and a right answer passes one', async ({ page
   await expect(page.locator('.course-body .sources')).toBeVisible();
   const question = page.locator('.course-question');
   await expect(question).toHaveAttribute('data-ready', '');
-  await question.getByLabel('Each part of the figure takes the colours of the square it is in.').check();
+  await question.getByLabel('It would take three colours in one square: white, red and black.').check();
   await question.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.locator('.course-rail li[data-stage="two-colours-per-square"]')).toHaveAttribute('data-state', 'passed');
 

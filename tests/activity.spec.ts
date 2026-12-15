@@ -18,7 +18,7 @@ test('four first experiences work from the homepage',async({page})=>{
     if (route==='learn') {
       // The opening question is a real stage: passing it here lights it on the course's own page.
       await expect(page.locator('.course-question')).toHaveAttribute('data-ready','');
-      await page.locator('.course-question-version:visible .course-question-choice').filter({hasText:'takes the colours of the square'}).click();
+      await page.locator('.course-question-version:visible .course-question-choice').filter({hasText:'It would take three colours'}).click();
       await page.locator('.course-question-check').click();
       await expect(page.locator('.course-question-verdict')).toContainText('attribute clash');
       await page.goto('/systems/sinclair-zx-spectrum/machine/meet-the-machine/');
