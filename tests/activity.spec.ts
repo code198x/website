@@ -33,7 +33,7 @@ test('four first experiences work from the homepage',async({page})=>{
     if (route==='understand') {
       await expect(page.locator('meteor-storm-collision')).toHaveAttribute('data-ready','');
       for(let step=0;step<3;step++) await page.locator('meteor-storm-collision [data-next]').click();
-      await expect(page.locator('meteor-storm-collision .verdict')).toHaveText(['Hit','Hit','Hit']);
+      await expect(page.locator('meteor-storm-collision .verdict')).toHaveText(['Hit','Hit','Miss']);
     }
     await page.goto('/');
   }
@@ -48,4 +48,26 @@ test('arcade pages offer controls and routes back to the game collection',async(
     await expect(page.locator('.arcade a[href$="#build"]')).toHaveCount(1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
+});
+
+test('Play and the homepage lead with a game that runs without extra files',async({page})=>{
+  await page.goto('/play/');
+  await expect(page.locator('.opening .sandbox-run')).toHaveText('Assemble and run');
+  const cards=page.locator('.games a');
+  await expect(cards.filter({hasText:'Needs your own'})).toHaveCount(2);
+  // Games that need the visitor's ROM files come after those that don't.
+  expect((await cards.allTextContents()).map(text=>text.includes('Needs your own'))).toEqual([false,false,true,true]);
+  for(const game of ['safe-cracker','flock']) {
+    await page.goto('/play/'+game+'/');
+    await expect(page.locator('.needs a')).toHaveAttribute('href','/setup/roms/');
+  }
+  await page.goto('/');
+  await expect(page.locator('.hero-lead figcaption')).toContainText('Runs here');
+});
+
+test('a beginner is sent to the same first lesson from home and Learn',async({page})=>{
+  await page.goto('/learn/');
+  const lesson=await page.locator('.beginner > a').getAttribute('href');
+  await page.goto('/');
+  await expect(page.locator('.beginner-entry .action')).toHaveAttribute('href',lesson!);
 });

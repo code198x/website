@@ -1018,6 +1018,8 @@ const arcade = defineCollection({
     image: z.string().startsWith('/images/'),
     invitation: z.string(),
     controls: z.string(),
+    /** What the visitor must supply before they can play: `what` ends the sentence "Needs …", `how` says what to do. */
+    needs: z.object({what: z.string(), how: z.string()}).optional(),
     build: z.string().startsWith('/').optional(),
     understand: z.string().startsWith('/').optional(),
   }),
