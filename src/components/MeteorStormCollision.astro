@@ -1,84 +1,115 @@
 ---
-import { gameZones, inspect, pixelPath, rock, rockBox, ship, shipBox, walk } from '../lib/meteor-storm-collision';
+/**
+ * A ship and a rock from Meteor Storm, and three rules that decide whether
+ * they have hit. The reader drags the rock, nudges it with the arrow keys or
+ * buttons, or steps through a path where the rules disagree. Choosing a rule
+ * draws what it looks at. Without JavaScript the first position's verdicts
+ * are on the page.
+ */
+import { gameRockBox, gameShipBoxes, inspect, pixelPath, rock, rockBox, ship, shipBox, walk } from '../lib/meteor-storm-collision';
 const [dx, dy] = walk[0];
 const initial = inspect(dx, dy);
-const result = (hit: boolean) => hit ? 'Hit' : 'Miss';
-const span = (lo: number, hi: number) => hi - lo + 1;
+type Box = typeof shipBox;
+const rect = ({ left, top, right, bottom }: Box) => ({ x: left, y: top, width: right - left + 1, height: bottom - top + 1 });
+const rules = [
+  { id: 'box', name: 'Bounding boxes', what: 'A box round each picture, empty corners and all.', hit: initial.box },
+  { id: 'game', name: 'Smaller boxes', what: 'One inside the rock, two inside the ship: nose and wings.', hit: initial.game },
+  { id: 'pixels', name: 'Shared pixels', what: 'Any pixel that belongs to both.', hit: initial.shared.length > 0 },
+];
 ---
 
 <meteor-storm-collision class="collision">
-  <svg class="scene" viewBox="-29 -22 82 57" role="img"
-    aria-label="Meteor Storm ship and medium rock shown at pixel scale" shape-rendering="crispEdges">
-    <g data-plain visibility="hidden">
-      <rect x={shipBox.left} y={shipBox.top} width={span(shipBox.left, shipBox.right)} height={span(shipBox.top, shipBox.bottom)} />
-      <g data-box-rock>
-        <rect x={rockBox.left} y={rockBox.top} width={span(rockBox.left, rockBox.right)} height={span(rockBox.top, rockBox.bottom)} />
+  <div class="collision-layout">
+    <div>
+    <svg class="scene" viewBox="-19 -17 62 46" role="img"
+      aria-label="A ship and a rock from Meteor Storm, drawn large. They share one pixel." shape-rendering="crispEdges">
+      <path class="ship" d={pixelPath(ship)} />
+      <g class="rock" data-rock transform={`translate(${dx} ${dy})`}>
+        {/* A wider target than the rock itself, for a finger. */}
+        <rect class="grip" x={rockBox.left - 4} y={rockBox.top - 4} width={rockBox.right - rockBox.left + 9} height={rockBox.bottom - rockBox.top + 9} />
+        <path d={pixelPath(rock)} />
       </g>
-    </g>
-    <g class="zones" data-zones visibility="hidden">
-      {gameZones.map(z => <rect x={z.left} y={z.top} width={span(z.left, z.right)} height={span(z.top, z.bottom)} />)}
-    </g>
-    <g class="rock" data-rock transform={`translate(${dx} ${dy})`}>
-      <path d={pixelPath(rock)} />
-    </g>
-    <path class="ship" d={pixelPath(ship)} />
-    <path class="shared" data-shared />
-    <g class="origin" data-origin visibility="hidden">
-      <path d="M0 0h3M0 0v3" />
-    </g>
-  </svg>
-  <div class="content">
-    <output class="results" data-result aria-live="polite" aria-atomic="true">
-      Rock offset ({dx}, {dy}). Bounding box: {result(initial.box)}. Game rule: {result(initial.game)}. Pixel test: {result(initial.shared.length > 0)} ({initial.shared.length} shared pixel).
-    </output>
-    <div data-controls hidden>
-      <div class="buttons" role="group" aria-label="One-pixel walkthrough">
-        <button type="button" data-walk="-1">Previous</button>
-        <button type="button" data-walk="1">Next</button>
-        <button type="button" data-reset>Reset</button>
+      <g class="boxes" data-draws="box" visibility="hidden">
+        <rect {...rect(shipBox)} />
+        <g data-with-rock><rect {...rect(rockBox)} /></g>
+      </g>
+      <g class="boxes" data-draws="game" visibility="hidden">
+        {gameShipBoxes.map((box) => <rect {...rect(box)} />)}
+        <g data-with-rock><rect {...rect(gameRockBox)} /></g>
+      </g>
+      <path class="shared" data-draws="pixels" visibility="hidden" />
+    </svg>
+      <div data-controls hidden>
+        <p class="hint">Choose a rule to draw it on the picture.</p>
+        <div class="moves">
+          <button type="button" class="control" data-next>Next</button>
+          <div class="nudges" role="group" aria-label="Move the rock one pixel">
+            <button type="button" class="control" data-move="-1,0" aria-label="Left">←</button>
+            <button type="button" class="control" data-move="0,-1" aria-label="Up">↑</button>
+            <button type="button" class="control" data-move="0,1" aria-label="Down">↓</button>
+            <button type="button" class="control" data-move="1,0" aria-label="Right">→</button>
+          </div>
+        </div>
       </div>
-      <div class="buttons" role="group" aria-label="Move the rock one pixel">
-        <button type="button" data-move="-1,0">Left</button>
-        <button type="button" data-move="0,-1">Up</button>
-        <button type="button" data-move="0,1">Down</button>
-        <button type="button" data-move="1,0">Right</button>
-      </div>
-      <label>Show
-        <select data-overlay>
-          <option value="none">Just the sprites</option>
-          <option value="box">Bounding boxes</option>
-          <option value="game">Game-rule regions</option>
-          <option value="pixels">Shared pixels</option>
-        </select>
-      </label>
-      <p data-key-help>Focus the picture and use the arrow keys, or use the move buttons.</p>
-      <p data-overlay-help hidden></p>
+    </div>
+
+    <div class="collision-side">
+      <ul class="rules">
+        {rules.map(({ id, name, what, hit }) => (
+          <li>
+            <button type="button" class="rule" data-rule={id} aria-pressed="false" disabled>
+              <span class="rule-name">{name}</span>
+              <span class="verdict" data-verdict={hit ? 'hit' : 'miss'}>{hit ? 'Hit' : 'Miss'}</span>
+              <span class="rule-what">{what}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p class="spoken" data-result aria-live="polite" aria-atomic="true"></p>
     </div>
   </div>
 </meteor-storm-collision>
 
 <style>
-  .collision {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-    gap: 1rem;
-    padding: 1rem;
-    border: 1px solid currentColor;
-    border-radius: .5rem;
-    margin-block: 1rem;
+  .collision { display: block; container-type: inline-size; margin-block: 1rem; color: var(--h-ink); font: 1rem/1.4 var(--h-font-ui); }
+  .collision-layout { display: grid; gap: 1rem; }
+  @container (min-width: 36rem) {
+    .collision-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
   }
-  .scene { width: 100%; height: auto; align-self: start; background: #181924; border-radius: .25rem; }
-  .scene:focus-visible { outline: .16rem solid currentColor; outline-offset: .2rem; }
-  .scene .ship { fill: #b8f4ff; }
-  .scene .rock { fill: #ff9577; }
-  .scene [data-plain] { fill: none; stroke: #ffeb86; stroke-width: .3; }
-  .scene .zones { fill: #7160cd; stroke: #d6ceff; stroke-width: .3; }
-  .scene .origin { fill: none; stroke: #fff; stroke-width: .45; }
-  .scene .shared { fill: #fff560; }
-  .results { display: block; font-weight: 650; }
-  .buttons { display: flex; flex-wrap: wrap; gap: .25rem; margin-block: .5rem; }
-  button, select { min-height: 2.75rem; font: inherit; }
-  [data-key-help], [data-overlay-help] { font-size: .9em; margin: .55rem 0 0; }
+  .scene { display: block; width: 100%; height: auto; background: #000; user-select: none; -webkit-user-select: none; }
+  .scene:focus-visible { outline: 3px solid var(--h-spot-ink); outline-offset: 3px; }
+  .ship { fill: #b8f4ff; }
+  .rock { fill: #ff9577; }
+  .grip { fill: transparent; }
+  .collision[data-ready] .rock { cursor: grab; touch-action: none; }
+  .collision[data-dragging] .rock { cursor: grabbing; }
+  .boxes { fill: rgb(255 235 134 / 0.28); stroke: #ffeb86; stroke-width: .35; pointer-events: none; }
+  .shared { fill: #fff560; stroke: #fff; stroke-width: .35; pointer-events: none; }
+
+  .rules { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--h-line); }
+  .rules li { margin: 0; padding: 0; border-bottom: 1px solid var(--h-line); }
+  .rule {
+    display: grid; grid-template-columns: 1fr auto; gap: .15rem .75rem; align-items: center;
+    width: 100%; min-height: 44px; padding: .7rem .6rem; border: 0; border-radius: 0; border-left: 4px solid transparent;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .rule:disabled { cursor: default; }
+  .rule:hover:not(:disabled) { background: var(--h-wash); }
+  .rule[aria-pressed="true"] { border-left-color: var(--h-spot-ink); background: var(--h-wash); }
+  .rule:focus-visible { outline: 3px solid var(--h-spot-ink); outline-offset: -3px; }
+  /* Sizes are set on the text itself, so a page's prose styles leave it alone. */
+  .rule .rule-name { color: var(--h-ink); font-weight: 700; font-size: 1.125rem; line-height: 1.4; }
+  .rule .rule-what { grid-column: 1 / -1; color: var(--h-ink-body); font-size: 1rem; line-height: 1.4; }
+  .rule .verdict { font-size: 1rem; line-height: 1.4; min-width: 3.6rem; padding: .15rem .5rem; border: 2px solid var(--h-ink); font-weight: 700; text-align: center; }
+  .rule .verdict[data-verdict="hit"] { background: var(--h-ink); color: var(--h-page); }
+
+  .collision .hint { margin: .8rem 0 .6rem; font-size: 1rem; line-height: 1.4; }
+  .moves, .nudges { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .moves { gap: .4rem 1rem; }
+  .moves .control { min-width: 44px; min-height: 44px; }
+  /* One font for all four arrows; the interface face has only two of them. */
+  .nudges .control { font-family: system-ui, sans-serif; }
+  .spoken { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 
 <script>
@@ -86,76 +117,100 @@ const span = (lo: number, hi: number) => hi - lo + 1;
 
   class MeteorStormCollision extends HTMLElement {
     connectedCallback() {
-      if (this.dataset.ready) return;
-      const scene = this.querySelector<SVGSVGElement>('svg');
-      const controls = this.querySelector<HTMLElement>('[data-controls]');
-      const output = this.querySelector<HTMLOutputElement>('[data-result]');
-      const overlay = this.querySelector<HTMLSelectElement>('[data-overlay]');
-      const help = this.querySelector<HTMLElement>('[data-overlay-help]');
-      if (!scene || !controls || !output || !overlay || !help) return;
-      this.dataset.ready = 'true';
-      controls.hidden = false;
-      scene.tabIndex = 0;
-      scene.setAttribute('aria-label', 'Move the rock with the arrow keys');
-      let index = 0;
-      let [x, y]: [number, number] = [...walk[index]];
-      const elements = (selector: string) => Array.from(this.querySelectorAll(selector));
-      const position = (selector: string) => {
-        for (const element of elements(selector)) element.setAttribute('transform', `translate(${x} ${y})`);
-      };
-      const visible = (selector: string, on: boolean) => {
-        for (const element of elements(selector)) element.setAttribute('visibility', on ? 'visible' : 'hidden');
-      };
-      const result = (hit: boolean) => hit ? 'Hit' : 'Miss';
+      if ('ready' in this.dataset) return;
+      const scene = this.querySelector<SVGSVGElement>('svg')!;
+      const rock = this.querySelector<SVGGElement>('[data-rock]')!;
+      const controls = this.querySelector<HTMLElement>('[data-controls]')!;
+      const next = this.querySelector<HTMLButtonElement>('[data-next]')!;
+      const spoken = this.querySelector<HTMLElement>('[data-result]')!;
+      const rules = [...this.querySelectorAll<HTMLButtonElement>('[data-rule]')];
+      let [x, y]: [number, number] = [...walk[0]];
+      let shown = '';
+
+      const step = () => walk.findIndex(([wx, wy]) => wx === x && wy === y);
+      const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, value));
       const draw = () => {
         const { box, game, shared } = inspect(x, y);
-        const mode = overlay.value;
-        position('[data-rock], [data-box-rock], [data-origin]');
-        visible('[data-plain]', mode === 'box');
-        visible('[data-zones], [data-origin]', mode === 'game');
-        this.querySelector('[data-shared]')?.setAttribute('d', mode === 'pixels' ? pixelPath(shared) : '');
-        help.textContent = ({
-          box: 'The outlines enclose each sprite’s opaque pixels, empty corners included.',
-          game: 'The shaded rectangles are rock-origin positions that count as hits. The white marker is the rock’s origin.',
-          pixels: 'Yellow marks the pixels shared by both sprites.',
-        } as Record<string, string>)[mode] ?? '';
-        help.hidden = !help.textContent;
-        output.textContent = `Rock offset (${x}, ${y}). Bounding box: ${result(box)}. Game rule: ${result(game)}. Pixel test: ${result(shared.length > 0)} (${shared.length} shared ${shared.length === 1 ? 'pixel' : 'pixels'}).`;
-        for (const button of this.querySelectorAll<HTMLButtonElement>('[data-walk]')) {
-          button.disabled = (index === 0 && button.dataset.walk === '-1')
-            || (index === walk.length - 1 && button.dataset.walk === '1');
+        const hits: Record<string, boolean> = { box, game, pixels: shared.length > 0 };
+        for (const part of this.querySelectorAll('[data-rock], [data-with-rock]')) part.setAttribute('transform', `translate(${x} ${y})`);
+        for (const part of this.querySelectorAll<SVGElement>('[data-draws]')) part.setAttribute('visibility', part.dataset.draws === shown ? 'visible' : 'hidden');
+        this.querySelector('.shared')!.setAttribute('d', pixelPath(shared));
+        for (const rule of rules) {
+          const hit = hits[rule.dataset.rule!];
+          const verdict = rule.querySelector<HTMLElement>('.verdict')!;
+          verdict.dataset.verdict = hit ? 'hit' : 'miss';
+          verdict.textContent = hit ? 'Hit' : 'Miss';
+          rule.setAttribute('aria-pressed', String(rule.dataset.rule === shown));
         }
+        // The path starts again after its last step, and from anywhere off it.
+        next.textContent = step() >= 0 && step() < walk.length - 1 ? 'Next' : 'Start again';
       };
-      const nudge = (dx: number, dy: number) => {
-        x = Math.min(limits.x[1], Math.max(limits.x[0], x + dx));
-        y = Math.min(limits.y[1], Math.max(limits.y[0], y + dy));
-        index = walk.findIndex(([wx, wy]) => wx === x && wy === y);
+      const say = () => {
+        const words = rules.map((rule) => `${rule.querySelector('.rule-name')!.textContent}: ${rule.querySelector('.verdict')!.textContent}`);
+        spoken.textContent = `${words.join('. ')}.`;
+      };
+      const place = (toX: number, toY: number, aloud = true) => {
+        x = clamp(toX, limits.x);
+        y = clamp(toY, limits.y);
         draw();
+        if (aloud) say();
       };
-      controls.addEventListener('click', event => {
-        const button = (event.target as HTMLElement).closest('button');
-        if (button?.dataset.move) {
-          const [dx, dy] = button.dataset.move.split(',').map(Number);
-          nudge(dx, dy);
-        } else if (button?.dataset.walk || button?.hasAttribute('data-reset')) {
-          index = !button.dataset.walk || index < 0 ? 0
-            : Math.max(0, Math.min(walk.length - 1, index + Number(button.dataset.walk)));
-          [x, y] = [...walk[index]];
+
+      next.addEventListener('click', () => {
+        const at = step();
+        const [toX, toY] = walk[at >= 0 && at < walk.length - 1 ? at + 1 : 0];
+        place(toX, toY);
+      });
+      controls.addEventListener('click', (event) => {
+        const move = (event.target as HTMLElement).closest<HTMLElement>('[data-move]')?.dataset.move;
+        if (!move) return;
+        const [byX, byY] = move.split(',').map(Number);
+        place(x + byX, y + byY);
+      });
+      for (const rule of rules) {
+        rule.disabled = false;
+        rule.addEventListener('click', () => {
+          shown = shown === rule.dataset.rule ? '' : rule.dataset.rule!;
           draw();
-          if (button.disabled) controls.querySelector<HTMLButtonElement>('[data-reset]')?.focus();
-        }
-      });
-      scene.addEventListener('keydown', event => {
-        const deltas: Record<string, [number, number]> = {
-          ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-        };
-        const pair = deltas[event.key];
-        if (!pair) return;
+        });
+      }
+      scene.addEventListener('keydown', (event) => {
+        const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key];
+        if (!by) return;
         event.preventDefault();
-        nudge(...pair);
+        place(x + by[0], y + by[1]);
       });
-      overlay.addEventListener('change', draw);
+
+      // Dragging keeps the point of the rock that was picked up under the pointer, a whole pixel at a time.
+      const at = (event: PointerEvent) => new DOMPoint(event.clientX, event.clientY).matrixTransform(scene.getScreenCTM()!.inverse());
+      let held: { x: number; y: number } | undefined;
+      rock.addEventListener('pointerdown', (event) => {
+        if (event.button) return;
+        const point = at(event);
+        held = { x: point.x - x, y: point.y - y };
+        rock.setPointerCapture(event.pointerId);
+        this.dataset.dragging = '';
+      });
+      rock.addEventListener('pointermove', (event) => {
+        if (!held) return;
+        const point = at(event);
+        place(Math.round(point.x - held.x), Math.round(point.y - held.y), false);
+      });
+      const drop = () => {
+        if (!held) return;
+        held = undefined;
+        delete this.dataset.dragging;
+        say();
+      };
+      rock.addEventListener('pointerup', drop);
+      rock.addEventListener('pointercancel', drop);
+
+      controls.hidden = false;
+      scene.tabIndex = 0;
+      scene.setAttribute('role', 'application');
+      scene.setAttribute('aria-label', 'A ship and a rock. Move the rock with the arrow keys.');
       draw();
+      this.dataset.ready = '';
     }
   }
 
