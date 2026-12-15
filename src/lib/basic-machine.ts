@@ -1,3 +1,4 @@
+import { basicTapeInWorker } from './basic-tape-client';
 import { SpectrumRunner } from './spectrum-runner';
 import { SoundControl } from './lesson-audio';
 
@@ -48,12 +49,9 @@ function initialise() {
   function open(button:HTMLElement) {
    opener=button;panel.showModal();document.body.classList.add('machine-active');
   }
-  async function tape(text:string) {
-   let api:typeof import('@emu198x/zx-spectrum');
-   try {api=await import('@emu198x/zx-spectrum');await api.default();}
-   catch(cause){throw new Error('The Spectrum could not load. Check your connection and try again.',{cause});}
-   return api.basicTape(text,root.dataset.name!);
-  }
+  // In a worker, so a listing that breaks the conversion cannot take the
+  // visible Spectrum with it, and one that runs away cannot freeze the page.
+  const tape=(text:string)=>basicTapeInWorker(text,root.dataset.name!);
   function clearError() {error.hidden=true;source.removeAttribute('aria-invalid');}
   async function start(program:{source:string;tape:Uint8Array}|null, audio: ReturnType<SoundControl['prepare']>) {
    failure.hidden=true;pausedNote.hidden=true;pause.disabled=restart.disabled=keys.disabled=true;

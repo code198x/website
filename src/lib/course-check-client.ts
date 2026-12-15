@@ -1,7 +1,7 @@
 /**
  * The page's side of course-check-worker.ts: send a source to a stage's check
  * and get its result back. One worker serves every stage on the page; if it
- * dies or takes too long it is replaced, and the waiting checks are told so.
+ * dies, traps or takes too long it is replaced, and the waiting checks are told so.
  */
 import type { Result } from './course-check';
 import type { ArtOutcome } from './course-art';
@@ -11,7 +11,7 @@ import CheckWorker from './course-check-worker.ts?worker';
 /** A learner's program for a code stage, or their art for an art stage that runs on the Spectrum. */
 type CheckJob = { check: string; source: string; dialect: string } | { check: string; art: Pixels; mask?: Pixels };
 export type CheckRequest = CheckJob & { id: number };
-export type CheckReply = { id: number; result: ArtOutcome } | { id: number; error: string };
+export type CheckReply = { id: number; result: ArtOutcome } | { id: number; error: string; fatal?: boolean };
 
 /** Longer than any check's run, including loading the worker's WebAssembly the first time. */
 const TIMEOUT_MS = 30_000;
@@ -38,8 +38,11 @@ function start(): Worker {
     if (!entry) return;
     waiting.delete(data.id);
     clearTimeout(entry.timer);
-    if ('error' in data) entry.reject(new Error(data.error));
-    else entry.resolve(data.result);
+    if ('error' in data) {
+      // A trap may have damaged the worker's instance: replace it before the next check.
+      if (data.fatal) restart('the checker stopped unexpectedly. Try again.');
+      entry.reject(new Error(data.error));
+    } else entry.resolve(data.result);
   };
   worker.onerror = () => restart('the checker stopped unexpectedly. Try again.');
   return worker;
