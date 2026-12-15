@@ -1,10 +1,24 @@
 /**
  * Stage 3: one ink and one paper for each eight-by-eight square. The
- * questions ask what that rule does to a picture.
+ * questions ask what that rule does to a picture. The first is also what the
+ * Learn page opens on, beside a picture of it, so it has to make sense alone.
  */
 import { question } from '../../../../lib/course-question';
 
 export default [
+  question({
+    prompt: 'A white ghost steps in front of a red brick wall on a black screen. Where they share a square, either the bricks turn white or the ghost turns red. Why can\'t both keep their colours?',
+    choices: [
+      { id: 'three', text: 'It would take three colours in one square: white, red and black.', right: true,
+        why: 'A square holds two, and black is already one of them. The ghost and the bricks have to share the other. This is attribute clash.' },
+      { id: 'bright', text: 'White is brighter than red, so it covers it.',
+        why: 'Then the ghost would never turn red. Brightness does not decide it. A square holds two colours, and this one would need three.' },
+      { id: 'screen', text: 'The Spectrum can\'t show white and red on the same screen.',
+        why: 'It can, as long as they are in different squares. The limit is two colours in each square, not on the screen.' },
+      { id: 'last', text: 'Whatever is drawn last rubs out what was there.',
+        why: 'The bricks are not rubbed out. They are still drawn, in the wrong colour, because the square has no third colour to give them.' },
+    ],
+  }),
   question({
     prompt: 'A red figure walks in front of a blue wall and then a yellow door. What happens to the colours as it crosses from one square of the screen to the next?',
     choices: [
