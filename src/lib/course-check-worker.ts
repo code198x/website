@@ -16,6 +16,7 @@ import { bootedFrom } from './spectrum-boot-snapshot';
 import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 import type { CheckReply, CheckRequest } from './course-check-client';
 import { loadSpriteTools } from './sprite-tools';
+import { isTrap } from './worker-jobs';
 
 const checks = import.meta.glob<{ default: Check | ArtCheck }>('../courses/**/check.ts', { eager: true });
 
@@ -45,7 +46,8 @@ self.onmessage = async ({ data }: MessageEvent<CheckRequest>) => {
       reply = { id: data.id, result };
     }
   } catch (error) {
-    reply = { id: data.id, error: String(error).replace(/^Error:\s*/, '') };
+    // After a trap the instance may be damaged, so the client replaces this worker.
+    reply = { id: data.id, error: String(error).replace(/^Error:\s*/, ''), fatal: isTrap(error) };
   }
   self.postMessage(reply);
 };

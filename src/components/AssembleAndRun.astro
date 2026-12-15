@@ -9,6 +9,8 @@
  * @asm198x/z80, producing the bytes `asm198x --tapbas` produces — so this is
  * the toolchain rather than a simulation of it. It is fetched on the first
  * assemble, not on page load, so a reader who never touches it pays nothing.
+ * It runs in a worker (src/lib/z80-assembler-client.ts) that is replaced if it
+ * takes too long or traps, so no source can freeze or break the page.
  *
  * Usage:
  *   <AssembleAndRun
@@ -176,13 +178,9 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       'The machine restarted — your program jumped somewhere that sent it back to the beginning, and the Spectrum booted as if it had just been switched on.',
   };
 
-  /** Loaded on the first assemble, never on page load. */
-  let assembler: Promise<typeof import('@asm198x/z80')> | null = null;
-  const loadAssembler = () =>
-    (assembler ??= import('@asm198x/z80').then(async (module) => {
-      await module.default();
-      return module;
-    }));
+  // The assembler runs in a worker, started on the first assemble, never on
+  // page load. A source that makes it run away cannot freeze the page.
+  const assemblerClient = () => import('../lib/z80-assembler-client');
 
   const cleanups = new Set<() => void>();
   function initialiseSandboxes() {
@@ -221,8 +219,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       root.querySelector<HTMLButtonElement>('.sandbox-download-tape')?.addEventListener('click', async (event) => {
         const button = event.currentTarget as HTMLButtonElement; button.disabled = true;
         try {
-          const asm = await loadAssembler();
-          const tape = asm.tape(dialect, assembledSource(), tapeName, 'tap');
+          const { tapeInWorker } = await assemblerClient();
+          const tape = await tapeInWorker(dialect, assembledSource(), tapeName, 'tap');
           if (!tape) throw Error('The source did not assemble into a tape.');
           download(new Uint8Array(tape).buffer, tapeName);
           say('Tape downloaded from your current source and companion files.');
@@ -354,12 +352,13 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         sound.prepare();
         try {
           say('Assembling…');
-          const asm = await loadAssembler();
+          const { assembleInWorker, tapeInWorker } = await assemblerClient();
           if (disposed) return;
           const text = source.value;
 
           const project = expandAssemblyProject(source.value, files());
-          const resultJson = asm.assemble(dialect, project.source);
+          const resultJson = await assembleInWorker(dialect, project.source);
+          if (disposed) return;
           const result = resultJson ? JSON.parse(resultJson) : null;
           if (!result || Array.isArray(result)) {
             showDiagnostics(result ?? 'The source did not assemble.', project.locations);
@@ -392,7 +391,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           }
           if (root.dataset.traceWrites === 'true') runner.enableScreenWriteTrace();
           if (!runner.runCode(bytes, result.origin, result.start)) {
-            const tape = asm.tape(dialect, assembledSource(), tapeName, 'tap');
+            const tape = await tapeInWorker(dialect, assembledSource(), tapeName, 'tap');
             if (!tape) throw Error('Could not build the program tape.');
             runner.load(tape, 'tape');
           }

@@ -7,6 +7,7 @@
  * machine runs only while its stage is on screen, and typed lines are sent a
  * key at a time, slowly enough for the ROM to see each one.
  */
+import { basicTapeInWorker } from './basic-tape-client';
 import { SpectrumRunner } from './spectrum-runner';
 import { keysFor } from './spectrum-typing';
 
@@ -71,11 +72,10 @@ function initialise() {
       source.removeAttribute('aria-invalid');
       say('Starting the Spectrum…');
       try {
-        const api = await import('@emu198x/zx-spectrum');
-        await api.default();
         let tape: Uint8Array;
         try {
-          tape = api.basicTape(source.value, name.slice(0, 10));
+          tape = await basicTapeInWorker(source.value, name.slice(0, 10));
+          if (disposed) return;
         } catch (problem) {
           error.textContent = message(problem);
           error.hidden = false;
