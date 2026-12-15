@@ -1,9 +1,8 @@
-// Normal ship and medium rock, shift 0, from Code198x code-samples e82785e.
-// https://github.com/code198x/code-samples/blob/e82785e739fc4dd4d5a71e74565a505bfb53ed91/sinclair-zx-spectrum/assembly/meteor-storm/art-prototype/assets.inc
-const shipRows = [0x001800, 0x001800, 0x003C00, 0x002400, 0x006600, 0x007E00, 0x00FF00, 0x01FF80, 0x03DBC0, 0x07DBE0, 0x0FDBF0, 0x0E7E70, 0x0C3C30, 0x081810, 0x000000, 0x000000];
-const rockRows = [0x003800, 0x01FF00, 0x03FF80, 0x07FFE0, 0x0F17D0, 0x0F03A0, 0x07E750, 0x03FAA0, 0x01F540, 0x006A80, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000];
+// The ship and the meteor at shift 0, and the rule that decides a hit, from the
+// published game. https://github.com/code198x/code-samples/tree/1ac5d9a399f5993d4946d5a7099ca55a6844d510/sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/loading-screen
+const shipRows = [0x000000, 0x001800, 0x001800, 0x003C00, 0x003C00, 0x007E00, 0x00FF00, 0x01DB80, 0x03FFC0, 0x07FFE0, 0x0FFFF0, 0x0CFF30, 0x00FF00, 0x006600, 0x004200, 0x000000];
+const rockRows = [0x007E00, 0x03FF80, 0x0FDFC0, 0x3F03F0, 0x7F83F8, 0xFFFDFC, 0xF9FFFC, 0xF1F7F8, 0x7FF3F0, 0x1FFFC0, 0x07FF00, 0x00F800];
 
-// Box rules and coordinates match the prototype's verification/boxes.py.
 // The rock moves relative to the ship's frame origin, with down positive.
 export type Point = readonly [x: number, y: number];
 type Bounds = { left: number; top: number; right: number; bottom: number };
@@ -24,35 +23,25 @@ export const ship = pixels(shipRows);
 export const rock = pixels(rockRows);
 export const shipBox = bounds(ship);
 export const rockBox = bounds(rock);
-export const walk = [[10, -1], [11, -1], [11, 0], [11, 1]] as const;
-export const limits = { x: [-20, 20], y: [-14, 14] } as const;
+export const walk = [[11, -7], [12, -7], [12, -6], [13, -6]] as const;
+export const limits = { x: [-22, 22], y: [-15, 14] } as const;
+
+/* The game compares the two sprites' positions. With the ship at Y 160 it needs
+   a rock from Y 154 to 171, less than 16 pixels to either side. */
 const shipY = 160;
-const reach = 12;
-const nose = 7;
-const top = 154 - shipY;
-const wing = 160 - shipY;
-const bottom = 172 - shipY;
+const gameHit = (dx: number, dy: number) => shipY + dy >= 154 && shipY + dy < 172 && Math.abs(dx) < 16;
 
-export const gameZones = [
-  { left: 1 - nose, right: nose - 1, top, bottom: wing - 1 },
-  { left: 1 - reach, right: reach - 1, top: wing, bottom: bottom - 1 },
-];
-
-// The same rule drawn as boxes, one in the rock and two in the ship, so a
-// picture can show it where the sprites are. An overlap with either ship box
-// is a hit at exactly the offsets gameZones gives (see the test).
-export const gameRockBox: Bounds = { left: 6, top: 2, right: 17, bottom: 6 };
-export const gameShipBoxes: readonly Bounds[] = [
-  { left: 11, top: 0, right: 12, bottom: 5 },
-  { left: 6, top: 6, right: 17, bottom: 13 },
-];
+// The same rule as the boxes the game's own comment describes: rows 2 to 9 of
+// the rock against rows 3 to 13 of the ship. A test holds the two together.
+export const gameRockBox: Bounds = { left: 4, top: 2, right: 19, bottom: 9 };
+export const gameShipBox: Bounds = { left: 4, top: 3, right: 19, bottom: 13 };
 
 const shipPixels = new Set(ship.map(([x, y]) => `${x},${y}`));
 
 export function inspect(dx: number, dy: number) {
   const box = rockBox.left + dx <= shipBox.right && rockBox.right + dx >= shipBox.left
     && rockBox.top + dy <= shipBox.bottom && rockBox.bottom + dy >= shipBox.top;
-  const game = gameZones.some(r => r.left <= dx && dx <= r.right && r.top <= dy && dy <= r.bottom);
+  const game = gameHit(dx, dy);
   const shared = rock.map(([x, y]) => [x + dx, y + dy] as const)
     .filter(([x, y]) => shipPixels.has(`${x},${y}`));
   return { box, game, shared };
