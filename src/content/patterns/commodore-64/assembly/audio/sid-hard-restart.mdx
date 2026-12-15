@@ -1,0 +1,171 @@
+---
+title: "SID Hard Restart"
+summary: "Silence a SID voice a couple of frames before each note, so every note's attack starts from zero and starts on time."
+platform: "commodore-64"
+category: "audio"
+difficulty: "intermediate"
+tags: ["sid", "audio", "music", "envelope", "sound-driver"]
+evolution:
+  previous: "sid-multi-voice"
+  next: null
+related:
+  patterns: ["sid-note-trigger", "sid-voice-setup", "sid-multi-voice"]
+  vault: ["hard-restart", "sid-chip", "martin-walker", "lasse-oorni", "commodore-64"]
+---
+
+import CodeFromFile from '@components/CodeFromFile.astro';
+import Question from '@components/Question.astro';
+import Sources from '@components/Sources.astro';
+
+**Code status: assembled and emulator-executed.** PAL C64 with the 6581 SID, started with RUN through the ROM, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
+
+## Every note from silence
+
+A music player starts notes one after another on the same voice. Set the gate again and the SID starts a new attack, but from the level the envelope had reached, not from zero. [SID Note Trigger](/patterns/commodore-64/assembly/audio/sid-note-trigger) shows that. Two repeated notes at full sustain then have nothing to separate them.
+
+The envelope can also start late. Its rate counter keeps counting when the rate changes. If the new rate's target is below the count, the counter has to wrap round before the envelope moves, which takes up to 32,768 cycles: about 33 ms on a PAL C64. The Vault's [hard restart](/vault/techniques/hard-restart) entry tells that story and its sources.
+
+The **hard restart** puts both problems in a short silence before the note. A couple of frames early, the player sets the voice's attack, decay, sustain and release to 0 and clears the gate. The envelope falls to zero at the fastest rate, and any wait for the counter happens in the gap. When the note is due, the player writes the waveform with the gate set, then attack/decay, then sustain/release.
+
+This is the older method Lasse Öörni (Cadaver) describes in "Building a musicroutine". He says it works on both PAL and NTSC machines. This example targets a **PAL C64**, loaded at `$0801` and started with `RUN`.
+
+Listen to the demonstration below, then to the same tune played two wrong ways. Each recording is Emu198x's audio output; what was measured in each is described further down.
+
+<p>With the hard restart</p>
+<audio controls preload="none" aria-label="SID hard restart demonstration" src="/audio/patterns/commodore-64/assembly/sid-hard-restart/demo.wav"><a href="/audio/patterns/commodore-64/assembly/sid-hard-restart/demo.wav">Listen to the hard restart demonstration</a></audio>
+
+<p>Mistake: gate set again in place</p>
+<audio controls preload="none" aria-label="The same tune with the gate set again in place" src="/audio/patterns/commodore-64/assembly/sid-hard-restart/regate-in-place.wav"><a href="/audio/patterns/commodore-64/assembly/sid-hard-restart/regate-in-place.wav">Listen to the re-gated recording</a></audio>
+
+<p>Mistake: gate cleared early, envelope settings kept</p>
+<audio controls preload="none" aria-label="The same tune with the gate cleared early but the envelope settings kept" src="/audio/patterns/commodore-64/assembly/sid-hard-restart/gate-off-only.wav"><a href="/audio/patterns/commodore-64/assembly/sid-hard-restart/gate-off-only.wav">Listen to the gate-off-only recording</a></audio>
+
+## The routines' contract
+
+Before including the file, set `SID_VOICE` to the voice's first register: `$D400` for voice 1, `$D407` for voice 2, `$D40E` for voice 3. Include it once, for one voice.
+
+The routines write the voice's frequency (`+0`, `+1`), control (`+4`) and envelope (`+5`, `+6`) registers, and three bytes of their own state. They never read the SID back: registers `$D400`–`$D418` are write-only. Pulse width, master volume, filter routing and the other two voices belong to the caller. If an interrupt handler also writes this voice, the caller has to stop the two interleaving.
+
+Each routine changes A and the flags. `hr_gate_off` and `hr_note_on` preserve X and Y; `hr_instrument` keeps the X and Y it was given.
+
+<CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/hard-restart.inc" lang="6502" />
+
+`hr_instrument` stores the instrument for later notes: the waveform bits with the gate clear in A, attack/decay in X and sustain/release in Y, in the chip's register layout. It writes nothing to the SID.
+
+`hr_gate_off` is the hard restart. It writes 0 to attack/decay and sustain/release, then writes the waveform with the gate clear. Release rate 0 is the fastest the chip has: 6 ms from peak at a 1 MHz clock.
+
+`hr_note_on` takes the frequency high byte in A and the low byte in X. It writes the frequency, then the waveform with the gate set, then attack/decay, then sustain/release. Cadaver gives that order. The gate goes up while the rates are still 0, so the attack starts on the fastest rate, then takes the instrument's own.
+
+## Calling it from a player
+
+A player counts frames for each note. The demonstration gives every note `NOTE_FRAMES` frames. When `HR_LEAD` frames are left, it calls `hr_gate_off`; when none are left, it calls `hr_note_on` for the next note. It plays 16 notes on voice 3, four of each pitch, with a sawtooth, attack 0, decay 0, sustain 15 and release 8.
+
+The hard restart comes out of the note's own time. With `NOTE_FRAMES` 8 and `HR_LEAD` 2, each note sounds for six frames and is silent for two.
+
+Each frame, the demonstration also copies voice 3's envelope level, `ENV3` at `$D41C`, into `env_log`. That read is the only way a program can see an envelope, and it only works for voice 3. Look at `env_log` in a monitor after the tune to see what the envelope did.
+
+<CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/demo.asm" lang="6502" />
+
+Save `demo.asm` and `hard-restart.inc` together and build with:
+
+```sh
+asm198x --dialect acme --prg demo.asm -o demo.prg
+```
+
+Load `demo.prg` into a PAL C64 emulator and type `RUN`. In Emu198x, writing `$D418` makes a short click before the first note.
+
+## What the envelope did
+
+In the verification run on Emu198x, `env_log` read `$FF` for the first six frames of every note and `$00` for the last two. A faster probe sampled `ENV3` every 15 cycles around one note start. The envelope was at 0 when the gate went up, rose on the first sample, and reached peak within 2,190 cycles: about 2.2 ms. The recorded audio has a silent gap before each of the 15 later notes.
+
+<Question prompt="The tune has 16 notes of 8 frames each, with a two-frame hard restart. How many frames does each note actually sound for, and what does env_log hold for one note?">
+
+Six. `hr_gate_off` runs when two frames are left, so `env_log` holds six readings of `$FF` and then two of `$00`. The verification run saw that pattern for all 16 notes.
+
+</Question>
+
+## Common mistakes and their symptoms
+
+Both programs below are deliberately broken. They play the same tune with the same instrument; only the note change differs. Don't reuse them.
+
+### Setting the gate again in place
+
+This version leaves out `hr_gate_off`. Each new note clears the gate and sets it again a few cycles later, with the instrument's own envelope settings.
+
+<CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/mistakes/regate-in-place.asm" lang="6502" title="Deliberately broken: the gate is set again in place" />
+
+In the verification run, `env_log` read `$FF` on every frame of the tune. With sustain 15 the envelope sits at peak, so a new attack has nowhere to climb: no note after the first had an attack. The audio has no gap from the first note to the last.
+
+On a real C64 this case can be worse. In his *Citadel* development diary, Martin Walker reported a sound effect that would "go completely silent when triggered twice in quick succession" while the sustain level was at maximum. His fix was to use sustain 14 or lower. reSID's envelope code records a matching behaviour, verified, its comments say, by sampling `ENV3`: a release followed by an attack, with the envelope at `$FF`, can flip it to `$00` and freeze it there. Emu198x does not model that flip. Its `ENV3` stayed at `$FF`, so this page has no verified example of the silence.
+
+The fix is the hard restart: call `hr_gate_off` `HR_LEAD` frames before the note, as `demo.asm` does.
+
+### Clearing the gate without zeroing the envelope
+
+This version clears the gate two frames early, but leaves attack, decay, sustain and release as they were.
+
+<CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/mistakes/gate-off-only.asm" lang="6502" title="Deliberately broken: the gate clears early but the envelope settings stay" />
+
+Release rate 8 takes about 300 ms to fall from peak, so two frames are nowhere near enough. In the verification run, `env_log` showed the envelope only down to `$9B` before every note. The next attack then started late. In the fast probe it began 33.0 ms after the gate was set. In the demonstration, 14 of the 15 later notes still read `$9B` a whole frame after their gate. The audio dips between notes but never falls silent.
+
+The attack was late because of the rate counter. During the release it was counting towards rate 8's target; the attack's target, for rate 0, is far lower, so the counter had to wrap round first. `hr_gate_off` avoids both faults: release rate 0 brings the envelope to zero in time, and it leaves the counter running towards the lowest target, so the next note's writes can only raise it.
+
+To confirm a fix, build `demo.asm` and check that `env_log` reads `$00` on the frame before every note.
+
+## Make it your own
+
+**Change the instrument.** In `demo.asm`, replace the attack/decay and sustain/release values:
+
+```asm
+    ldx #$09                        ; attack 0, decay 9
+    ldy #$48                        ; sustain 4, release 8
+```
+
+Each note now falls from peak towards a quarter level, a plucked sound. In the verification run, `env_log` still read `$00` on the frame before every note. But on all 16 notes the envelope had not started to fall one frame after `hr_gate_off`: it read the same as the frame before. That pause fits the rate counter wrapping round, as in the second mistake above. The two-frame lead absorbed it.
+
+**Don't shorten the lead.** Keep that instrument and set `HR_LEAD = 1`. In the verification run, `env_log` read between `$6D` and `$81` on the frame before each note, so every note's attack started from about half level. The hard restart had failed. With the demonstration's own instrument (decay 0), a one-frame lead did reach zero in the probe. Don't rely on that: the wait depends on the rates in use, and Cadaver's "a couple of frames" covers the worst case.
+
+**Change the tune.** `tune_lo` and `tune_hi` hold one PAL frequency per note; `TUNE_LENGTH` and `NOTE_FRAMES` set how many notes and how long each lasts. `NOTE_FRAMES` must be more than `HR_LEAD`. `env_log` has one byte per frame of the tune, so it grows with them; `log_pos` is one byte, so keep the tune to 256 frames or drop the log.
+
+Some changes need their own design and testing:
+
+- A tied note, where only the pitch changes, should skip the hard restart.
+- Cadaver's newer "testbit" method sets the control register's test bit on the note's first frame. He says it is reliable only on PAL machines. It isn't implemented or tested here.
+- A sound effect that borrows the voice has to leave it in a state the music expects.
+
+## Cost
+
+The assembler's listing counts each routine from its first instruction through `RTS`. Add 6 cycles for the `JSR` that calls it.
+
+| Routine | Bytes | Cycles through RTS |
+|---------|------:|-------------------:|
+| `hr_instrument` | 10 | 18 |
+| `hr_gate_off` | 15 | 24 |
+| `hr_note_on` | 27 | 40 |
+
+The routines keep three bytes of state. The larger cost is time in the music: `HR_LEAD` frames of silence come out of every note.
+
+## Verification
+
+Target: **PAL C64** (Emu198x model `pal`, a breadbin C64 with the 6581 SID), booted from its ROMs, with each program started by a typed `RUN`. The programs were built with released Asm198x **0.0.94** and run on released Emu198x **0.54.0**. ACME 0.97 builds the three maintained programs byte for byte the same. Two complete runs gave identical records.
+
+The [sample folder](https://github.com/code198x/code-samples/tree/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart) contains a Makefile, the recorder and its [retained observations](https://github.com/code198x/code-samples/blob/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json). The recorder checks:
+
+- which bytes the routines write, and that X and Y survive;
+- `ENV3` every 15 cycles around a note start, for a two-frame and a one-frame hard restart and both mistakes;
+- `env_log` and the captured audio for the demonstration, both mistakes and both changes above;
+- the listing costs above.
+
+These are emulator observations. The sustain-15 silence that Walker reported isn't tested, because Emu198x does not model it. Listening, NTSC, the 8580 SID and original hardware are separate checks.
+
+## Related
+
+**Patterns:** [SID Note Trigger](/patterns/commodore-64/assembly/audio/sid-note-trigger), [SID Voice Setup](/patterns/commodore-64/assembly/audio/sid-voice-setup), [SID Multi-Voice](/patterns/commodore-64/assembly/audio/sid-multi-voice)
+
+**Vault:** [Hard restart](/vault/techniques/hard-restart) | [The SID Chip](/vault/hardware/sid-chip) | [Martin Walker](/vault/people/martin-walker) | [Lasse Öörni](/vault/people/lasse-oorni) | [Commodore 64](/vault/systems/commodore-64)
+
+<Sources>
+
+Lasse Öörni (Cadaver), "Building a musicroutine", section 2.6, "Hard restart", Covert Bitops, https://cadaver.github.io/rants/music.html: the older method (clear the gate and set the envelope to 0 a couple of frames early; write waveform, then attack/decay, then sustain/release) and the "testbit" method. Martin Walker, "Walker's Way" (*Citadel* development diary), *Zzap!64* issue 41, September 1988, p. 101: the sustain-15 silence and the sustain-14 fix. Dag Lem, reSID, `envelope.h` (as included in the VICE 3.10 source code): the rate counter's wrap at `0x8000` and the flip from `0xff` to `0x00`. MOS Technology, *6581 Sound Interface Device (SID)* data sheet: write-only voice registers, read-only `ENV3`, gate behaviour and Table 2's envelope rates. Commodore, *Commodore 64 Programmer's Reference Guide* (1983), chapter 6: the PAL system frequency. Timings marked as Emu198x observations come from the sample's verification run, not from hardware.
+
+</Sources>
