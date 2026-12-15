@@ -31,8 +31,9 @@ test('four first experiences work from the homepage',async({page})=>{
       await expect(page.locator('.machine-status')).toContainText('Running',{timeout:15000});
     }
     if (route==='understand') {
-      for(const box of await page.locator('decision-lab input').all()) await box.check();
-      await expect(page.locator('decision-lab output')).toContainText('Open the safe');
+      await expect(page.locator('meteor-storm-collision')).toHaveAttribute('data-ready','');
+      for(let step=0;step<3;step++) await page.locator('meteor-storm-collision [data-next]').click();
+      await expect(page.locator('meteor-storm-collision .verdict')).toHaveText(['Hit','Hit','Hit']);
     }
     await page.goto('/');
   }
