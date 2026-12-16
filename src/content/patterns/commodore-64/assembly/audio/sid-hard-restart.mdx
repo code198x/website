@@ -17,7 +17,7 @@ import CodeFromFile from '@components/CodeFromFile.astro';
 import Question from '@components/Question.astro';
 import Sources from '@components/Sources.astro';
 
-**Code status: assembled and emulator-executed.** PAL C64 with the 6581 SID, started with RUN through the ROM, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
+**Code status: assembled and emulator-executed.** PAL C64 with the 6581 SID, started with RUN through the ROM, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/d08b52a3d95e26e42a997c0ff385146c7d8696d6/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
 
 ## Every note from silence
 
@@ -96,15 +96,15 @@ This version leaves out `hr_gate_off`. Each new note clears the gate and sets it
 
 <CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/mistakes/regate-in-place.asm" lang="6502" title="Deliberately broken: the gate is set again in place" />
 
-In the verification run, every second note went silent: notes 2, 4, 6 and so on to 16 read `$00` in `env_log` from their second frame to their last. The other eight held `$FF`.
+In the verification run, seven of the 16 notes went silent: notes 2, 4, 6, 8, 11, 13 and 15 read `$00` in `env_log` from their second frame to their last. The other nine held `$FF`.
 
 Martin Walker met this fault in 1988. In his *Citadel* development diary he described a sound effect that would "go completely silent when triggered twice in quick succession" while the sustain level was at maximum. reSID's envelope code describes a cause that fits. With sustain 15 the envelope sits at `$FF`, the top of its range. A quick release and attack can make it count up once more, which takes it from `$FF` to `$00`, and it freezes there. The next release and attack free it, so the note after a silent one climbs from zero to peak, and the one after that can fail again.
 
-Whether a note fails depends on the exact cycle the gate clears, which fits Walker's word "occasionally". Emu198x 0.55.0 doesn't model that part, so here the fault strikes every time. In one run of the same program in VICE 3.10, which uses reSID, note 8 survived and seven notes went silent. With five more cycles before each gate change, none did. A fault that comes and goes like this is hard to find, so don't count on timing to avoid it.
+Whether a note fails depends on the exact cycle the gate clears, which fits Walker's word "occasionally". With this instrument the envelope is ready to take a step every nine cycles. If a step is already on its way when the gate clears, the release drops the level to `$FE`, and the attack then climbs back to `$FF` instead of past it. A second probe cleared the gate on each of nine neighbouring cycles: seven silenced the note and two let it survive. So the same program can lose different notes each time you run it, and a fault that comes and goes like this is hard to find. Don't count on timing to avoid it.
 
-The silence isn't immediate. In the fast probe the envelope dropped to `$00` 33.1 ms after the gate was set, so a silent note sounds briefly before it stops. The note after it starts late, by about as much.
+The silence isn't immediate. In the probe the envelope dropped to `$00` 33.1 ms after the gate was set, so a silent note sounds briefly before it stops. The note after it starts late, by about as much.
 
-Walker's fix was to use sustain 14 or lower. In the probe, sustain 14 kept the note sounding: `ENV3` never read below `$EE`, its sustain level. But the note still started from that level, not from silence.
+Walker's fix was to use sustain 14 or lower. In the first probe, sustain 14 kept the note sounding: `ENV3` never read below `$EE`, its sustain level. But the note still started from that level, not from silence.
 
 The hard restart fixes both: call `hr_gate_off` `HR_LEAD` frames before the note, as `demo.asm` does.
 
@@ -155,17 +155,18 @@ The routines keep three bytes of state. The larger cost is time in the music: `H
 
 ## Verification
 
-Target: **PAL C64** (Emu198x model `pal`, a breadbin C64 with the 6581 SID), booted from its ROMs, with each program started by a typed `RUN`. The programs were built with released Asm198x **0.0.94** and run on released Emu198x **0.55.0**. ACME 0.97 builds the three maintained programs byte for byte the same. Two complete runs gave identical records.
+Target: **PAL C64** (Emu198x model `pal`, a breadbin C64 with the 6581 SID), booted from its ROMs, with each program started by a typed `RUN`. The programs were built with released Asm198x **0.0.94** and run on released Emu198x **0.57.0**. ACME 0.97 builds the three maintained programs byte for byte the same. Two complete runs gave identical records.
 
-The [sample folder](https://github.com/code198x/code-samples/tree/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart) contains a Makefile, the recorder and its [retained observations](https://github.com/code198x/code-samples/blob/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json). The recorder checks:
+The [sample folder](https://github.com/code198x/code-samples/tree/d08b52a3d95e26e42a997c0ff385146c7d8696d6/commodore-64/patterns/assembly/audio/sid-hard-restart) contains a Makefile, the recorder and its [retained observations](https://github.com/code198x/code-samples/blob/d08b52a3d95e26e42a997c0ff385146c7d8696d6/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json). The recorder checks:
 
 - which bytes the routines write, and that X and Y survive;
-- `ENV3` every 15 cycles around a note start, for a two-frame and a one-frame hard restart and both mistakes, with the first mistake at sustain 15 and 14;
+- `ENV3` every 15 cycles around a note start, for a two-frame and a one-frame hard restart and both mistakes, with the first mistake at sustain 14;
+- the first mistake at sustain 15, with the gate cleared on each of nine neighbouring cycles;
 - the length of the demonstration's audio, which shows a missed frame that `env_log` can't;
 - `env_log` and the captured audio for the demonstration, both mistakes and both changes above;
 - the listing costs above.
 
-These are emulator observations. As a separate check, each maintained program was run once in VICE 3.10. `env_log` matched for the demonstration and the second mistake; the first mistake differed as described above. Listening, NTSC, the 8580 SID and original hardware are separate checks.
+These are emulator observations. As a separate check, the maintained programs were run in VICE 3.10, which uses reSID. `env_log` matched for the demonstration and the second mistake. The first mistake lost notes in both emulators, but not always the same ones. Listening, NTSC, the 8580 SID and original hardware are separate checks.
 
 ## Related
 
