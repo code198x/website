@@ -5,9 +5,11 @@
  */
 import type { CourseData } from '../lib/course-data';
 import { course as meetAssembly } from './sinclair-zx-spectrum/meet-assembly/course';
+import { course as meetBasic } from './sinclair-zx-spectrum/meet-basic/course';
 
 export const drafts: Record<string, CourseData> = {
   'sinclair-zx-spectrum/assembly/meet-assembly': meetAssembly,
+  'sinclair-zx-spectrum/basic/meet-basic': meetBasic,
 };
 
 /** A draft's address on the development server. */
