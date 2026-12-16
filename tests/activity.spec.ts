@@ -178,6 +178,17 @@ test('a game that needs ROM files asks for them when you press Play',async({page
   await expect(page.locator('.game-play-button')).toHaveText('Play');
 });
 
+test('a C64 game with no disk does not ask for the disk drive ROM',async({page})=>{
+  await page.goto('/play/safe-cracker/');
+  await page.locator('.game-play-button').click();
+  const player=page.locator('emu198x-player');
+  await expect(player.locator('#kernal')).toBeVisible();
+  // Safe Cracker is a PRG, so the 1541 has nothing to read.
+  await expect(player.locator('#drive')).toHaveCount(1);
+  await expect(player.locator('#drive')).toBeHidden();
+  await expect(player.locator('#boot')).toBeInViewport();
+});
+
 test('Play runs the published game while a saved draft waits',async({page})=>{
   await page.goto('/play/meteor-storm/');
   await expect(page.locator('.game-play-button')).toBeEnabled();
