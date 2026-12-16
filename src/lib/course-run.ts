@@ -8,7 +8,7 @@
  * and assembler, so a check that passes in CI behaves the same for a learner.
  */
 import { expandAssemblyIncludes } from './assembly-includes';
-import { CheckProblem, colourOf, decodeAttribute, fail, type Check, type HeldKey, type Note, type Report, type Result, type StageMachine } from './course-check';
+import { CheckProblem, colourOf, decodeAttribute, fail, type Asked, type Check, type HeldKey, type Note, type Report, type Result, type StageMachine } from './course-check';
 import { formatAssemblyDiagnostics } from './assembly-diagnostics';
 import { readBasicVariable } from './spectrum-basic-variables';
 import { keysFor } from './spectrum-typing';
@@ -99,6 +99,7 @@ export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source:
     } catch (error) {
       return fail(`The Spectrum wouldn't take your listing: ${String(error).replace(/^Error:\s*/, '')}`);
     }
+    const asked = stage.run.reply && converse(machine, stage.run.reply, stage.run.frames, ear);
     const answers = stage.run.answers ?? [];
     answers.forEach((answer, asked) => {
       let waited = 0;
@@ -106,14 +107,9 @@ export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source:
         if (waited++ >= stage.run.frames) throw new CheckProblem(neverAsked(machine, asked, answers.length));
         machine.step();
       }
-      for (const character of answer) {
-        const keys = keysFor(character);
-        if (!keys) throw new Error(`a check's answer can't type "${character}" on a Spectrum`);
-        type(machine, keys);
-      }
-      type(machine, ['Enter']);
+      typeLine(machine, answer);
     });
-    return finish(machine, stage, {}, ear);
+    return finish(machine, stage, {}, ear, asked);
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
     throw error;
@@ -122,7 +118,7 @@ export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source:
   }
 }
 
-function finish(machine: HeadlessSpectrum, stage: Check, symbols: Record<string, number>, ear?: Ear): Result {
+function finish(machine: HeadlessSpectrum, stage: Check, symbols: Record<string, number>, ear?: Ear, asked?: Asked[]): Result {
   ear?.hear();
   ear?.startRun();
   play(machine, stage.run.frames, stage.run.keys ?? [], ear);
@@ -131,7 +127,46 @@ function finish(machine: HeadlessSpectrum, stage: Check, symbols: Record<string,
   // as one byte beyond the program (emu198x#2441). Finish that instruction so
   // the check reads the machine between instructions.
   machine.debugStep();
-  return stage.test(view(machine, symbols, stage.run.frames, ear?.notes()));
+  return stage.test(view(machine, symbols, stage.run.frames, ear?.notes(), asked));
+}
+
+/** The screen's picture and attributes. */
+const SCREEN = 0x4000;
+const SCREEN_LENGTH = 0x1b00;
+/** Frames between looks for a report: reading the screen's text takes longer than a frame. */
+const REPORT_EVERY = 10;
+
+/**
+ * Answers each INPUT until `reply` leaves one, the program stops, or it runs
+ * for `patience` frames without asking.
+ */
+function converse(machine: HeadlessSpectrum, reply: NonNullable<Check['run']['reply']>, patience: number, ear?: Ear): Asked[] {
+  const asked: Asked[] = [];
+  let since = ear?.now() ?? 0;
+  for (;;) {
+    for (let waited = 1; !atInput(machine); waited++) {
+      if (waited > patience || (waited % REPORT_EVERY === 0 && readReport(machine))) return asked;
+      machine.step();
+    }
+    const text = JSON.parse(machine.query('screen.text.lines')) as string[];
+    const screen = machine.readMemory(SCREEN, SCREEN_LENGTH);
+    const from = since;
+    const to = ear?.now() ?? 0;
+    const question: Asked = {
+      screenText: () => text,
+      byte: (address) => screen[address - SCREEN],
+      sound() {
+        if (!ear) throw new CheckProblem(NOT_LISTENING);
+        return ear.notes({ from, to });
+      },
+    };
+    question.answer = reply(question, [...asked]);
+    asked.push(question);
+    if (question.answer === undefined) return asked;
+    // The program carries on as ENTER goes down, before the typing is over.
+    since = ear?.now() ?? 0;
+    typeLine(machine, question.answer);
+  }
 }
 
 /**
@@ -162,6 +197,7 @@ function codesFor(key: string): string[] {
 
 /** The rate a check listens at. The beeper's notes sit far below half of it. */
 const SAMPLE_RATE = 44_100;
+const NOT_LISTENING = 'This check asks what your program played, but it was written without listening. That is a fault in the check, not your program.';
 /** A frame whose waveform swings less than this is silent; a sounding beeper swings by most of the range. */
 const LOUD = 0.05;
 /** A frame's pitch may drift this far (as a fraction) and still be the same note. */
@@ -175,7 +211,10 @@ interface Ear {
   hear(): void;
   /** Marks where the check's run begins, so notes count their frames from there. */
   startRun(): void;
-  notes(): Note[];
+  /** Takes what has sounded so far and gives the frame it has reached. */
+  now(): number;
+  /** The notes so far, counted from the start of the run; or those between two frames `now` gave, counted from the first. */
+  notes(between?: { from: number; to: number }): Note[];
 }
 
 /**
@@ -193,26 +232,24 @@ function listen(machine: HeadlessSpectrum): Ear {
   let pending = new Float32Array(0);
   let runStart = 0;
   return {
-    hear() {
-      const fresh = machine.audioDrain();
-      const samples = new Float32Array(pending.length + fresh.length);
-      samples.set(pending);
-      samples.set(fresh, pending.length);
-      let at = 0;
-      for (; at + FRAME_SAMPLES <= samples.length; at += FRAME_SAMPLES) pitches.push(pitch(samples.subarray(at, at + FRAME_SAMPLES)));
-      pending = samples.slice(at);
-    },
+    hear: take,
     startRun() {
       runStart = pitches.length;
     },
-    notes() {
+    now() {
+      take();
+      return pitches.length;
+    },
+    notes(between) {
+      const base = between?.from ?? runStart;
       const notes: Note[] = [];
       let current: { start: number; frames: number; total: number } | undefined;
       const end = () => {
-        if (current) notes.push({ start: current.start - runStart, frames: current.frames, hz: Math.round(current.total / current.frames) });
+        if (current) notes.push({ start: current.start - base, frames: current.frames, hz: Math.round(current.total / current.frames) });
         current = undefined;
       };
       pitches.forEach((hz, frame) => {
+        if (between && (frame < between.from || frame >= between.to)) return;
         if (hz === undefined) return end();
         if (current && Math.abs(hz - current.total / current.frames) <= SAME_NOTE * hz) {
           current.frames++;
@@ -226,6 +263,16 @@ function listen(machine: HeadlessSpectrum): Ear {
       return notes;
     },
   };
+
+  function take() {
+    const fresh = machine.audioDrain();
+    const samples = new Float32Array(pending.length + fresh.length);
+    samples.set(pending);
+    samples.set(fresh, pending.length);
+    let at = 0;
+    for (; at + FRAME_SAMPLES <= samples.length; at += FRAME_SAMPLES) pitches.push(pitch(samples.subarray(at, at + FRAME_SAMPLES)));
+    pending = samples.slice(at);
+  }
 }
 
 /** A frame's pitch in hertz, or undefined if the beeper was quiet or only clicked. */
@@ -276,6 +323,16 @@ const runFrames = (machine: HeadlessSpectrum, frames: number) => {
   for (let frame = 0; frame < frames; frame++) machine.step();
 };
 
+/** Types a check's answer, then ENTER. */
+function typeLine(machine: HeadlessSpectrum, answer: string) {
+  for (const character of answer) {
+    const keys = keysFor(character);
+    if (!keys) throw new Error(`a check's answer can't type "${character}" on a Spectrum`);
+    type(machine, keys);
+  }
+  type(machine, ['Enter']);
+}
+
 /** Presses the keys together, as a typist would hold shift, then lets go. */
 function type(machine: HeadlessSpectrum, keys: string[]) {
   // The ROM reads the keyboard once a frame. A few frames down and a few up
@@ -303,7 +360,7 @@ function readReport(machine: HeadlessSpectrum): Report | undefined {
   return undefined;
 }
 
-function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames: number, notes?: Note[]): StageMachine {
+function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames: number, notes?: Note[], asked?: Asked[]): StageMachine {
   const bytes = (address: number, length: number) => Array.from(machine.readMemory(address, length));
   const byte = (address: number) => bytes(address, 1)[0];
   let registers: Record<string, string> | null = null;
@@ -334,8 +391,12 @@ function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames
     variable: (name) => readBasicVariable(bytes, name),
     report: () => readReport(machine),
     sound() {
-      if (!notes) throw new CheckProblem('This check asks what your program played, but it was written without listening. That is a fault in the check, not your program.');
+      if (!notes) throw new CheckProblem(NOT_LISTENING);
       return notes;
+    },
+    asked() {
+      if (!asked) throw new CheckProblem('This check asks what your program asked, but it was written without replying. That is a fault in the check, not your program.');
+      return asked;
     },
   };
 }
