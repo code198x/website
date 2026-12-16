@@ -123,12 +123,14 @@ describe('the screen, from memory alone', () => {
 });
 
 describe('ROM files', () => {
-  it('knows the two it needs by what is in them, not by name or size', async () => {
+  it('knows the ones it needs by what is in them, not by name or size', async () => {
     expect(await identifyBbcRom(new Uint8Array(16384))).toBeUndefined();
+    expect(await identifyBbcRom(new Uint8Array(960))).toBeUndefined();
     expect(await identifyBbcRom(new Uint8Array(100))).toBeUndefined();
   });
   it('says what is wrong with another file', () => {
-    expect(describeUnknown('holiday.rom', 100, new Uint8Array(100))).toContain('exactly 16,384 bytes, and this is 100.');
+    expect(describeUnknown('holiday.rom', 100, new Uint8Array(100))).toContain('This is 100.');
+    expect(describeUnknown('c.rom', 960, new Uint8Array(960))).toContain("isn't the copy these lessons know");
     const other = new Uint8Array(16384);
     expect(describeUnknown('x.rom', 16384, other)).toContain("isn't MOS 1.20 or BASIC II");
     other.set([...'BASIC'].map((letter) => letter.charCodeAt(0)), 9);

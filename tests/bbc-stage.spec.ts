@@ -24,14 +24,14 @@ test.describe('without ROM files', () => {
     await expect(train(page).locator('.sandbox-source')).toHaveValue(/PROCcarriage/);
   });
 
-  test('a file that is not one of the two is refused with the reason', async ({ page }) => {
+  test('a file that is not one of them is refused with the reason', async ({ page }) => {
     await page.goto(preview);
     await train(page).locator('.basic-stage-files').setInputFiles([
       { name: 'holiday.rom', mimeType: 'application/octet-stream', buffer: Buffer.alloc(100) },
       { name: 'other.rom', mimeType: 'application/octet-stream', buffer: Buffer.alloc(16384) },
     ]);
     const problem = train(page).locator('.basic-stage-firmware-problem');
-    await expect(problem).toContainText("holiday.rom isn't one of the two ROM files");
+    await expect(problem).toContainText("holiday.rom isn't one of the three ROM files");
     await expect(problem).toContainText("other.rom isn't MOS 1.20 or BASIC II");
     await expect(train(page).locator('.basic-stage-firmware')).toBeVisible();
   });
@@ -39,7 +39,7 @@ test.describe('without ROM files', () => {
 
 // The machine itself. CI can't have the ROMs, so these run only where they are.
 const folder = process.env.EMU198X_BBC_ROM_DIR ?? path.join(homedir(), '.emu198x/roms/acorn-bbc-micro');
-const roms = ['os.rom', 'basic.rom'].map((file) => path.join(folder, file));
+const roms = ['os.rom', 'basic.rom', 'saa5050.rom'].map((file) => path.join(folder, file));
 
 test.describe('with ROM files', () => {
   test.skip(!roms.every(existsSync), "the BBC Micro's ROMs aren't here");
@@ -63,6 +63,24 @@ test.describe('with ROM files', () => {
     // Beside the pass is the screen from the first run, which had the question on it, not the blank one before it.
     const colours = await train(page).locator('.course-stage-before canvas').evaluate((canvas: HTMLCanvasElement) => new Set(new Uint32Array(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size);
     expect(colours).toBeGreaterThan(1);
+  });
+
+  test('a program that never sets a mode shows its text, in the MODE 7 the machine starts in', async ({ page }) => {
+    await page.goto(preview);
+    const files = job(page).locator('.basic-stage-files');
+    // Without the teletext chip's characters that text would be invisible, so the machine waits for them.
+    await files.setInputFiles(roms.slice(0, 2));
+    await expect(job(page).locator('.basic-stage-status')).toHaveText('Still needed: SAA5050 characters.');
+    await expect(job(page).locator('.sandbox-screen')).toBeHidden();
+    await files.setInputFiles(roms[2]);
+    await job(page).getByRole('button', { name: 'Run and check' }).click();
+    await expect(job(page).locator('.basic-stage-transcript pre')).toContainText('WET PAINT', { timeout: 30_000 });
+    // The picture itself, not the machine's memory: lit dots along the top row, where the sign is.
+    await expect.poll(() => job(page).locator('.sandbox-screen').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, Math.round(canvas.height / 25));
+      return data.filter((value, at) => at % 4 === 0 && value > 128).length;
+    })).toBeGreaterThan(200);
+    await expect(job(page).locator('.course-stage-result')).toContainText('Not yet: Your program showed WET PAINT once. It should show it twice, by using PROCsign twice.', { timeout: 30_000 });
   });
 
   test('the learner can answer the program by typing on the screen', async ({ page, isMobile }) => {

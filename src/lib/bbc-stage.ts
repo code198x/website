@@ -141,7 +141,7 @@ function initialise() {
         running = false;
         canvas.dataset.blank = '';
       }
-      if (!running) say(ready ? 'Run and check starts your listing here.' : missing.length === 1 ? `Still needed: ${ROM_NAMES[missing[0]]}.` : '');
+      if (!running) say(ready ? 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
     }
 
     async function start() {

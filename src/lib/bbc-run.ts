@@ -26,10 +26,12 @@ export interface BbcFleet {
   free(): void;
 }
 
-/** The two ROMs, by the ids the emulator and the site's player give them. */
+/** The machine's ROMs, by the ids the emulator and the site's player give them. */
 export interface BbcRoms {
   'acorn-bbc-mos': Uint8Array;
   'acorn-bbc-basic': Uint8Array;
+  /** The teletext chip's characters. Without them MODE 7, the mode a BBC Micro starts in, shows nothing. */
+  'acorn-bbc-saa5050': Uint8Array;
 }
 
 export interface BbcTools {
