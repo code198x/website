@@ -3,13 +3,14 @@
  * and get its result back. One worker serves every stage on the page; if it
  * dies, traps or takes too long it is replaced, and the waiting checks are told so.
  */
+import type { BbcRoms } from './bbc-run';
 import type { Result } from './course-check';
 import type { ArtOutcome } from './course-art';
 import type { Pixels } from './sprite-tools';
 import CheckWorker from './course-check-worker.ts?worker';
 
 /** A learner's program for a code stage, or their art for an art stage that runs on the Spectrum. */
-type CheckJob = { check: string; source: string; dialect: string } | { check: string; art: Pixels; mask?: Pixels };
+type CheckJob = { check: string; source: string; dialect: string; roms?: BbcRoms } | { check: string; art: Pixels; mask?: Pixels };
 export type CheckRequest = CheckJob & { id: number };
 export type CheckReply = { id: number; result: ArtOutcome } | { id: number; error: string; fatal?: boolean };
 
@@ -58,9 +59,9 @@ function send(request: CheckJob): Promise<ArtOutcome> {
   });
 }
 
-/** Runs `source` against the check in src/courses/<check>/check.ts. */
-export function checkInWorker(check: string, source: string, dialect: string): Promise<Result> {
-  return send({ check, source, dialect });
+/** Runs `source` against the check in src/courses/<check>/check.ts. A BBC Micro's check needs the learner's ROMs. */
+export function checkInWorker(check: string, source: string, dialect: string, roms?: BbcRoms): Promise<Result> {
+  return send({ check, source, dialect, roms });
 }
 
 /** Runs an art stage that shows the art on the Spectrum; the outcome carries the screen. */

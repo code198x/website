@@ -9,11 +9,13 @@
  * against the same emulator. See docs/plans/2026-12-02-course-challenges.md.
  */
 
+import type { BbcCell, BbcReport, BbcTone } from './bbc-memory';
 import type { BasicValue } from './spectrum-basic-variables';
 import type { Finding, SpriteFrame } from './sprite-tools';
 
 export type { BasicArray, BasicValue } from './spectrum-basic-variables';
 export { asPrinted } from './spectrum-basic-variables';
+export { BBC_COLOURS } from './bbc-memory';
 
 export interface Result {
   passed: boolean;
@@ -123,6 +125,55 @@ export interface Check {
   test(machine: StageMachine): Result;
 }
 
+/** One note a BBC Micro's sound channel played during a check's run. */
+export interface BbcNote extends BbcTone {
+  /** The frame it started in, counted from the start of the run (after any answers). */
+  start: number;
+  /** How many frames it sounded for: 50 to a second. */
+  frames: number;
+}
+
+/** A BBC Micro after the learner's program has run, as a check sees it. */
+export interface BbcStageMachine {
+  /** How many frames the program ran for. */
+  readonly frames: number;
+  byte(address: number): number;
+  bytes(address: number, length: number): number[];
+  /** The screen mode, 0 to 7. */
+  mode(): number;
+  /** Text on the screen, one string per character row. */
+  screenText(): string[];
+  /** One character cell, with its colours by number (`BBC_COLOURS`). In MODE 7, only the character is read. */
+  cell(row: number, column: number): BbcCell;
+  /** A BASIC variable's value: `n%`, `score`, `n$` or `A%`. Undefined if the program has no such variable. */
+  variable(name: string): number | string | undefined;
+  /** Whether the program is still going, or waiting at INPUT. */
+  running(): boolean;
+  /** The error the program stopped with; undefined if it is still running, or ended without one. */
+  report(): BbcReport | undefined;
+  /**
+   * The notes each sound channel played during the run, in the order they
+   * started. Two the same, one straight after the other, read as one long note.
+   */
+  sound(): BbcNote[];
+}
+
+/** A check on a BBC BASIC program, run on a Model B with the learner's own ROMs. */
+export interface BbcCheck {
+  kind: 'bbc-basic';
+  run: {
+    /** How long the program runs before the check reads the machine. Also the longest wait for each INPUT or command. */
+    frames: number;
+    /** Answers typed, in order, each time the program asks with INPUT. */
+    answers?: string[];
+    /** Keys held during the run, for a program that uses INKEY or GET. They act after any answers. */
+    keys?: HeldKey[];
+    /** Commands typed at the prompt, in order, once the program has finished. */
+    commands?: string[];
+  };
+  test(machine: BbcStageMachine): Result;
+}
+
 /** Sprite art, as an art stage's check sees it. */
 export interface StageArt {
   readonly width: number;
@@ -160,6 +211,7 @@ export interface ArtCheck {
 
 export const check = (definition: Check): Check => definition;
 export const artCheck = (definition: Omit<ArtCheck, 'kind'>): ArtCheck => ({ kind: 'art', ...definition });
+export const bbcCheck = (definition: Omit<BbcCheck, 'kind'>): BbcCheck => ({ kind: 'bbc-basic', ...definition });
 export const pass = (message: string): Result => ({ passed: true, message });
 export const fail = (message: string): Result => ({ passed: false, message });
 
