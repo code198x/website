@@ -215,6 +215,15 @@ export class SpectrumRunner {
     return true;
   }
 
+  /**
+   * Boots the ROM, puts a BASIC listing in memory and has the ROM RUN it. The
+   * screen starts clear, where a tape leaves its "Program:" line on it.
+   * Throws if the listing can't be converted.
+   */
+  runBasic(source: string) {
+    this.#spectrum.runBasic(source);
+  }
+
   debugState(): unknown {
     const machine=this.#spectrum as unknown as {debugState?:()=>string};
     if(!machine.debugState) throw Error('Debugging is unavailable in this emulator build.');
