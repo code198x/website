@@ -421,7 +421,8 @@ test.describe('new family display defaults', () => {
     expect(await player.getAttribute('src')).toBeNull();
     await expect(player.getByRole('button', { name: 'Run this lesson' })).toHaveCount(0);
     await expect(page.locator('.stage-caption')).toContainText('no game or controls');
-    await expect(player.locator('#status')).toContainText('Firmware is not included.');
+    await expect(player.locator('#status')).toBeEmpty();
+    await expect(player.getByText('This console needs ROM files to start.')).toBeVisible();
     expect(workers).toEqual([]);
   });
 });

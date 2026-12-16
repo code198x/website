@@ -167,7 +167,13 @@ test('a game that needs ROM files asks for them when you press Play',async({page
   await page.goto('/play/flock/');
   await page.locator('.game-play-button').click();
   await expect(page.getByRole('dialog',{name:'Play Flock'})).toBeVisible();
-  await expect(page.locator('emu198x-player #kickstart')).toBeVisible();
+  // The choosers stand where the screen will be, with Start in view.
+  const player=page.locator('emu198x-player');
+  await expect(player.locator('#kickstart')).toBeInViewport();
+  await expect(player.locator('#boot')).toBeInViewport();
+  await expect(player.getByText('We don’t supply them')).toBeVisible();
+  await expect(player.getByRole('link',{name:'AROS'})).toBeVisible();
+  await expect(player.locator('#screen')).toBeHidden();
   await page.locator('.rp-close').click();
   await expect(page.locator('.game-play-button')).toHaveText('Play');
 });
