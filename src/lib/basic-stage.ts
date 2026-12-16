@@ -2,8 +2,10 @@
  * The visible Spectrum of a BASIC course stage (BasicStage.astro).
  *
  * Its hidden `.sandbox-run` button, pressed by the stage's "Run and check",
- * turns the listing into a tape and loads it into a fresh 48K, as the BASIC
- * lessons do. The check itself runs elsewhere, in the stage's worker. The
+ * runs the listing on a fresh 48K. It goes straight into memory, as it does on
+ * the check's own Spectrum, so both show the same screen: a tape's "Program:"
+ * line would sit on the top row, over a learner's own title. The check itself
+ * runs elsewhere, in the stage's worker. The
  * machine runs only while its stage is on screen, and typed lines are sent a
  * key at a time, slowly enough for the ROM to see each one.
  */
@@ -72,9 +74,11 @@ function initialise() {
       source.removeAttribute('aria-invalid');
       say('Starting the Spectrum…');
       try {
-        let tape: Uint8Array;
+        const text = source.value;
         try {
-          tape = await basicTapeInWorker(source.value, name.slice(0, 10));
+          // The tape isn't used. Converting the listing in a worker first means
+          // one that can't be converted never reaches the visible machine.
+          await basicTapeInWorker(text, name.slice(0, 10));
           if (disposed) return;
         } catch (problem) {
           error.textContent = message(problem);
@@ -90,7 +94,7 @@ function initialise() {
         const created = await SpectrumRunner.create(canvas, say);
         if (disposed) { created.dispose(); return; }
         runner = created;
-        runner.load(tape, 'tape');
+        runner.runBasic(text);
         runner.observeFrame(onFrame);
         runner.visible = visible;
         runner.wanted = true;
