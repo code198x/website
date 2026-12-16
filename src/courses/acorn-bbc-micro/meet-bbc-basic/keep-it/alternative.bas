@@ -1,0 +1,3 @@
+SAVE"WETPAINT"
+LOAD ""
+PROCsign
