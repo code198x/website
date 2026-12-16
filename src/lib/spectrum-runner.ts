@@ -11,6 +11,7 @@
 import init, { Spectrum } from '@emu198x/zx-spectrum';
 import { classify, type ProgramExtent, type Verdict } from './verdict';
 import type { AudioSink } from './lesson-audio';
+import type { PromptMachine } from './spectrum-prompt';
 import { SpectrumKeyboard } from './spectrum-keyboard';
 
 export type { ProgramExtent, Verdict } from './verdict';
@@ -222,6 +223,16 @@ export class SpectrumRunner {
    */
   runBasic(source: string) {
     this.#spectrum.runBasic(source);
+  }
+
+  /** Puts a tape in the deck, stopped, for a person or the page to LOAD. */
+  insertTape(bytes: Uint8Array) {
+    this.#spectrum.load('tape-1', 'tape', bytes);
+  }
+
+  /** The machine itself, for typing at its prompt. */
+  get prompt(): PromptMachine {
+    return this.#spectrum;
   }
 
   debugState(): unknown {

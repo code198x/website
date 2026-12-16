@@ -82,6 +82,23 @@ export interface StageMachine {
   sound(): Note[];
   /** Each question the program asked, in order, in a check whose `run` has `reply`. */
   asked(): Asked[];
+  /** In a prompt stage, each line typed, up to one the Spectrum never finished. */
+  typed(): Typed[];
+  /** In a prompt stage, whether the program in memory is the one the stage started with. */
+  holdsProgram(): boolean;
+}
+
+/** A line typed at a Spectrum's prompt, and what came of it. */
+export interface Typed {
+  line: string;
+  /** The report it ended with, `0 OK` or an error; undefined if it never got that far. */
+  report?: Report;
+  /** The Spectrum put its flashing `?` in the line instead of doing it. No line was typed after it. */
+  refused?: boolean;
+  /** The Spectrum was still busy with it when the check stopped waiting. No line was typed after it. */
+  busy?: boolean;
+  /** It saved a program, so the machine was then switched off and on with that tape in the recorder. */
+  saved?: boolean;
 }
 
 /** The machine as it stood when a program asked a question with INPUT. */
@@ -132,6 +149,14 @@ export interface Check {
      * the keyboard port can be driven. They act after any answers are typed.
      */
     keys?: HeldKey[];
+    /**
+     * BASIC only: makes this a prompt stage. The editor holds lines for the
+     * prompt, not a listing. `program` is run first, then each line is typed
+     * in turn. When a line saves the program, a key is pressed as the ROM
+     * asks, then the machine is switched off and on with the tape in the
+     * recorder. Only `frames` goes with it: the longest wait for a line.
+     */
+    prompt?: { program: string };
     /** Listen to the beeper during the run, so `machine.sound()` can say what it played. */
     listen?: boolean;
   };
