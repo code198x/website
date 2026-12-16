@@ -5,7 +5,8 @@
  * opens with, must not pass already; reference and alternative must pass, and
  * each wrong-* must fail with a message containing the words on its first
  * line. Assembly fixtures end .asm and name the words as `; expect: <words>`;
- * BASIC fixtures end .bas and name them as `1 REM expect: <words>`. Art
+ * BASIC fixtures end .bas and name them as `1 REM expect: <words>`, without
+ * the number where the fixture is lines for a BBC Micro's prompt. Art
  * stages' fixtures are text grids ending .txt (src/lib/sprite-grid.ts), naming
  * them as `# expect: <words>`. A check with no wrong fixture, or no check found
  * at all, fails here: a check that is never seen to fail proves nothing.
@@ -74,13 +75,14 @@ it('finds the course checks', () => {
 for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
   // Each run boots a 48K, a second or two of wall time, more under a full
-  // parallel run, and a test may run several fixtures.
+  // parallel run, and a test may run several fixtures. A BBC Micro is slower,
+  // and one of its stages saves and loads a tape each time.
   const bbc = 'kind' in stage && stage.kind === 'bbc-basic';
-  describe.skipIf(bbc && !bbcRoms)(path.relative(COURSES, folder), { timeout: 60_000 }, () => {
+  describe.skipIf(bbc && !bbcRoms)(path.relative(COURSES, folder), { timeout: bbc ? 120_000 : 60_000 }, () => {
     const art = 'kind' in stage && stage.kind === 'art';
     const basic = bbc || (!art && (stage as Check).language === 'basic');
     const extension = art ? '.txt' : basic ? '.bas' : '.asm';
-    const expectation = art ? /^#\s*expect:\s*(.+)$/ : basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
+    const expectation = art ? /^#\s*expect:\s*(.+)$/ : basic ? /^\s*(?:\d+\s+)?REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
     const run = async (file: string) => {
       const source = await readFile(path.join(folder, file), 'utf8');
       if (art) return runArt(stage as ArtCheck, folder, source);

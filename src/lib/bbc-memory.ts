@@ -187,12 +187,20 @@ export const bbcStopped = (memory: Memory): boolean => memory(TEXT_POINTER + 1, 
 export function bbcReport(memory: Memory): BbcReport | undefined {
   const line = word(memory, ERL);
   if (!bbcStopped(memory) || !line) return undefined;
+  return { ...bbcFault(memory), line };
+}
+
+/** Where the MOS keeps the address of the last error. Cleared, it says whether a line typed at the prompt gave one. */
+export const FAULT_POINTER = FAULT;
+
+/** The last error, whether a program or a line typed at the prompt gave it. */
+export function bbcFault(memory: Memory): { code: number; message: string } {
   const bytes = memory(word(memory, FAULT), 64);
   const end = bytes.indexOf(0, 1);
   const names = keywordNames(memory);
   const message = [...bytes.slice(1, end < 0 ? undefined : end)]
     .map((byte) => (byte < 0x80 ? String.fromCharCode(byte) : names.get(byte) ?? '?')).join('');
-  return { code: bytes[0], message, line };
+  return { code: bytes[0], message };
 }
 
 /** BASIC's keywords by token, from the ROM: its messages are stored with their keywords shortened. */

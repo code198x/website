@@ -4,7 +4,7 @@ import { buildBasic, default as initBuild198x } from '@build198x/web';
 import { describeUnknown, identifyBbcRom } from './bbc-firmware';
 import { BbcKeyboard, KeyQueue } from './bbc-keyboard';
 import { packageFile } from './bbc-roms.node';
-import { bbcStrokes, buildBbcBasic } from './bbc-run';
+import { bbcStrokes, buildBbcBasic, promptLines } from './bbc-run';
 import { bbcScreen, bbcText, type Memory } from './bbc-memory';
 
 beforeAll(() => initBuild198x({ module_or_path: packageFile('@build198x/web/build198x_web_bg.wasm') }));
@@ -21,6 +21,10 @@ describe('typing a line', () => {
   });
   it('names a character the machine has no key for', () => {
     expect(bbcStrokes('5 €', true)).toEqual({ untypable: '€' });
+  });
+  it('takes a prompt stage’s lines one by one, and says which of them can’t be typed', () => {
+    expect(promptLines('MODE 1\r\n\n  CLS \n')).toEqual(['MODE 1', 'CLS']);
+    expect(promptLines('CLS\nPRINT “ADA”')).toEqual({ problem: "This line has a character that isn't on a BBC Micro's keys, “: PRINT “ADA”" });
   });
 });
 
@@ -50,6 +54,25 @@ describe("a visitor's keyboard", () => {
     keyboard.press({ code: 'KeyA', key: 'A' });
     keyboard.releaseAll();
     expect(sent).toEqual(['+shift', '+a', '-a', '-shift']);
+  });
+  it('presses the BBC Micro’s Caps Lock once for each press, on a Mac and elsewhere', () => {
+    const caps = (light: boolean) => ({ code: 'CapsLock', key: 'CapsLock', getModifierState: () => light });
+    const plain = (light: boolean) => ({ code: 'KeyA', key: 'a', getModifierState: () => light });
+    const press = ['+caps', '-caps'];
+    const mac = typing();
+    mac.keyboard.press(plain(false));
+    mac.keyboard.release(plain(false));
+    mac.keyboard.press(caps(true));
+    mac.keyboard.release(caps(false));
+    expect(mac.sent).toEqual(['+a', '-a', ...press, ...press]);
+    const other = typing();
+    other.keyboard.press(plain(false));
+    other.keyboard.release(plain(false));
+    for (const light of [true, false]) {
+      other.keyboard.press(caps(light));
+      other.keyboard.release(caps(light));
+    }
+    expect(other.sent).toEqual(['+a', '-a', ...press, ...press]);
   });
   it('leaves the page its own shortcuts and keys a BBC Micro lacks', () => {
     const { sent, keyboard } = typing();
