@@ -11,33 +11,38 @@ import type { BbcRoms } from './bbc-run';
 export type BbcRomId = keyof BbcRoms;
 
 /**
- * The images a check can read, by SHA-1. The checks look inside the machine at
- * addresses that belong to these two versions (bbc-memory.ts), so a program
+ * The images the stages can use, by SHA-1. The checks look inside the machine at
+ * addresses that belong to this MOS and this BASIC (bbc-memory.ts), so a program
  * that worked could be marked wrong on any other.
  */
 const KNOWN: Record<string, BbcRomId> = {
   '0d9bcaf6a393c9ce2359ed700ddb53c232c2c45d': 'acorn-bbc-mos',
   '4a7393f3a45ea309f744441c16723e2ef447a281': 'acorn-bbc-basic',
+  '6c8daba70374e5aa3a6402f24cdc5f8677d58a0f': 'acorn-bbc-saa5050',
 };
-export const ROM_NAMES: Record<BbcRomId, string> = { 'acorn-bbc-mos': 'MOS 1.20', 'acorn-bbc-basic': 'BASIC II' };
+export const ROM_NAMES: Record<BbcRomId, string> = { 'acorn-bbc-mos': 'MOS 1.20', 'acorn-bbc-basic': 'BASIC II', 'acorn-bbc-saa5050': 'SAA5050 characters' };
 const IDS = Object.keys(ROM_NAMES) as BbcRomId[];
 const ROM_BYTES = 16 * 1024;
+/** 96 characters of ten rows each. */
+const CHARACTER_BYTES = 960;
+const SIZES = [ROM_BYTES, CHARACTER_BYTES];
 
 const DATABASE = 'emu198x-player-v1';
 const STORE = 'firmware';
 const KEY = 'acorn-bbc-micro/acorn-bbc-micro-b';
 type Remembered = Record<string, { bytes: Uint8Array; name: string }>;
 
-/** Which of the two ROMs these bytes are, or undefined for anything else. */
+/** Which of the ROMs these bytes are, or undefined for anything else. */
 export async function identifyBbcRom(bytes: Uint8Array): Promise<BbcRomId | undefined> {
-  if (bytes.length !== ROM_BYTES) return undefined;
+  if (!SIZES.includes(bytes.length)) return undefined;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes as BufferSource));
   return KNOWN[[...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
 }
 
-/** Why a file isn't one of the two, for the person who chose it. */
+/** Why a file isn't one of them, for the person who chose it. */
 export function describeUnknown(name: string, size: number, bytes: Uint8Array): string {
-  if (size !== ROM_BYTES) return `${name} isn't one of the two ROM files. Each is exactly 16,384 bytes, and this is ${size.toLocaleString('en-GB')}.`;
+  if (size === CHARACTER_BYTES) return `${name} is the right size for the SAA5050's characters, but isn't the copy these lessons know.`;
+  if (size !== ROM_BYTES) return `${name} isn't one of the three ROM files. MOS 1.20 and BASIC II are 16,384 bytes each and the SAA5050's characters are 960. This is ${size.toLocaleString('en-GB')}.`;
   const title = String.fromCharCode(...bytes.slice(9, 14));
   if (title === 'BASIC') return `${name} is a different version of BBC BASIC. These lessons need BASIC II, the one that answers REPORT with "(C)1982 Acorn".`;
   return `${name} isn't MOS 1.20 or BASIC II. Other versions keep things in different places, so these lessons can't check programs on them.`;
@@ -49,13 +54,13 @@ const changes = new EventTarget();
 
 const complete = (roms: Partial<BbcRoms>): roms is BbcRoms => IDS.every((id) => roms[id]);
 
-/** The learner's two ROMs, from this visit or remembered from an earlier one; null until both are there. */
+/** The learner's ROMs, from this visit or remembered from an earlier one; null until all are there. */
 export async function bbcRoms(): Promise<BbcRoms | null> {
   await (loading ??= recall());
   return complete(chosen) ? chosen : null;
 }
 
-/** Which of the two are still to be chosen. */
+/** Which are still to be chosen. */
 export async function missingBbcRoms(): Promise<BbcRomId[]> {
   await bbcRoms();
   return IDS.filter((id) => !chosen[id]);
@@ -86,7 +91,7 @@ export async function addBbcRoms(files: Iterable<File>, remember: boolean): Prom
   let remembered = false;
   if (remember && complete(chosen)) {
     const roms = chosen;
-    // Beside whatever the player keeps for this machine, such as its teletext characters.
+    // Beside anything else the player keeps for this machine.
     remembered = await operation('readonly', (store) => store.get(KEY)).then((stored) =>
       operation('readwrite', (store) => store.put({ ...(stored as Remembered | undefined), ...Object.fromEntries(IDS.map((id) => [id, { bytes: roms[id], name: ROM_NAMES[id] }])) }, KEY)),
     ).then(() => true, () => false);

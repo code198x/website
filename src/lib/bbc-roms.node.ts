@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { BbcRoms } from './bbc-run';
 
 const folder = process.env.EMU198X_BBC_ROM_DIR ?? path.join(homedir(), '.emu198x/roms/acorn-bbc-micro');
-const files = { 'acorn-bbc-mos': path.join(folder, 'os.rom'), 'acorn-bbc-basic': path.join(folder, 'basic.rom') };
+const files = { 'acorn-bbc-mos': path.join(folder, 'os.rom'), 'acorn-bbc-basic': path.join(folder, 'basic.rom'), 'acorn-bbc-saa5050': path.join(folder, 'saa5050.rom') };
 
 export const bbcRoms: BbcRoms | undefined = Object.values(files).every(existsSync)
   ? (Object.fromEntries(Object.entries(files).map(([id, file]) => [id, new Uint8Array(readFileSync(file))])) as unknown as BbcRoms)

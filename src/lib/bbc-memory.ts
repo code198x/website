@@ -2,7 +2,7 @@
  * Reads what a BASIC program did on a BBC Micro Model B, from its memory.
  *
  * MOS 1.20 and BASIC II keep their workspace at fixed addresses, which is why
- * bbc-firmware.ts accepts those two ROMs and no others. The MOS's are in Bray,
+ * bbc-firmware.ts accepts those versions and no others. The MOS's are in Bray,
  * Dickens and Holmes, *The Advanced User Guide for the BBC Micro* (1983), and
  * BASIC's in Plumbley, *The BASIC ROM User Guide* (1984). Each reading here is
  * tried against the real ROMs in bbc-run.test.ts. Nothing here changes the
