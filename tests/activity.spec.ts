@@ -82,3 +82,24 @@ test('games that read the joystick start with the player switch on',async({page}
   await expect(page.locator('emu198x-player')).toBeVisible();
   await expect(page.locator('emu198x-player')).not.toHaveAttribute('joystick');
 });
+
+test('lessons say the site supplies no ROMs and name a free one only where it works',async({page})=>{
+  const note=page.locator('.runit-rom');
+  await page.goto('/systems/commodore-amiga/assembly/flock/unit-01/');
+  await expect(note).toContainText('This site doesn’t supply Amiga ROMs.');
+  await expect(note.getByRole('link',{name:'AROS, a free replacement'})).toHaveAttribute('href','/setup/roms/#free');
+  await page.goto('/systems/commodore-64/assembly/starfield/unit-01/');
+  await expect(note.getByRole('link',{name:'Open ROMs, a free replacement'})).toBeVisible();
+  // Most C64 BASIC lessons don't work on Open ROMs.
+  await page.goto('/systems/commodore-64/basic/rover/unit-06/');
+  await expect(note).toContainText('Use your own.');
+  await expect(note).not.toContainText('Open ROMs');
+  // The Spectrum's ROM comes with the player.
+  await page.goto('/systems/sinclair-zx-spectrum/basic/meet-basic/unit-02-remember-and-save/');
+  await expect(page.locator('.runit')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // Flock's own page has its note beside the title.
+  await page.goto('/play/flock/');
+  await expect(page.locator('.needs')).toContainText('AROS');
+  await expect(note).toHaveCount(0);
+});
