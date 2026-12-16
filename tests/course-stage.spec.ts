@@ -86,6 +86,16 @@ test('a program that does not assemble says what the assembler found', async ({ 
   await expect(result(page)).toContainText("Not yet: Your program didn't assemble", { timeout: 30_000 });
 });
 
+test('a learner who arrives at the model answer without seeing it passes', async ({ page }) => {
+  await page.goto(preview);
+  const answer = await border(page).locator('.course-stage-reference').evaluate((template: HTMLTemplateElement) => template.content.textContent ?? '');
+  expect(answer).toContain('ld a,4');
+  await write(page, answer);
+  await border(page).getByRole('button', { name: 'Run and check' }).click();
+  await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
+  await expect(result(page)).not.toContainText('Show me');
+});
+
 test('show me fills the editor with a working answer, but checking it unchanged does not pass the stage', async ({ page }) => {
   await page.goto(preview);
   await border(page).getByRole('button', { name: 'Show me' }).click();
