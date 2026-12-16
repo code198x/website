@@ -14,7 +14,9 @@ credits under **Photographs and credits** on `/systems/`.
   supplied transparent derivative already includes Ubcule's retouching.
 - C64 and NES: Evan-Amos, public domain. Amiga 500 Plus: Sernot / Ubcule,
   public domain, including existing retouching. Exact file pages are in the record.
-- ZX Spectrum: the project's existing supplied photograph.
+- ZX Spectrum: Bill Bertram, **CC BY-SA 2.5**. Both resized WebP delivery copies retain
+  that licence: https://creativecommons.org/licenses/by-sa/2.5/ . Source:
+  https://commons.wikimedia.org/wiki/File:ZXSpectrum48k.jpg .
 
 Delivery changes: proportional resize and WebP encoding. The complete input
 frames remain in the delivery files. CSS positions, rotates, blends white

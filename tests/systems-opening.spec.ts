@@ -42,11 +42,13 @@ test('photograph credits retain authors, licences and the Atari family distincti
   await page.getByText('Photographs and credits', { exact: true }).click();
   const credits = page.locator('.photo-credits');
   await expect(credits).toContainText('Bilby');
+  await expect(credits).toContainText('Bill Bertram');
+  await expect(credits.getByRole('link', { name: 'CC BY-SA 2.5' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/2.5/');
   await expect(credits).toContainText('Doppelgangland / Ubcule');
   await expect(credits.getByRole('link', { name: 'CC BY-SA 3.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/3.0/');
   await expect(credits.getByRole('link', { name: 'CC BY 3.0', exact: true })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/3.0/');
   await expect(credits).toContainText('The Atari 400 links to the Atari 8-bit family entry');
-  await expect(credits.getByRole('link', { name: 'Source photograph' })).toHaveCount(6);
+  await expect(credits.getByRole('link', { name: 'Source photograph' })).toHaveCount(7);
 });
 
 test('catalogue search, availability and other arrangements remain intact', async ({ page }) => {
