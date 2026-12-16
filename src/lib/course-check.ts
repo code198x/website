@@ -80,6 +80,19 @@ export interface StageMachine {
    * `run` has `listen: true` can ask; any other fails with a CheckProblem.
    */
   sound(): Note[];
+  /** Each question the program asked, in order, in a check whose `run` has `reply`. */
+  asked(): Asked[];
+}
+
+/** The machine as it stood when a program asked a question with INPUT. */
+export interface Asked {
+  /** What the check typed, without its ENTER; undefined if it left the question. */
+  answer?: string;
+  screenText(): string[];
+  /** A byte of the screen: the picture from 16384, the attributes from 22528. */
+  byte(address: number): number;
+  /** The notes played since the question before, in a check that listens, counted from when its answer was typed. */
+  sound(): Note[];
 }
 
 /** A key held down during a check's run, as a player would hold it. */
@@ -107,6 +120,13 @@ export interface Check {
      * punctuation on the Spectrum's keys can be typed.
      */
     answers?: string[];
+    /**
+     * BASIC only, in place of `answers`: gives the answer to each INPUT for as
+     * long as the program asks, for a game whose length the dice decide. It
+     * sees the question and those before it. Undefined leaves the program
+     * waiting there. The check reads the questions back with `machine.asked()`.
+     */
+    reply?: (question: Asked, before: Asked[]) => string | undefined;
     /**
      * Keys held during the run, so a program that polls with INKEY$ or reads
      * the keyboard port can be driven. They act after any answers are typed.
@@ -315,7 +335,7 @@ export function explain(finding: Finding): string {
  * paper. An empty cell reads as 128, like a space. The code adds 1 for the
  * top right quarter, 2 top left, 4 bottom right and 8 bottom left.
  */
-export function blockAt(machine: StageMachine, row: number, column: number): number | undefined {
+export function blockAt(machine: Pick<StageMachine, 'byte'>, row: number, column: number): number | undefined {
   const pixels = Array.from({ length: 8 }, (_, line) =>
     machine.byte(0x4000 + ((row & 0x18) << 8) + (line << 8) + ((row & 7) << 5) + column));
   const quarter = (lines: number[], mask: number) => {

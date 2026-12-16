@@ -156,3 +156,30 @@ it('fails a check that asks for sound without listening, blaming the check', () 
   expect(result.passed).toBe(false);
   expect(result.message).toMatch(/fault in the check/);
 });
+
+it('answers for as long as the program asks, and keeps each question', () => {
+  const { result, reading } = seen(
+    '10 LET t=0\n20 INPUT "How many? ";n\n30 LET t=t+n: PRINT AT 0,0;t\n40 IF t<10 THEN GO TO 20\n50 PRINT "done"',
+    { frames: 60, reply: (_, before) => String(before.length + 1) },
+    (machine) => [machine.asked().map(({ answer }) => answer), machine.asked().map(({ screenText }) => screenText()[0].trim()), machine.screenText()[1].trim()],
+  );
+  expect(result.passed, result.message).toBe(true);
+  expect(reading).toEqual([['1', '2', '3', '4'], ['', '1', '3', '6'], 'done']);
+});
+
+it('leaves a question that gets no reply, and a program that never asks has none', () => {
+  const waiting = seen('10 INPUT n$\n20 GO TO 10', { frames: 60, reply: (_, before) => (before.length < 2 ? 'a' : undefined) }, (machine) => machine.asked().map(({ answer }) => answer));
+  expect(waiting.reading).toEqual(['a', 'a', undefined]);
+  expect(waiting.report()).toBeUndefined();
+  expect(seen('10 PRINT "hi"', { frames: 60, reply: () => '' }, (machine) => machine.asked().length).reading).toBe(0);
+});
+
+it('hears what played between one question and the next', () => {
+  const { result, reading } = seen(
+    '10 INPUT n$\n20 BEEP .1,0\n30 INPUT n$\n40 INPUT n$\n50 BEEP .4,12\n60 INPUT n$',
+    { frames: 60, listen: true, reply: (_, before) => (before.length < 3 ? 'abc' : undefined) },
+    (machine) => machine.asked().map((question) => question.sound().map(({ frames, hz }) => [Math.round(frames / 5), Math.round(hz / 10)])),
+  );
+  expect(result.passed, result.message).toBe(true);
+  expect(reading).toEqual([[], [[1, 26]], [], [[4, 52]]]);
+});
