@@ -3,21 +3,22 @@
  *
  * It is in a worker because emulating a frame takes a good part of a frame's
  * time, which the page's thread can't spare. It starts a program exactly as a check does
- * (bbc-run.ts), except that RUN is typed where the learner can watch it.
+ * (bbc-run.ts), except that RUN is typed where the learner can watch it. In a
+ * prompt stage it types the learner's own lines instead, as the check does.
  */
 import initBuild198x, { buildBasic } from '@build198x/web';
 import initFleet, { Fleet } from '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js';
 import { KeyQueue } from './bbc-keyboard';
 import { bbcText, type Memory } from './bbc-memory';
-import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, placeBbcProgram, type BbcRoms, type Stroke } from './bbc-run';
+import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, placeBbcProgram, promptLines, typeAtPrompt, type BbcRoms, type PromptHost, type PromptState, type Stroke } from './bbc-run';
 
 export type BbcMachineRequest = { id: number } & (
-  | { do: 'start'; roms: BbcRoms; source: string }
+  | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string } }
   | { do: 'frame'; elapsed: number; text: boolean }
   | { do: 'key'; key: string; down: boolean }
   | { do: 'type'; line: string }
 );
-export interface BbcFrame { pixels: Uint8Array; width: number; height: number; text?: string }
+export interface BbcFrame { pixels: Uint8Array; width: number; height: number; text?: string; prompt?: PromptState | 'done' }
 export type BbcMachineReply = { id: number } & (
   | { started: true }
   | { problem: string }
@@ -37,6 +38,9 @@ let strokes: Stroke[] = [];
 const newKeys = () => new KeyQueue((key, down) => machine!.key(key, down));
 let keys = newKeys();
 let current: Stroke | undefined;
+/** A prompt stage's lines being typed, and what that is up to. */
+let typing: ReturnType<typeof typeAtPrompt> | undefined;
+let prompt: PromptState | 'done' | undefined;
 
 const memory: Memory = (address, length) => machine!.readMemory(address, length);
 const typeLine = (line: string) => {
@@ -59,22 +63,41 @@ function typeOn() {
   if (current) current.frames--;
 }
 
+/** Moves a prompt stage's typing on a frame. True while the machine is switched off. */
+function promptOn(): boolean {
+  const step = typing!.next();
+  prompt = step.done ? 'done' : step.value;
+  if (step.done) typing = undefined;
+  return prompt === 'off';
+}
+
 async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   const { id } = request;
   if (request.do === 'start') {
     await (ready ??= Promise.all([initFleet(), initBuild198x()]));
-    const built = buildBbcBasic({ buildBasic }, request.source);
-    if ('problem' in built) return { id, problem: built.problem };
-    create ??= bbcFactory(() => new Fleet('acorn-bbc-micro', 'acorn-bbc-micro-b'), request.roms);
+    const lines = request.prompt && promptLines(request.source);
+    if (lines && 'problem' in lines) return { id, problem: lines.problem };
+    const program = request.prompt ? request.prompt.program : request.source;
+    const built = program === undefined ? undefined : buildBbcBasic({ buildBasic }, program);
+    if (built && 'problem' in built) return { id, problem: built.problem };
+    const make = (create ??= bbcFactory(() => new Fleet('acorn-bbc-micro', 'acorn-bbc-micro-b'), request.roms));
     machine?.free();
     machine = null;
-    machine = create();
+    machine = make();
     strokes = [];
     keys = newKeys();
     current = undefined;
     owed = 0;
-    placeBbcProgram(machine, built.program);
-    typeLine('RUN');
+    if (built) placeBbcProgram(machine, built.program);
+    typing = prompt = undefined;
+    if (lines) {
+      const host: PromptHost<Fleet> = {
+        get machine() { return machine!; },
+        set machine(next) { machine = next; },
+        create: make,
+      };
+      typing = typeAtPrompt(host, lines, Infinity);
+    } else typeLine('RUN');
     return { id, started: true };
   }
   if (!machine) throw new Error('the BBC Micro has not started');
@@ -84,12 +107,23 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   const each = machine.frame_ms();
   owed = Math.min(owed + request.elapsed, MOST_FRAMES * each);
   if (owed < each) return { id, frame: null };
+  let off = false;
   for (; owed >= each; owed -= each) {
+    if (typing) off = promptOn();
+    if (off) continue;
+    // The lines being typed have the keyboard until they are done.
+    if (typing) {
+      machine.step();
+      continue;
+    }
     typeOn();
     keys.next();
     machine.step();
   }
-  return { id, frame: { pixels: machine.pixels(), width: machine.width(), height: machine.height(), text: request.text ? bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
+  const pixels = machine.pixels();
+  // A switched-off screen is black.
+  if (off) pixels.forEach((_, at) => { pixels[at] = at % 4 === 3 ? 255 : 0; });
+  return { id, frame: { pixels, width: machine.width(), height: machine.height(), prompt, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
 }
 
 // One at a time: a start waits for the WebAssembly, and nothing may overtake it.

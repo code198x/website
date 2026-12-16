@@ -5,6 +5,12 @@
  * character typed, not by where its key is: whatever types `"` on the
  * visitor's keyboard presses SHIFT and 2 on the BBC's. SHIFT therefore follows
  * the character while a symbol is held, and the visitor's own Shift otherwise.
+ *
+ * Caps Lock is the BBC's own, which starts on: each press of the visitor's
+ * presses it, and the visitor's light says nothing about it. A Mac reports
+ * that key going down when its light comes on and up when it goes off, where
+ * others report both each time. So going down is a press, and going up is one
+ * only if the light has changed since.
  */
 import { bbcKeyFor } from './bbc-typing';
 
@@ -48,17 +54,20 @@ export class KeyQueue {
   }
 }
 
-export interface KeyPress { code: string; key: string; metaKey?: boolean }
+export interface KeyPress { code: string; key: string; metaKey?: boolean; repeat?: boolean; getModifierState?(key: string): boolean }
 
 export class BbcKeyboard {
   #held = new Map<string, { key: string; shift?: boolean }>();
   #hostShift = new Set<string>();
   #shift = false;
+  #light: boolean | undefined;
   constructor(private send: (key: string, down: boolean) => void) {}
 
   /** Presses a key; false if the BBC Micro has nothing for it, so the page can have it. */
-  press({ code, key, metaKey }: KeyPress): boolean {
+  press(event: KeyPress): boolean {
+    const { code, key, metaKey } = event;
     if (metaKey) return false;
+    if (this.#capsLock(event, true)) return true;
     if (code.startsWith('Shift')) {
       this.#hostShift.add(code);
       this.#settleShift();
@@ -74,7 +83,9 @@ export class BbcKeyboard {
     return true;
   }
 
-  release(code: string): boolean {
+  release(event: KeyPress | string): boolean {
+    if (typeof event !== 'string' && this.#capsLock(event, false)) return true;
+    const code = typeof event === 'string' ? event : event.code;
     if (this.#hostShift.delete(code)) {
       this.#settleShift();
       return true;
@@ -91,6 +102,19 @@ export class BbcKeyboard {
     this.#hostShift.clear();
     for (const code of [...this.#held.keys()]) this.release(code);
     this.#settleShift();
+  }
+
+  /** Whether the event is Caps Lock's. Presses the BBC's if it stands for a press. */
+  #capsLock(event: KeyPress, down: boolean): boolean {
+    const light = event.getModifierState?.('CapsLock') ?? false;
+    const changed = light !== this.#light;
+    this.#light = light;
+    if (event.code !== 'CapsLock') return false;
+    if (down ? !event.repeat : changed) {
+      this.send('caps', true);
+      this.send('caps', false);
+    }
+    return true;
   }
 
   #settleShift() {
