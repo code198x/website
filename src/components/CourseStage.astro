@@ -10,7 +10,7 @@
  * reference program in the editor; checking it unchanged doesn't pass the stage.
  * The editor starts with the folder's start program: start.asm for an
  * assembly stage, in the assembly sandbox, or start.bas for a BASIC stage,
- * in BasicStage.
+ * in BasicStage, or BbcBasicStage for a BBC Micro check.
  * "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
@@ -27,7 +27,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AssembleAndRun from './AssembleAndRun.astro';
 import BasicStage from './BasicStage.astro';
-import type { Check } from '../lib/course-check';
+import BbcBasicStage from './BbcBasicStage.astro';
+import type { BbcCheck, Check } from '../lib/course-check';
 
 interface Props {
   /** The course's skill-tree production id, such as `assembly/paging`. */
@@ -52,14 +53,18 @@ const start = fs.readFileSync(path.join(folder, `start.${extension}`), 'utf-8');
 const reference = fs.readFileSync(path.join(folder, `reference.${extension}`), 'utf-8');
 if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage: no check.ts in src/courses/${check}`);
 // The check names the companion files the program may include; the learner can read them beside the editor.
-const checks = import.meta.glob<{ default: Check }>('../courses/**/check.ts', { eager: true });
-const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
+const checks = import.meta.glob<{ default: Check | BbcCheck }>('../courses/**/check.ts', { eager: true });
+const definition = checks[`../courses/${check}/check.ts`]?.default;
+const bbc = !!definition && 'kind' in definition && definition.kind === 'bbc-basic';
+const files = (definition && 'files' in definition && definition.files) || {};
 ---
 
-<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-next={next} data-mark={mark}>
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-machine={bbc ? 'acorn-bbc-micro' : undefined} data-next={next} data-mark={mark}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
-  {basic
+  {bbc
+    ? <BbcBasicStage name={stage} source={start} />
+    : basic
     ? <BasicStage name={stage} source={start} />
     : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" companionSources={files} stage />}
 
@@ -94,6 +99,7 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
 </section>
 
 <script>
+  import { bbcRoms } from '../lib/bbc-firmware';
   import { checkInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
   import { decorateEditor, markLine } from '../lib/course-editor';
@@ -243,7 +249,14 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
         say('Checking…');
         try {
           const text = source().value;
-          const outcome = await checkInWorker(check, text, dialect);
+          const roms = root.dataset.machine === 'acorn-bbc-micro' ? await bbcRoms() : undefined;
+          if (roms === null) {
+            // Not the program's fault, so no verdict on it.
+            result.dataset.outcome = 'waiting';
+            say("Your program hasn't been checked. The BBC Micro needs your ROM files first: choose them where its screen will be.");
+            return;
+          }
+          const outcome = await checkInWorker(check, text, dialect, roms);
           if (outcome.passed && isShownAnswer(text)) {
             // The shown answer works, but running it isn't solving the stage,
             // and a progress file shown to a teacher must not say it was.
@@ -276,7 +289,11 @@ const files = checks[`../courses/${check}/check.ts`]?.default.files ?? {};
         if (kept || 'arriving' in root.dataset) return;
         const screen = root.querySelector<HTMLCanvasElement>('.sandbox-screen');
         const copy = before.querySelector('canvas')!.getContext('2d');
-        if (!screen || !copy) return;
+        // A BBC Micro has nothing on its screen until the first run, so that run's screen is the one to keep.
+        if (!screen || 'blank' in screen.dataset || !copy) return;
+        const small = copy.canvas;
+        if (small.width !== screen.width || small.height !== screen.height) Object.assign(small, { width: screen.width, height: screen.height });
+        small.style.aspectRatio = getComputedStyle(screen).aspectRatio;
         copy.drawImage(screen, 0, 0);
         kept = true;
       }, { capture: true });

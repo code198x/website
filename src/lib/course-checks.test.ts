@@ -9,6 +9,10 @@
  * stages' fixtures are text grids ending .txt (src/lib/sprite-grid.ts), naming
  * them as `# expect: <words>`. A check with no wrong fixture, or no check found
  * at all, fails here: a check that is never seen to fail proves nothing.
+ *
+ * A BBC Micro check needs the machine's own ROMs, which CI can't have. Its
+ * fixtures are run wherever they are (bbc-roms.node.ts) and skipped elsewhere,
+ * so run them locally before a BBC lesson is published.
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,8 +20,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import initAssembler, * as assembler from '@asm198x/z80';
+import { buildBasic } from '@build198x/web';
+import initFleet, { Fleet } from '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
-import type { ArtCheck, Check, Result } from './course-check';
+import { bbcRoms } from './bbc-roms.node';
+import { bbcFactory, runBbcStage, type BbcTools } from './bbc-run';
+import type { ArtCheck, BbcCheck, Check, Result } from './course-check';
 import { runArtStage } from './course-art';
 import { runAssemblyStage, runBasicStage, type StageTools } from './course-run';
 import { bootedFrom } from './spectrum-boot-snapshot';
@@ -25,9 +33,10 @@ import { gridPixels, parseGrid } from './sprite-grid';
 import { loadSpriteTools, profileOf } from './sprite-tools';
 
 const COURSES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../courses');
-const checks = import.meta.glob<{ default: Check | ArtCheck }>('../courses/**/check.ts', { eager: true });
+const checks = import.meta.glob<{ default: Check | ArtCheck | BbcCheck }>('../courses/**/check.ts', { eager: true });
 
 let tools: StageTools;
+let bbcTools: BbcTools;
 beforeAll(async () => {
   const require = createRequire(import.meta.url);
   await initAssembler({ module_or_path: await readFile(require.resolve('@asm198x/z80/asm198x_web_bg.wasm')) });
@@ -35,6 +44,10 @@ beforeAll(async () => {
   // The same machines the page's worker makes.
   tools = { assembler, createSpectrum: bootedFrom(() => Spectrum.createHeadlessBundled()) };
   await loadSpriteTools(await readFile(require.resolve('@build198x/web/build198x_web_bg.wasm')));
+  if (!bbcRoms) return;
+  const module = '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web_bg.wasm';
+  await initFleet({ module_or_path: await readFile(require.resolve(module)) });
+  bbcTools = { buildBasic, createBbc: bbcFactory(() => new Fleet('acorn-bbc-micro', 'acorn-bbc-micro-b'), bbcRoms) };
 });
 
 /** Runs an art stage on one fixture grid; a grid without art uses the start's. */
@@ -62,14 +75,16 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
   // Each run boots a 48K, a second or two of wall time, more under a full
   // parallel run, and a test may run several fixtures.
-  describe(path.relative(COURSES, folder), { timeout: 60_000 }, () => {
+  const bbc = 'kind' in stage && stage.kind === 'bbc-basic';
+  describe.skipIf(bbc && !bbcRoms)(path.relative(COURSES, folder), { timeout: 60_000 }, () => {
     const art = 'kind' in stage && stage.kind === 'art';
-    const basic = !art && (stage as Check).language === 'basic';
+    const basic = bbc || (!art && (stage as Check).language === 'basic');
     const extension = art ? '.txt' : basic ? '.bas' : '.asm';
     const expectation = art ? /^#\s*expect:\s*(.+)$/ : basic ? /^\s*\d+\s+REM\s+expect:\s*(.+)$/ : /^;\s*expect:\s*(.+)$/;
     const run = async (file: string) => {
       const source = await readFile(path.join(folder, file), 'utf8');
       if (art) return runArt(stage as ArtCheck, folder, source);
+      if (bbc) return runBbcStage(bbcTools, source, stage);
       const code = stage as Check;
       return basic ? runBasicStage(tools, source, code) : runAssemblyStage(tools, source, code);
     };

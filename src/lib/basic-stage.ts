@@ -18,7 +18,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 
 const cleanups = new Set<() => void>();
 function initialise() {
-  for (const root of document.querySelectorAll<HTMLElement>('.basic-stage')) {
+  for (const root of document.querySelectorAll<HTMLElement>('.basic-stage[data-machine="sinclair-zx-spectrum"]')) {
     if (root.dataset.ready) continue;
     root.dataset.ready = 'true';
     const controller = new AbortController();

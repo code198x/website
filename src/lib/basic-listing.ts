@@ -1,5 +1,6 @@
 import {createHighlighterCore} from 'shiki/core';
 import {createOnigurumaEngine} from 'shiki/engine/oniguruma';
+import bbcGrammar from '../syntax/bbc-basic.tmLanguage.json';
 import grammar from '../syntax/sinclair-basic.tmLanguage.json';
 import {listingChanges} from './listing-changes';
 
@@ -8,7 +9,7 @@ const highlighter=createHighlighterCore({
   {scope:['keyword','support.function'],settings:{foreground:'#c20000'}},
   {scope:['constant.numeric','comment'],settings:{foreground:'#666666'}},
   {scope:['string','variable'],settings:{foreground:'#161616'}},
- ]}],langs:[{...grammar,name:'sinclair-basic'}],engine:createOnigurumaEngine(import('shiki/wasm')),
+ ]}],langs:[{...grammar,name:'sinclair-basic'},{...bbcGrammar,name:'bbc-basic'}],engine:createOnigurumaEngine(import('shiki/wasm')),
 });
 const cleanups=new Set<()=>void>();
 function initialise(){
@@ -32,7 +33,7 @@ for(const listing of document.querySelectorAll<HTMLElement>('[data-basic-listing
   source.style[listing.hasAttribute('data-fill')?'minHeight':'height']=`${Math.min(440,Math.max(3,source.value.split('\n').length)*parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom))}px`;
   if(!hl)return;
   const fragment=document.createDocumentFragment();
-  const lines=hl.codeToTokens(source.value,{lang:'sinclair-basic',theme:'lesson-paper'}).tokens;
+  const lines=hl.codeToTokens(source.value,{lang:listing.dataset.language ?? 'sinclair-basic',theme:'lesson-paper'}).tokens;
   lines.forEach((tokens,index)=>{
    const diff=comparison.lines[index];let offset=0;
    for(const token of tokens){
