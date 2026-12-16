@@ -16,11 +16,12 @@ async function arrive(page: Page, address: string, printed: string) {
   await expect(screen(page)).toContainText(printed, { timeout: 30_000 });
 }
 
-test('the contents page lists eight stages under two arcs', async ({ page }) => {
+test('the contents page lists nine stages under two arcs, beside the finished postcard', async ({ page }) => {
   await page.goto(base);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard']);
-  await expect(page.locator('.course-contents li')).toHaveCount(8);
+  await expect(page.locator('.course-contents li')).toHaveCount(9);
+  expect(await page.locator('.course-finish-screen').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(352);
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/colours-everywhere\/$/);
 });
 
@@ -33,7 +34,7 @@ test('a stage runs its program on arrival, says what is wrong when asked, and pa
   await check(page).click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await page.goto(base);
-  await expect(page.locator('.course-tally')).toHaveText('1 of 8 stages passed');
+  await expect(page.locator('.course-tally')).toHaveText('1 of 9 stages passed');
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/stored-lines\/$/);
 });
 
@@ -63,6 +64,19 @@ test('a boat in the listing is drawn as the three characters the learner types',
   for (const part of ['textarea', 'pre']) {
     await expect(page.locator(`.listing-editor > ${part}`)).toHaveCSS('font-variant-ligatures', 'none');
   }
+});
+
+test('the postcard is passed at night, with its window lit and a greeting', async ({ page }) => {
+  await arrive(page, `${base}postcard/whole-postcard/`, '<=>');
+  await check(page).click();
+  await expect(result(page)).toContainText("Not yet: It's still day", { timeout: 30_000 });
+  const source = page.locator('textarea.sandbox-source');
+  // Giving the window's line a bigger number is enough to move it, wherever it stays in the editor.
+  await source.fill((await source.inputValue())
+    .replace('BORDER 7: PAPER 7: INK 0', 'BORDER 0: PAPER 1: INK 7')
+    .replace(/^ *100 /m, ' 140 ') + '\n 150 PRINT AT 20,2;"WISH YOU WERE HERE"');
+  await check(page).click();
+  await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
 });
 
 test('no stage is wider than a small phone', async ({ page }) => {
