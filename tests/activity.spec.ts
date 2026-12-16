@@ -71,3 +71,14 @@ test('a beginner is sent to the same first lesson from home and Learn',async({pa
   await page.goto('/');
   await expect(page.locator('.beginner-entry .action')).toHaveAttribute('href',lesson!);
 });
+
+test('games that read the joystick start with the player switch on',async({page})=>{
+  await page.goto('/systems/commodore-64/basic/rover/unit-06/');
+  await page.getByRole('button',{name:'Run it here'}).click();
+  await expect(page.locator('emu198x-player')).toHaveAttribute('joystick','');
+  // Safe Cracker needs the keyboard, so nothing may take its Space bar.
+  await page.goto('/play/safe-cracker/');
+  await page.getByRole('button',{name:'Run it here'}).click();
+  await expect(page.locator('emu198x-player')).toBeVisible();
+  await expect(page.locator('emu198x-player')).not.toHaveAttribute('joystick');
+});

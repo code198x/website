@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { lessonContext, stagedLessonFiles } from './lesson-artefacts';
+import { lessonContext, readsC64Joystick, stagedLessonFiles } from './lesson-artefacts';
 
 describe('lessonContext', () => {
   it('reads system, language, module and unit from a lesson URL', () => {
@@ -30,5 +30,19 @@ describe('stagedLessonFiles', () => {
   });
   it('returns nothing for a missing folder', () => {
     expect(stagedLessonFiles('/no/such/folder', ['.prg'])).toEqual([]);
+  });
+});
+
+describe('readsC64Joystick', () => {
+  const basic = (text: string) => new Uint8Array([0x01, 0x08, 0x4a, 0xb2, 0xc2, ...Buffer.from(text), 0]);
+  it('finds a machine-code read of control port 2', () => {
+    expect(readsC64Joystick(new Uint8Array([0x01, 0x08, 0xad, 0x00, 0xdc, 0x60]))).toBe(true);
+  });
+  it('finds PEEK(56320) in a tokenised BASIC program', () => {
+    expect(readsC64Joystick(basic('(56320)'))).toBe(true);
+  });
+  it('ignores other reads, and writes to the same address', () => {
+    expect(readsC64Joystick(basic('(53280)'))).toBe(false);
+    expect(readsC64Joystick(new Uint8Array([0x01, 0x08, 0xad, 0x01, 0xdc, 0x8d, 0x00, 0xdc]))).toBe(false);
   });
 });
