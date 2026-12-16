@@ -15,7 +15,7 @@ export type CheckRequest = CheckJob & { id: number };
 export type CheckReply = { id: number; result: ArtOutcome } | { id: number; error: string; fatal?: boolean };
 
 /** Longer than any check's run, including loading the worker's WebAssembly the first time. */
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 60_000;
 
 let worker: Worker | null = null;
 let nextId = 0;
