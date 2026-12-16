@@ -52,7 +52,7 @@ test('arcade pages offer controls and routes back to the game collection',async(
 
 test('Play and the homepage lead with a game that runs without extra files',async({page})=>{
   await page.goto('/play/');
-  await expect(page.locator('.opening .sandbox-run')).toHaveText('Assemble and run');
+  await expect(page.locator('.opening').getByRole('button',{name:'Play',exact:true})).toHaveCount(1);
   const cards=page.locator('.games a');
   await expect(cards.filter({hasText:'Needs your own'})).toHaveCount(2);
   // Games that need the visitor's ROM files come after those that don't.
@@ -78,7 +78,7 @@ test('games that read the joystick start with the player switch on',async({page}
   await expect(page.locator('emu198x-player')).toHaveAttribute('joystick','');
   // Safe Cracker needs the keyboard, so nothing may take its Space bar.
   await page.goto('/play/safe-cracker/');
-  await page.getByRole('button',{name:'Run it here'}).click();
+  await page.getByRole('button',{name:'Play',exact:true}).click();
   await expect(page.locator('emu198x-player')).toBeVisible();
   await expect(page.locator('emu198x-player')).not.toHaveAttribute('joystick');
 });
@@ -102,4 +102,88 @@ test('lessons say the site supplies no ROMs and name a free one only where it wo
   await page.goto('/play/flock/');
   await expect(page.locator('.needs')).toContainText('AROS');
   await expect(note).toHaveCount(0);
+});
+
+test('every game shows its picture and one Play button, with the rest folded away',async({page})=>{
+  for(const game of ['meteor-storm','locksmith','dash','flock','safe-cracker']){
+    await page.goto('/play/'+game+'/');
+    const play=page.getByRole('button',{name:'Play',exact:true});
+    await expect(play).toHaveCount(1);
+    await expect(play).toBeEnabled();
+    // On screen without scrolling, however tall the picture is.
+    await expect(play).toBeInViewport({ratio:1});
+    const picture=page.locator('.game-stage').locator('.h-screen img, .sandbox-screen');
+    await expect(picture).toBeVisible();
+    if(game==='meteor-storm')await expect(picture).toHaveCSS('background-image',/voyage-storm-2-flight/);
+    else expect(await picture.evaluate((img:HTMLImageElement)=>img.decode().then(()=>img.naturalWidth))).toBeGreaterThan(0);
+    const tools=page.locator('.game-tools');
+    await expect(tools).not.toHaveAttribute('open');
+    await expect(page.getByRole('link',{name:/^Download/})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:/Assemble|Run |Download|Revert/})).toHaveCount(0);
+    await tools.locator('> summary').click();
+    if(game==='locksmith')await expect(tools.getByRole('button',{name:'Run this code'})).toBeVisible();
+    else await expect(tools.getByText(/^Download/).filter({visible:true}).first()).toBeVisible();
+  }
+});
+
+test('Play starts a game with one press, and closing it keeps your place',async({page})=>{
+  await page.goto('/play/dash/');
+  await page.locator('.game-play-button').click();
+  await expect(page.getByRole('dialog',{name:'Play Dash'})).toBeVisible();
+  const pause=page.locator('emu198x-player #pause');
+  await expect(pause).toBeVisible({timeout:20_000});
+  // Neither a second button to press nor the console's own demo.
+  await expect(page.locator('emu198x-player #run-example')).toBeHidden();
+  await page.locator('.rp-close').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Back to the game');
+  await expect(pause).toHaveText('Resume');
+  await page.locator('.game-play-button').click();
+  await expect(pause).toHaveText('Pause');
+
+  // Closed before it has started, it still ends up paused.
+  await page.reload();
+  await page.locator('.game-play-button').click();
+  await expect(page.getByRole('dialog',{name:'Play Dash'})).toBeVisible();
+  await page.locator('.rp-close').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Back to the game',{timeout:20_000});
+  await expect(pause).toHaveText('Resume');
+
+  await page.goto('/play/meteor-storm/');
+  await page.locator('.game-play-button').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+  await expect(page.locator('.sandbox-screen')).toBeFocused();
+
+  await page.goto('/play/locksmith/');
+  await page.locator('.game-play-button').click();
+  await expect(page.getByRole('dialog',{name:'Locksmith'})).toBeVisible();
+  await expect(page.locator('.machine-status')).toHaveText('Running.',{timeout:20_000});
+  await page.getByRole('button',{name:'Close and return'}).click();
+  await expect(page.locator('.game-play-button')).toHaveText('Back to the game');
+  await page.locator('.game-play-button').click();
+  await expect(page.locator('.machine-status')).toHaveText('Running.');
+});
+
+test('a game that needs ROM files asks for them when you press Play',async({page})=>{
+  await page.goto('/play/flock/');
+  await page.locator('.game-play-button').click();
+  await expect(page.getByRole('dialog',{name:'Play Flock'})).toBeVisible();
+  await expect(page.locator('emu198x-player #kickstart')).toBeVisible();
+  await page.locator('.rp-close').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Play');
+});
+
+test('Play runs the published game while a saved draft waits',async({page})=>{
+  await page.goto('/play/meteor-storm/');
+  await expect(page.locator('.game-play-button')).toBeEnabled();
+  await page.locator('.game-tools > summary').click();
+  await page.locator('.sandbox-source').evaluate((editor:HTMLTextAreaElement)=>{
+    editor.value='; mine\n'+editor.value;
+    editor.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await expect(page.locator('.sandbox-draft-status')).toContainText('Draft saved');
+  await page.reload();
+  await page.locator('.game-play-button').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+  await page.locator('.game-tools > summary').click();
+  await expect(page.getByRole('button',{name:'Restore draft'})).toBeVisible();
 });

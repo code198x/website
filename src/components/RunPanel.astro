@@ -18,12 +18,20 @@ const { rule } = Astro.props;
 <script>
   import { loadPlayer } from '../lib/load-player';
 
+  type Player = HTMLElement & { ready: Promise<void>; pause(): void; loadMedia(program: { name: string; bytes: Uint8Array }): Promise<boolean> };
+
   class RunPanel extends HTMLElement {
     opener: HTMLElement | null = null;
     width = 416;
+    /** Set for a game, whose screen grows by whole multiples to suit the window. */
+    height = 0;
     controller?: AbortController;
     /** True from the start of a load until it settles; further opens wait. */
     loading = false;
+    /** The program the player was opened for; undefined when it was opened empty. */
+    loaded?: string;
+    /** A game's own bytes, which Play hands to the player to start at once. */
+    game?: { name: string; bytes: Uint8Array };
 
     get dialog() { return this.querySelector<HTMLDialogElement>('.rp-dialog')!; }
 
@@ -58,14 +66,16 @@ const { rule } = Astro.props;
       this.opener = button;
       const d = button.dataset;
       this.width = Number(d.runWidth) || 416;
-      const status = button.closest('.runit, .system-launcher')?.querySelector<HTMLElement>('.runit-status');
+      this.height = Number(d.runHeight) || 0;
+      const status = button.closest('.runit, .system-launcher, .game-stage')?.querySelector<HTMLElement>('.runit-status');
 
       const existing = this.querySelector('emu198x-player');
-      if (existing && existing.getAttribute('src') === (d.runSrc ?? null)) {
+      if (existing && this.loaded === d.runSrc) {
         // Same program already loaded: reuse it instead of rebooting the
         // machine. The player has no public resume, so the reader presses
         // its own Resume once the panel is visible again.
         this.reveal(d);
+        if (d.runPlay) await this.play(button, existing as Player);
         return;
       }
 
@@ -74,12 +84,18 @@ const { rule } = Astro.props;
       if (status) status.textContent = '';
       try {
         await loadPlayer();
+        this.game = undefined;
+        if (d.runPlay) {
+          const response = await fetch(d.runSrc!);
+          if (!response.ok) throw new Error(`${d.runSrc} answered ${response.status}`);
+          this.game = { name: d.runTitle!, bytes: new Uint8Array(await response.arrayBuffer()) };
+        }
       } catch (error) {
         console.error(error);
         // The live region is already in the page, empty; filling it a frame
         // later is what makes screen readers announce the change.
         if (status) requestAnimationFrame(() => {
-          status.textContent = "The player couldn't load. Check your connection and try again.";
+          status.textContent = `${d.runPlay ? 'The game' : 'The player'} couldn't load. Check your connection and try again.`;
         });
         return;
       } finally {
@@ -88,25 +104,59 @@ const { rule } = Astro.props;
       }
 
       if(!this.isConnected || this.controller?.signal.aborted)return;
-      const player = document.createElement('emu198x-player');
+      const player = document.createElement('emu198x-player') as Player;
       player.setAttribute('system', d.runSystem!);
       if (d.runVariant) player.setAttribute('variant', d.runVariant);
-      if(d.runSrc)player.setAttribute('src', d.runSrc);
+      this.loaded = d.runSrc;
+      // Play starts the game itself, so the player needs no "Run this lesson"
+      // button, nor a console's title-card demo in its place.
+      if(d.runSrc && !d.runPlay)player.setAttribute('src', d.runSrc);
+      if(d.runCartridge !== undefined)player.setAttribute('external-source', '');
       if(d.runJoystick !== undefined)player.setAttribute('joystick', '');
-      if (d.runSrc) player.setAttribute('example-title', `Lesson example: ${d.runTitle}`);
+      if (d.runSrc && !d.runPlay) player.setAttribute('example-title', `Lesson example: ${d.runTitle}`);
       // The player's own stylesheet caps it at 760px; lift that to the
-      // machine's frame width so the screen renders at 1×.
-      player.style.maxWidth = `${this.width}px`;
+      // machine's frame width so the screen renders at a whole multiple.
+      player.style.maxWidth = 'var(--panel-width)';
       this.querySelector('.rp-screen')!.replaceChildren(player);
       this.reveal(d);
+      if (d.runPlay) await this.play(button, player);
+    }
+
+    /**
+     * Start the game, or carry on with one that was closed. Where the machine
+     * needs ROM files the player asks for them, and then starts this game.
+     */
+    async play(button: HTMLElement, player: Player) {
+      await player.ready;
+      const pause = this.pauseButton;
+      if (pause) {
+        if (pause.textContent === 'Resume') pause.click();
+        return;
+      }
+      try {
+        await player.loadMedia(this.game!);
+        // Closed while it was starting: leave it paused, as closing later would.
+        if (!this.dialog.open) this.leave();
+      } catch (error) {
+        console.error(error); // The player has already said what went wrong.
+      }
+    }
+
+    /**
+     * The player's own Pause button, once a machine has started; it is hidden
+     * until then. The player has no public resume or running state to ask.
+     */
+    get pauseButton() {
+      const pause = this.querySelector('emu198x-player')?.shadowRoot?.querySelector<HTMLButtonElement>('#pause');
+      return pause && !pause.hidden ? pause : null;
     }
 
     reveal(d: DOMStringMap) {
       // The learner can load a local file instead of running the lesson example.
       // Keep the dialog's name about the player, not the example filename.
-      const title = d.runSrc ? 'Lesson player' : d.runTitle!;
+      const title = d.runPlay ?? (d.runSrc ? 'Lesson player' : d.runTitle!);
       this.querySelector('.rp-title')!.textContent = title;
-      this.dialog.setAttribute('aria-label', d.runSrc ? 'Run in the lesson player' : `Run ${title}`);
+      this.dialog.setAttribute('aria-label', d.runPlay ? `Play ${title}` : d.runSrc ? 'Run in the lesson player' : `Run ${title}`);
       this.querySelector('.rp-model')!.textContent = d.runModel ?? '';
       this.dialog.showModal();
       document.body.classList.add('machine-active');
@@ -116,14 +166,21 @@ const { rule } = Astro.props;
 
     place() {
       this.dataset.mode = innerWidth < 768 ? 'fullscreen' : 'modal';
-      this.dialog.style.setProperty('--panel-width', `${this.width}px`);
+      // Room for the heading and the first row of controls, as well as the screen.
+      const scale = this.height ? Math.max(1, Math.floor(Math.min((innerWidth - 64) / this.width, (innerHeight - 230) / this.height))) : 1;
+      this.dialog.style.setProperty('--panel-width', `${this.width * scale}px`);
     }
 
     close() { this.dialog.close(); }
     finishClose() {
-      (this.querySelector('emu198x-player') as (HTMLElement & {pause?:()=>void}) | null)?.pause?.();
+      this.leave();
       document.body.classList.remove('machine-active');
       this.opener?.focus();
+    }
+    /** Pause the machine, and let a game's button say there is one to go back to. */
+    leave() {
+      (this.querySelector('emu198x-player') as (HTMLElement & {pause?:()=>void}) | null)?.pause?.();
+      if (this.opener?.dataset.runPlay && this.pauseButton) this.opener.textContent = 'Back to the game';
     }
   }
   if (!customElements.get('run-panel')) customElements.define('run-panel', RunPanel);
