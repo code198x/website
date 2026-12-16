@@ -16,11 +16,11 @@ async function arrive(page: Page, address: string, printed: string) {
   await expect(screen(page)).toContainText(printed, { timeout: 30_000 });
 }
 
-test('the contents page lists sixteen stages under three arcs, beside the finished postcard', async ({ page }) => {
+test('the contents page lists seventeen stages under three arcs, beside the finished postcard', async ({ page }) => {
   await page.goto(base);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard', 'Bust']);
-  await expect(page.locator('.course-contents li')).toHaveCount(16);
+  await expect(page.locator('.course-contents li')).toHaveCount(17);
   expect(await page.locator('.course-finish-screen').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(352);
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/colours-everywhere\/$/);
 });
@@ -34,7 +34,7 @@ test('a stage runs its program on arrival, says what is wrong when asked, and pa
   await check(page).click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await page.goto(base);
-  await expect(page.locator('.course-tally')).toHaveText('1 of 16 stages passed');
+  await expect(page.locator('.course-tally')).toHaveText('1 of 17 stages passed');
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/stored-lines\/$/);
 });
 
@@ -57,6 +57,35 @@ test('K lists the program on the Spectrum, as the lesson says', async ({ page, i
     await page.keyboard.press('Enter', { delay: 100 });
   }
   await expect(screen(page)).toContainText('10 PRINT "The sea', { timeout: 15_000 });
+});
+
+test('a title card is saved, survives the Spectrum being switched off, and can be kept as a tape', async ({ page }) => {
+  test.setTimeout(150_000);
+  await arrive(page, `${arc}keep-it/`, 'Ada Lovelace');
+  const status = page.locator('.basic-stage-status');
+  await expect(status).toContainText('Your lines are typed', { timeout: 30_000 });
+  await check(page).click();
+  await expect(result(page)).toContainText('Not yet: Nothing has been saved yet', { timeout: 60_000 });
+  await page.locator('textarea.sandbox-source').fill('SAVE "card"\nLOAD ""\nRUN');
+  await check(page).click();
+  await page.locator('.sandbox-screen').scrollIntoViewIfNeeded();
+  await expect(status).toContainText('Saving to the tape', { timeout: 30_000 });
+  await expect(status).toContainText('Switched off', { timeout: 30_000 });
+  await expect(status).toContainText('Your lines are typed', { timeout: 60_000 });
+  expect((await screen(page).textContent())!.split('\n')[0]).toContain('Ada Lovelace');
+  await expect(screen(page)).toContainText('0 OK, 10:1');
+  await expect(result(page)).toContainText('Passed:', { timeout: 60_000 });
+  const tape = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download your tape' }).click();
+  expect((await tape).suggestedFilename()).toBe('keep-it.tap');
+});
+
+test('a finished postcard can be kept as a tape', async ({ page }) => {
+  await arrive(page, `${base}postcard/whole-postcard/`, '<=>');
+  await page.locator('.listing-options summary').click();
+  const tape = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download tape' }).click();
+  expect((await tape).suggestedFilename()).toBe('whole-postcard.tap');
 });
 
 test('a boat in the listing is drawn as the three characters the learner types', async ({ page }) => {
@@ -83,8 +112,8 @@ test('a lesson lists only its own part of the course beside it', async ({ page }
   await page.goto(`${base}bust/names/`);
   await expect(page.locator('.course-rail-title')).toHaveText('Meet BASIC: Bust');
   await expect(page.locator('.course-rail li')).toHaveCount(7);
-  await expect(page.locator('.course-rail li[aria-current]')).toContainText('10');
-  await expect(page.locator('.course-strip li')).toHaveCount(16);
+  await expect(page.locator('.course-rail li[aria-current]')).toContainText('11');
+  await expect(page.locator('.course-strip li')).toHaveCount(17);
 });
 
 test('the dice game passes once it can be heard, and then plays on the page with sound', async ({ page, isMobile }) => {

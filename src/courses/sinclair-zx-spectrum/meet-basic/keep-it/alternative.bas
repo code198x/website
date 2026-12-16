@@ -1,0 +1,5 @@
+LIST
+SAVE "ada"
+LOAD "ada"
+LIST
+RUN

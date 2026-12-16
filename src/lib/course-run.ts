@@ -8,9 +8,11 @@
  * and assembler, so a check that passes in CI behaves the same for a learner.
  */
 import { expandAssemblyIncludes } from './assembly-includes';
-import { CheckProblem, colourOf, decodeAttribute, fail, type Asked, type Check, type HeldKey, type Note, type Report, type Result, type StageMachine } from './course-check';
+import { CheckProblem, colourOf, decodeAttribute, fail, type Asked, type Check, type HeldKey, type Note, type Result, type StageMachine, type Typed } from './course-check';
 import { formatAssemblyDiagnostics } from './assembly-diagnostics';
 import { readBasicVariable } from './spectrum-basic-variables';
+import { readReport, screenText } from './spectrum-report';
+import { promptLines, typeAtPrompt, type PromptMachine } from './spectrum-prompt';
 import { keysFor } from './spectrum-typing';
 
 export interface Assembler {
@@ -18,15 +20,13 @@ export interface Assembler {
 }
 
 /** The parts of @emu198x/zx-spectrum's headless machine a check uses. */
-export interface HeadlessSpectrum {
+export interface HeadlessSpectrum extends PromptMachine {
   runCode(bytes: Uint8Array, origin: number, entry: number): void;
   runBasic(source: string): void;
-  keyDown(code: string): boolean;
-  keyUp(code: string): boolean;
   /** Runs exactly one frame. (`tick` is for a page's clock: it runs at most a few frames a call.) */
   step(): void;
-  readMemory(address: number, length: number): Uint8Array;
-  query(path: string): string;
+  /** Puts a tape in the deck, stopped. */
+  load(slot: string, kind: string, bytes: Uint8Array): void;
   debugState(): string;
   frameRgba(): Uint8Array;
   frameSize(): Uint32Array;
@@ -91,6 +91,7 @@ export function runAssemblyStage(
  * fails the check before anything runs.
  */
 export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source: string, stage: Check): Result {
+  if (stage.run.prompt) return runPrompt(tools, source, stage, stage.run.prompt.program);
   const machine = tools.createSpectrum();
   const ear = stage.run.listen ? listen(machine) : undefined;
   try {
@@ -110,6 +111,43 @@ export function runBasicStage(tools: Pick<StageTools, 'createSpectrum'>, source:
       typeLine(machine, answer);
     });
     return finish(machine, stage, {}, ear, asked);
+  } catch (error) {
+    if (error instanceof CheckProblem) return fail(error.message);
+    throw error;
+  } finally {
+    machine.free();
+  }
+}
+
+/** Where the program in memory starts, and where it ends and the variables begin. */
+const PROG = 23635;
+const VARS = 23627;
+function programIn(machine: HeadlessSpectrum): string {
+  const [start, end] = [PROG, VARS].map((address) => machine.readMemory(address, 2)).map(([low, high]) => low | (high << 8));
+  return machine.readMemory(start, end - start).join();
+}
+
+/**
+ * Runs the prompt stage's program, then types the learner's lines at the
+ * Spectrum's prompt, and asks the check about what came of them.
+ */
+function runPrompt(tools: Pick<StageTools, 'createSpectrum'>, source: string, stage: Check, program: string): Result {
+  const lines = promptLines(source);
+  if ('problem' in lines) return fail(lines.problem);
+  let machine = tools.createSpectrum();
+  try {
+    machine.runBasic(program);
+    const held = programIn(machine);
+    const typing = typeAtPrompt(() => machine, lines, stage.run.frames);
+    let step = typing.next();
+    for (; !step.done; step = typing.next()) {
+      if (step.value.doing === 'switching') {
+        machine.free();
+        machine = tools.createSpectrum();
+        machine.load('tape-1', 'tape', step.value.tape);
+      } else machine.step();
+    }
+    return stage.test({ ...view(machine, {}, stage.run.frames), typed: () => step.value as Typed[], holdsProgram: () => programIn(machine) === held });
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
     throw error;
@@ -148,7 +186,7 @@ function converse(machine: HeadlessSpectrum, reply: NonNullable<Check['run']['re
       if (waited > patience || (waited % REPORT_EVERY === 0 && readReport(machine))) return asked;
       machine.step();
     }
-    const text = JSON.parse(machine.query('screen.text.lines')) as string[];
+    const text = screenText(machine);
     const screen = machine.readMemory(SCREEN, SCREEN_LENGTH);
     const from = since;
     const to = ear?.now() ?? 0;
@@ -308,7 +346,6 @@ function pitch(samples: Float32Array): number | undefined {
 }
 
 const FLAGX = 23665;
-const ERR_NR = 23610;
 /** FLAGX bit 5 is set while the ROM is taking a line for INPUT, clear while editing a command. */
 const atInput = (machine: HeadlessSpectrum) => (machine.readMemory(FLAGX, 1)[0] & 0x20) !== 0;
 
@@ -343,21 +380,8 @@ function type(machine: HeadlessSpectrum, keys: string[]) {
   runFrames(machine, 4);
 }
 
-const REPORT_CODES = '0123456789ABCDEFGHIJKLMNOPQR';
-
-/**
- * The report on the screen's bottom lines, if ERR_NR agrees with it. A
- * running program has ERR_NR at 255, the same as `0 OK`, so the screen is
- * what tells a finished program from a running one.
- */
-function readReport(machine: HeadlessSpectrum): Report | undefined {
-  const code = REPORT_CODES[(machine.readMemory(ERR_NR, 1)[0] + 1) & 0xff];
-  const lines = (JSON.parse(machine.query('screen.text.lines')) as string[]).slice(-2);
-  for (const line of lines.reverse()) {
-    const found = /^([0-9A-R]) (.+), (\d+):(\d+)\s*$/.exec(line);
-    if (found && found[1] === code) return { code, message: found[2], line: Number(found[3]), statement: Number(found[4]) };
-  }
-  return undefined;
+function notAPrompt(): never {
+  throw new CheckProblem('This check asks what was typed at the prompt, but it runs a listing. That is a fault in the check, not your program.');
 }
 
 function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames: number, notes?: Note[], asked?: Asked[]): StageMachine {
@@ -373,7 +397,7 @@ function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames
       if (!Number.isInteger(address)) throw new CheckProblem(`This stage needs a label called ${name} in your program.`);
       return address;
     },
-    screenText: () => JSON.parse(machine.query('screen.text.lines')) as string[],
+    screenText: () => screenText(machine),
     attribute: (row, column) => decodeAttribute(byte(0x5800 + row * 32 + column)),
     border() {
       const [width] = machine.frameSize();
@@ -398,5 +422,7 @@ function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames
       if (!asked) throw new CheckProblem('This check asks what your program asked, but it was written without replying. That is a fault in the check, not your program.');
       return asked;
     },
+    typed: () => notAPrompt(),
+    holdsProgram: () => notAPrompt(),
   };
 }

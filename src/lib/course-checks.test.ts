@@ -6,7 +6,7 @@
  * each wrong-* must fail with a message containing the words on its first
  * line. Assembly fixtures end .asm and name the words as `; expect: <words>`;
  * BASIC fixtures end .bas and name them as `1 REM expect: <words>`, without
- * the number where the fixture is lines for a BBC Micro's prompt. Art
+ * the number where the fixture is lines for a machine's prompt. Art
  * stages' fixtures are text grids ending .txt (src/lib/sprite-grid.ts), naming
  * them as `# expect: <words>`. A check with no wrong fixture, or no check found
  * at all, fails here: a check that is never seen to fail proves nothing.
@@ -76,9 +76,9 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
   const folder = path.resolve(COURSES, path.dirname(path.relative('../courses', module)));
   // Each run boots a 48K, a second or two of wall time, more under a full
   // parallel run, and a test may run several fixtures. A BBC Micro is slower,
-  // and one of its stages saves and loads a tape each time.
+  // and a prompt stage saves and loads a tape each time, at a tape's speed.
   const bbc = 'kind' in stage && stage.kind === 'bbc-basic';
-  describe.skipIf(bbc && !bbcRoms)(path.relative(COURSES, folder), { timeout: bbc ? 120_000 : 60_000 }, () => {
+  describe.skipIf(bbc && !bbcRoms)(path.relative(COURSES, folder), { timeout: 'run' in stage && 'prompt' in stage.run ? 180_000 : bbc ? 120_000 : 60_000 }, () => {
     const art = 'kind' in stage && stage.kind === 'art';
     const basic = bbc || (!art && (stage as Check).language === 'basic');
     const extension = art ? '.txt' : basic ? '.bas' : '.asm';
@@ -88,6 +88,8 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
       if (art) return runArt(stage as ArtCheck, folder, source);
       if (bbc) return runBbcStage(bbcTools, source, stage);
       const code = stage as Check;
+      // The Spectrum would type the comment too, a key at a time.
+      if (code.run.prompt) return runBasicStage(tools, source.replace(/^REM expect:.*\n/, ''), code);
       return basic ? runBasicStage(tools, source, code) : runAssemblyStage(tools, source, code);
     };
 

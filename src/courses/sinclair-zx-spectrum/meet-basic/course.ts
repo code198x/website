@@ -16,6 +16,7 @@ export const course: CourseData = {
   summary: 'Change the Spectrum’s colours with one line, then draw a harbour at night, and make a dice game for two.',
   outcomes: [
     'Write, run and mend a program made of numbered lines.',
+    'Save a program, and load it back.',
     'Put text, colour and block shapes anywhere on the screen.',
     'Keep a number under a name, and move a picture by changing it.',
     'Repeat a job with a loop.',
@@ -27,7 +28,7 @@ export const course: CourseData = {
   feeds: 'Jam Jar, your first game.',
   pictures: false,
   arcs: [
-    { id: 'hello-spectrum', title: 'Hello, Spectrum', summary: 'From one line that changes every colour to a title card with your name on it.' },
+    { id: 'hello-spectrum', title: 'Hello, Spectrum', summary: 'From one line that changes every colour to a title card with your name on it, saved on tape.' },
     { id: 'postcard', title: 'Postcard', summary: 'Draw a harbour at night one part at a time, then put it together and sign it.' },
     { id: 'bust', title: 'Bust', summary: 'Roll as often as you dare, but a 1 loses the lot. Make a dice game for two, one idea at a time.' },
   ],
@@ -35,6 +36,7 @@ export const course: CourseData = {
     { id: 'colours-everywhere', arc: 'hello-spectrum', title: 'Border, paper and ink', summary: 'Three words set the Spectrum’s colours, each with a number.', challenge: 'code', minutes: 4, level: 1 },
     { id: 'stored-lines', arc: 'hello-spectrum', title: 'Lines, RUN and LIST', summary: 'A number in front of a command keeps it for later.', challenge: 'code', minutes: 5, level: 1 },
     { id: 'title-card', arc: 'hello-spectrum', title: 'A title card', summary: 'Text can bring its own colours with it.', challenge: 'code', minutes: 4, level: 1 },
+    { id: 'keep-it', arc: 'hello-spectrum', title: 'Saving your program', summary: 'Put a program on tape, switch off, and get it back.', challenge: 'code', minutes: 5, level: 1 },
     { id: 'print-at', arc: 'postcard', title: 'A place on the screen', summary: 'A row and a column put text exactly where you want it.', challenge: 'code', minutes: 5, level: 1 },
     { id: 'variables', arc: 'postcard', title: 'A number with a name', summary: 'Change one number, and the whole sea moves.', challenge: 'code', minutes: 6, level: 1 },
     { id: 'waves', arc: 'postcard', title: 'A loop', summary: 'Draw 32 waves without writing 32 lines.', challenge: 'code', minutes: 6, level: 1 },
