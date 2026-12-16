@@ -36,6 +36,19 @@ test('global search can find Asm198x, follow a result and reopen after navigatio
   }
 });
 
+test('Vault search answers text typed before its script is ready', async ({ page }) => {
+  await page.goto('/vault/');
+  await page.getByLabel('Search article titles').fill('Colour Clash');
+  await page.locator('#vault-results').getByRole('link', { name: /Colour Clash/ }).click();
+  await expect(page.locator('main h1')).toHaveText('Colour Clash');
+  // The box is on the page from after-swap; its script attaches at page-load.
+  await page.evaluate(() => document.addEventListener('astro:after-swap', () => {
+    document.querySelector<HTMLInputElement>('[data-vault-search] input')!.value = 'Rob Hubbard';
+  }, { once: true }));
+  await page.goBack();
+  await expect(page.locator('#vault-results').getByRole('link', { name: /Rob Hubbard/ })).toBeVisible();
+});
+
 test('Vault title search handles punctuation, no matches, clearing and navigation', async ({ page }) => {
   await page.goto('/vault/');
   const input = page.getByLabel('Search article titles');
