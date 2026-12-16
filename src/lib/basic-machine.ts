@@ -102,6 +102,7 @@ function initialise() {
    },{signal});
   }
   run.addEventListener('click' ,()=>void runSource(),{signal});
+  run.disabled=false; // Until now a press would have done nothing.
   source.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void runSource();}},{signal});
   source.addEventListener('input',()=>{clearError();status.textContent='Ready to run your changes.';},{signal});
   back.addEventListener('click',()=>{open(back);paused();},{signal});
