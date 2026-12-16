@@ -1,0 +1,83 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+
+const arc = '/catalogue/course/meet-bbc-basic/a-word-of-your-own/';
+const verdict = (page: Page) => page.locator('.course-stage-verdict');
+const status = (page: Page) => page.locator('.basic-stage-status');
+const screenText = (page: Page) => page.locator('.basic-stage-transcript pre');
+const check = (page: Page) => page.getByRole('button', { name: 'Run and check' });
+
+test('without ROM files, a stage opens at its top and can still be read', async ({ page }) => {
+  await page.goto(`${arc}say-something/`);
+  await expect(page.locator('.basic-stage-firmware')).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.locator('.basic-stage-choose')).not.toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'What to type at the prompt' })).toHaveValue(/^MODE 1\nCOLOUR 1\n/);
+});
+
+// The machine itself. CI can't have the ROMs, so these run only where they are.
+const folder = process.env.EMU198X_BBC_ROM_DIR ?? path.join(homedir(), '.emu198x/roms/acorn-bbc-micro');
+const roms = ['os.rom', 'basic.rom', 'saa5050.rom'].map((file) => path.join(folder, file));
+
+test.describe('with ROM files', () => {
+  test.skip(!roms.every(existsSync), "the BBC Micro's ROMs aren't here");
+  const open = async (page: Page, stage: string) => {
+    await page.goto(`${arc}${stage}/`);
+    await page.locator('.basic-stage-files').setInputFiles(roms);
+    await page.locator('.sandbox-screen').scrollIntoViewIfNeeded();
+  };
+
+  test('choosing the ROM files starts the run the page couldn\u2019t make on arrival, unmarked', async ({ page }) => {
+    await open(page, 'say-something');
+    await expect(status(page)).toHaveText('Your lines are typed. Select the screen to type more.', { timeout: 30_000 });
+    await expect(screenText(page)).toContainText('WET PAINT');
+    await expect(verdict(page)).toBeHidden();
+    await page.locator('.sandbox-source').fill('MODE 1\nCOLOUR 130\nCLS\nCOLOUR 1\nPRINT "ADA"');
+    await check(page).click();
+    await expect(verdict(page)).toContainText('Passed: Your name is in red', { timeout: 30_000 });
+    await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
+    // The picture itself is yellow: red and green lit, blue not.
+    const yellow = await page.locator('.sandbox-screen').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      for (let at = 0; at < data.length; at += 4) if (data[at] > 200 && data[at + 1] > 200 && data[at + 2] < 60) lit++;
+      return lit / (data.length / 4);
+    });
+    expect(yellow).toBeGreaterThan(0.75);
+  });
+
+  test('a new word can be typed on the screen, small letters and all', async ({ page }) => {
+    await open(page, 'name-a-job');
+    await expect(screenText(page)).toContainText('THANK YOU', { timeout: 30_000 });
+    const type = async () => {
+      await page.locator('.sandbox-screen').focus();
+      await page.keyboard.press('CapsLock');
+      for (const letter of 'PROC') await page.keyboard.press(`Shift+Key${letter}`, { delay: 90 });
+      for (const letter of 'sign') await page.keyboard.press(letter, { delay: 90 });
+      await page.keyboard.press('Enter', { delay: 90 });
+    };
+    await type();
+    await expect(screenText(page)).toContainText('>PROCsign\n\nNo such FN/PROC', { timeout: 30_000 });
+    await page.locator('.sandbox-source').fill('10 PROCsign\n20 PROCsign\n30 END\n40 DEF PROCsign\n50 PRINT "WET PAINT"\n60 ENDPROC');
+    await check(page).click();
+    await expect(verdict(page)).toContainText('Passed', { timeout: 30_000 });
+    await expect(screenText(page)).toHaveText(/(WET PAINT\s+){2}>$/, { timeout: 30_000 });
+    await type();
+    await expect(screenText(page)).toContainText('>PROCsign\nWET PAINT', { timeout: 30_000 });
+  });
+
+  test('a saved program comes back after the machine is switched off', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, 'keep-it');
+    await page.locator('.sandbox-source').fill('SAVE "SIGN"\nCHAIN "SIGN"');
+    await check(page).click();
+    await expect(verdict(page)).toContainText('Passed: Your sign was saved', { timeout: 30_000 });
+    await expect(status(page)).toHaveText(/^Saving to the tape/, { timeout: 30_000 });
+    await expect(status(page)).toHaveText(/^Switched off/, { timeout: 30_000 });
+    await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
+    await expect(screenText(page)).toHaveText(/CHAIN "SIGN"[\s\S]*Loading[\s\S]*(WET PAINT[\s\S]*){2}>$/);
+  });
+});
