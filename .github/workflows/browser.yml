@@ -72,11 +72,12 @@ jobs:
             echo "pages=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Two parallel runs of the same setup: the suite against the dev server, and
-  # the tests tagged @built against `astro preview`. Each has room to finish
-  # when the runner is slow to install Chromium's system libraries.
+  # Three parallel runs of the same setup: the suite against the dev server in
+  # two halves, and the tests tagged @built against `astro preview`. Whole, the
+  # dev suite took over 32 minutes, and a slow runner pushed it past the limit.
+  # To split it further, add an entry and change every dev `shard` total.
   playwright:
-    name: Playwright (${{ matrix.server }})
+    name: Playwright (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-latest
@@ -84,7 +85,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [dev, built]
+        include:
+          - { name: dev 1 of 2, server: dev, shard: 1/2, report: dev-1 }
+          - { name: dev 2 of 2, server: dev, shard: 2/2, report: dev-2 }
+          - { name: built, server: built, report: built }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,7 +149,7 @@ jobs:
         if: matrix.server == 'dev'
         env:
           CODE_SAMPLES_PATH: ${{ github.workspace }}/code-samples
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}
 
       # Tests tagged @built need the production build (search's index, for
       # one); they run against `astro preview` of the site built above.
@@ -160,7 +164,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-${{ matrix.server }}
+          name: playwright-report-${{ matrix.report }}
           path: |
             playwright-report
             test-results
