@@ -1,0 +1,3 @@
+  10 PAPER 6
+  20 CLS
+  30 BORDER 1

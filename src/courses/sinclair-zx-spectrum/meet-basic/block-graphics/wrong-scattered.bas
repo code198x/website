@@ -1,0 +1,5 @@
+   1 REM expect: one above another
+  10 PRINT AT 3,2;CHR$ 143
+  20 PRINT AT 9,20;CHR$ 143
+  30 PRINT AT 15,5;CHR$ 143
+  40 PRINT AT 18,28;CHR$ 143

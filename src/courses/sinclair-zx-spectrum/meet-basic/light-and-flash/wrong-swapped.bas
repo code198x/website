@@ -1,0 +1,2 @@
+   1 REM expect: swapped
+  10 PRINT AT 8,20; PAPER 6; INK 1; BRIGHT 1; FLASH 1;CHR$ 143
