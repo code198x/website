@@ -17,11 +17,11 @@ import CodeFromFile from '@components/CodeFromFile.astro';
 import Question from '@components/Question.astro';
 import Sources from '@components/Sources.astro';
 
-**Code status: assembled and emulator-executed.** PAL C64 with the 6581 SID, started with RUN through the ROM, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
+**Code status: assembled and emulator-executed.** PAL C64 with the 6581 SID, started with RUN through the ROM, in Emu198x. The [recorded checks](https://github.com/code198x/code-samples/blob/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json) identify the tested sources and observations. They establish the stated cases on that configuration; original-hardware checks are separate.
 
 ## Every note from silence
 
-A music player starts notes one after another on the same voice. Set the gate again and the SID starts a new attack, but from the level the envelope had reached, not from zero. [SID Note Trigger](/patterns/commodore-64/assembly/audio/sid-note-trigger) shows that. Two repeated notes at full sustain then have nothing to separate them.
+A music player starts notes one after another on the same voice. Set the gate again and the SID starts a new attack, but from the level the envelope had reached, not from zero. [SID Note Trigger](/patterns/commodore-64/assembly/audio/sid-note-trigger) shows that. Two repeated notes at a high sustain level then have little to separate them, and at sustain 15 the second can go silent.
 
 The envelope can also start late. Its rate counter keeps counting when the rate changes. If the new rate's target is below the count, the counter has to wrap round before the envelope moves, which takes up to 32,768 cycles: about 33 ms on a PAL C64. The Vault's [hard restart](/vault/techniques/hard-restart) entry tells that story and its sources.
 
@@ -60,6 +60,8 @@ Each routine changes A and the flags. `hr_gate_off` and `hr_note_on` preserve X 
 
 A player counts frames for each note. The demonstration gives every note `NOTE_FRAMES` frames. When `HR_LEAD` frames are left, it calls `hr_gate_off`; when none are left, it calls `hr_note_on` for the next note. It plays 16 notes on voice 3, four of each pitch, with a sawtooth, attack 0, decay 0, sustain 15 and release 8.
 
+The demonstration counts a frame each time the raster reaches line 255. It turns interrupts off with `SEI` first: a KERNAL interrupt that lands on that line can hide it, and the note then lasts a frame too long.
+
 The hard restart comes out of the note's own time. With `NOTE_FRAMES` 8 and `HR_LEAD` 2, each note sounds for six frames and is silent for two.
 
 Each frame, the demonstration also copies voice 3's envelope level, `ENV3` at `$D41C`, into `env_log`. That read is the only way a program can see an envelope, and it only works for voice 3. Look at `env_log` in a monitor after the tune to see what the envelope did.
@@ -94,11 +96,17 @@ This version leaves out `hr_gate_off`. Each new note clears the gate and sets it
 
 <CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/mistakes/regate-in-place.asm" lang="6502" title="Deliberately broken: the gate is set again in place" />
 
-In the verification run, `env_log` read `$FF` on every frame of the tune. With sustain 15 the envelope sits at peak, so a new attack has nowhere to climb: no note after the first had an attack. The audio has no gap from the first note to the last.
+In the verification run, every second note went silent: notes 2, 4, 6 and so on to 16 read `$00` in `env_log` from their second frame to their last. The other eight held `$FF`.
 
-On a real C64 this case can be worse. In his *Citadel* development diary, Martin Walker reported a sound effect that would "go completely silent when triggered twice in quick succession" while the sustain level was at maximum. His fix was to use sustain 14 or lower. reSID's envelope code records a matching behaviour, verified, its comments say, by sampling `ENV3`: a release followed by an attack, with the envelope at `$FF`, can flip it to `$00` and freeze it there. Emu198x does not model that flip. Its `ENV3` stayed at `$FF`, so this page has no verified example of the silence.
+Martin Walker met this fault in 1988. In his *Citadel* development diary he described a sound effect that would "go completely silent when triggered twice in quick succession" while the sustain level was at maximum. reSID's envelope code describes a cause that fits. With sustain 15 the envelope sits at `$FF`, the top of its range. A quick release and attack can make it count up once more, which takes it from `$FF` to `$00`, and it freezes there. The next release and attack free it, so the note after a silent one climbs from zero to peak, and the one after that can fail again.
 
-The fix is the hard restart: call `hr_gate_off` `HR_LEAD` frames before the note, as `demo.asm` does.
+Whether a note fails depends on the exact cycle the gate clears, which fits Walker's word "occasionally". Emu198x 0.55.0 doesn't model that part, so here the fault strikes every time. In one run of the same program in VICE 3.10, which uses reSID, note 8 survived and seven notes went silent. With five more cycles before each gate change, none did. A fault that comes and goes like this is hard to find, so don't count on timing to avoid it.
+
+The silence isn't immediate. In the fast probe the envelope dropped to `$00` 33.1 ms after the gate was set, so a silent note sounds briefly before it stops. The note after it starts late, by about as much.
+
+Walker's fix was to use sustain 14 or lower. In the probe, sustain 14 kept the note sounding: `ENV3` never read below `$EE`, its sustain level. But the note still started from that level, not from silence.
+
+The hard restart fixes both: call `hr_gate_off` `HR_LEAD` frames before the note, as `demo.asm` does.
 
 ### Clearing the gate without zeroing the envelope
 
@@ -106,7 +114,7 @@ This version clears the gate two frames early, but leaves attack, decay, sustain
 
 <CodeFromFile src="commodore-64/patterns/assembly/audio/sid-hard-restart/mistakes/gate-off-only.asm" lang="6502" title="Deliberately broken: the gate clears early but the envelope settings stay" />
 
-Release rate 8 takes about 300 ms to fall from peak, so two frames are nowhere near enough. In the verification run, `env_log` showed the envelope only down to `$9B` before every note. The next attack then started late. In the fast probe it began 33.0 ms after the gate was set. In the demonstration, 14 of the 15 later notes still read `$9B` a whole frame after their gate. The audio dips between notes but never falls silent.
+Release rate 8 takes about 300 ms to fall from peak, so two frames are nowhere near enough. In the verification run, `env_log` showed the envelope only down to `$9B` before every note. The next attack then started late. In the fast probe it began 33.0 ms after the gate was set. In the tune, all 15 later notes still read `$9B` a whole frame after their gate. The audio dips between notes but never falls silent.
 
 The attack was late because of the rate counter. During the release it was counting towards rate 8's target; the attack's target, for rate 0, is far lower, so the counter had to wrap round first. `hr_gate_off` avoids both faults: release rate 0 brings the envelope to zero in time, and it leaves the counter running towards the lowest target, so the next note's writes can only raise it.
 
@@ -123,7 +131,7 @@ To confirm a fix, build `demo.asm` and check that `env_log` reads `$00` on the f
 
 Each note now falls from peak towards a quarter level, a plucked sound. In the verification run, `env_log` still read `$00` on the frame before every note. But on all 16 notes the envelope had not started to fall one frame after `hr_gate_off`: it read the same as the frame before. That pause fits the rate counter wrapping round, as in the second mistake above. The two-frame lead absorbed it.
 
-**Don't shorten the lead.** Keep that instrument and set `HR_LEAD = 1`. In the verification run, `env_log` read between `$6D` and `$81` on the frame before each note, so every note's attack started from about half level. The hard restart had failed. With the demonstration's own instrument (decay 0), a one-frame lead did reach zero in the probe. Don't rely on that: the wait depends on the rates in use, and Cadaver's "a couple of frames" covers the worst case.
+**Don't shorten the lead.** Keep that instrument and set `HR_LEAD = 1`. In the verification run, `env_log` read between `$75` and `$81` on the frame before each note, so every note's attack started from about half level. The hard restart had failed. With the demonstration's own instrument (decay 0), a one-frame lead did reach zero in the probe. Don't rely on that: the wait depends on the rates in use, and Cadaver's "a couple of frames" covers the worst case.
 
 **Change the tune.** `tune_lo` and `tune_hi` hold one PAL frequency per note; `TUNE_LENGTH` and `NOTE_FRAMES` set how many notes and how long each lasts. `NOTE_FRAMES` must be more than `HR_LEAD`. `env_log` has one byte per frame of the tune, so it grows with them; `log_pos` is one byte, so keep the tune to 256 frames or drop the log.
 
@@ -147,16 +155,17 @@ The routines keep three bytes of state. The larger cost is time in the music: `H
 
 ## Verification
 
-Target: **PAL C64** (Emu198x model `pal`, a breadbin C64 with the 6581 SID), booted from its ROMs, with each program started by a typed `RUN`. The programs were built with released Asm198x **0.0.94** and run on released Emu198x **0.54.0**. ACME 0.97 builds the three maintained programs byte for byte the same. Two complete runs gave identical records.
+Target: **PAL C64** (Emu198x model `pal`, a breadbin C64 with the 6581 SID), booted from its ROMs, with each program started by a typed `RUN`. The programs were built with released Asm198x **0.0.94** and run on released Emu198x **0.55.0**. ACME 0.97 builds the three maintained programs byte for byte the same. Two complete runs gave identical records.
 
-The [sample folder](https://github.com/code198x/code-samples/tree/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart) contains a Makefile, the recorder and its [retained observations](https://github.com/code198x/code-samples/blob/516daae659daa785e326623c2b25a62c11d49394/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json). The recorder checks:
+The [sample folder](https://github.com/code198x/code-samples/tree/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart) contains a Makefile, the recorder and its [retained observations](https://github.com/code198x/code-samples/blob/dfdac30fd9bce476ebaa77eab5ceb8783ab7f424/commodore-64/patterns/assembly/audio/sid-hard-restart/verification/evidence/results.json). The recorder checks:
 
 - which bytes the routines write, and that X and Y survive;
-- `ENV3` every 15 cycles around a note start, for a two-frame and a one-frame hard restart and both mistakes;
+- `ENV3` every 15 cycles around a note start, for a two-frame and a one-frame hard restart and both mistakes, with the first mistake at sustain 15 and 14;
+- the length of the demonstration's audio, which shows a missed frame that `env_log` can't;
 - `env_log` and the captured audio for the demonstration, both mistakes and both changes above;
 - the listing costs above.
 
-These are emulator observations. The sustain-15 silence that Walker reported isn't tested, because Emu198x does not model it. Listening, NTSC, the 8580 SID and original hardware are separate checks.
+These are emulator observations. As a separate check, each maintained program was run once in VICE 3.10. `env_log` matched for the demonstration and the second mistake; the first mistake differed as described above. Listening, NTSC, the 8580 SID and original hardware are separate checks.
 
 ## Related
 
