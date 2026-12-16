@@ -12,6 +12,8 @@ declare module '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js' {
     frame_ms(): number;
     readMemory(address: number, length: number): Uint8Array;
     writeMemory(address: number, bytes: Uint8Array): void;
+    load(slot: string, bytes: Uint8Array): void;
+    export_media(slot: string): Uint8Array;
     save_state(): Uint8Array;
     restore_state(bytes: Uint8Array): void;
     free(): void;

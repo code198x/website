@@ -17,6 +17,15 @@ const TAP_MS = 80;
 /** Frames drawn between updates of the screen's text. */
 const TEXT_EVERY = 10;
 
+/** What the visible machine is doing with a prompt stage's lines. */
+const PROMPT_STATUS = {
+  typing: 'Typing your lines.',
+  waiting: 'Typing your lines.',
+  saving: 'Saving to the tape, at the speed a real one takes.',
+  off: 'Switched off, then on again with the same tape in the recorder.',
+  done: 'Your lines are typed. Select the screen to type more.',
+} as const;
+
 type WithoutId<T> = T extends { id: number } ? Omit<T, 'id'> : never;
 
 /** A worker's machine: each request is answered in turn. */
@@ -72,6 +81,7 @@ function initialise() {
     const files = find<HTMLInputElement>('.basic-stage-files');
     const problem = find<HTMLElement>('.basic-stage-firmware-problem');
     const roms = find<HTMLElement>('.basic-stage-roms');
+    const prompt: { program?: string } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
     const context = canvas.getContext('2d')!;
 
     let runner: BbcRunner | null = null;
@@ -80,6 +90,10 @@ function initialise() {
     let frame = 0;
     let last = 0;
     let drawn = 0;
+    let done = false;
+    /** A run was asked for before there were ROMs to run it with. */
+    let wanted = false;
+    let arriving = false;
     const say = (text: string) => { status.textContent = text; };
     const send = (request: WithoutId<BbcMachineRequest>) => { if (running) void runner!.ask(request).catch(stop); };
     const keyboard = new BbcKeyboard((key, down) => send({ do: 'key', key, down }));
@@ -102,10 +116,13 @@ function initialise() {
         last = now;
         if (asked !== runner) return;
         if ('frame' in reply && reply.frame) {
-          const { pixels, width, height, text } = reply.frame;
+          const { pixels, width, height, text, prompt: state } = reply.frame;
+          if (state && status.textContent !== PROMPT_STATUS[state] && !(state === 'done' && done)) say(PROMPT_STATUS[state]);
+          done = state === 'done';
           if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
           context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), width, height), 0, 0);
-          delete canvas.dataset.blank;
+          // A prompt stage's picture isn't one to keep until every line is typed.
+          if (!state || state === 'done') delete canvas.dataset.blank;
           if (text !== undefined) transcript.textContent = text;
           drawn++;
         }
@@ -141,14 +158,17 @@ function initialise() {
         running = false;
         canvas.dataset.blank = '';
       }
-      if (!running) say(ready ? 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
+      if (ready && wanted) void start();
+      else if (!running) say(ready ? prompt ? 'Run and check types your lines here.' : 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
     }
 
     async function start() {
       const own = await bbcRoms();
       if (signal.aborted) return;
+      // It starts once they are chosen. A run the page made on arrival leaves the focus alone.
+      wanted = !own;
       if (!own) {
-        choose.focus();
+        if (!arriving) choose.focus();
         return;
       }
       if (run.disabled) return;
@@ -160,18 +180,19 @@ function initialise() {
       running = false;
       try {
         runner ??= new BbcRunner();
-        const reply = await runner.ask({ do: 'start', roms: own, source: source.value });
+        const reply = await runner.ask({ do: 'start', roms: own, source: source.value, prompt });
         if (signal.aborted) return;
         if ('problem' in reply) {
           error.textContent = reply.problem;
           error.hidden = false;
           source.setAttribute('aria-invalid', 'true');
-          say("The BBC Micro can't run your listing yet. The reason is shown under it.");
+          say(prompt ? "Your lines can't be typed yet. The reason is shown under them." : "The BBC Micro can't run your listing yet. The reason is shown under it.");
           return;
         }
         running = true;
         carryOn();
-        say('Running your listing. Select the screen to type into it.');
+        done = false;
+        say(prompt ? PROMPT_STATUS.typing : 'Running your listing. Select the screen to type into it.');
       } catch (reason) {
         stop(reason);
       } finally {
@@ -179,6 +200,8 @@ function initialise() {
       }
     }
 
+    // CourseStage marks the page's own run, and takes the mark off as the click reaches it.
+    run.addEventListener('click', () => { arriving = 'arriving' in (root.closest<HTMLElement>('.course-stage')?.dataset ?? {}); }, { signal, capture: true });
     run.addEventListener('click', () => void start(), { signal });
     source.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -200,14 +223,14 @@ function initialise() {
     canvas.addEventListener('keydown', (event) => {
       if (running && event.code !== 'Tab' && keyboard.press(event)) event.preventDefault();
     }, { signal });
-    canvas.addEventListener('keyup', (event) => { if (keyboard.release(event.code)) event.preventDefault(); }, { signal });
+    canvas.addEventListener('keyup', (event) => { if (keyboard.release(event)) event.preventDefault(); }, { signal });
     canvas.addEventListener('blur', () => keyboard.releaseAll(), { signal });
     window.addEventListener('blur', () => keyboard.releaseAll(), { signal });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) carryOn(); }, { signal });
 
     find('.basic-stage-line').addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!running) { say('Run your listing first, then type into it.'); return; }
+      if (!running) { say(prompt ? 'Press Run and check first, then type into it.' : 'Run your listing first, then type into it.'); return; }
       const reply = await runner!.ask({ do: 'type', line: line.value }).catch(() => null);
       if (reply && 'typed' in reply && reply.typed !== true) say(`"${reply.typed.untypable}" isn't on a BBC Micro's keys.`);
       else line.value = '';
