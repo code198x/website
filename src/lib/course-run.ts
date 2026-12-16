@@ -314,7 +314,7 @@ const atInput = (machine: HeadlessSpectrum) => (machine.readMemory(FLAGX, 1)[0] 
 
 function neverAsked(machine: HeadlessSpectrum, asked: number, wanted: number): string {
   const stopped = readReport(machine);
-  const ending = stopped ? ` It stopped with ${stopped.code} ${stopped.message}, ${stopped.line}:${stopped.statement}.` : '';
+  const ending = stopped ? ` It stopped with ${stopped.code} ${stopped.message}, ${stopped.line}:${stopped.statement}.${asked > 0 && stopped.code === '2' ? ' If the answer is a word, the name it goes under needs a $ at the end.' : ''}` : '';
   if (asked === 0) return `This stage types an answer when your program asks with INPUT, but your program didn't ask.${ending}`;
   return `This stage has ${wanted} answers to type, but your program asked with INPUT only ${asked === 1 ? 'once' : `${asked} times`}.${ending}`;
 }

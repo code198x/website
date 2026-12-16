@@ -16,11 +16,11 @@ async function arrive(page: Page, address: string, printed: string) {
   await expect(screen(page)).toContainText(printed, { timeout: 30_000 });
 }
 
-test('the contents page lists nine stages under two arcs, beside the finished postcard', async ({ page }) => {
+test('the contents page lists sixteen stages under three arcs, beside the finished postcard', async ({ page }) => {
   await page.goto(base);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-  await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard']);
-  await expect(page.locator('.course-contents li')).toHaveCount(9);
+  await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard', 'Bust']);
+  await expect(page.locator('.course-contents li')).toHaveCount(16);
   expect(await page.locator('.course-finish-screen').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(352);
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/colours-everywhere\/$/);
 });
@@ -34,7 +34,7 @@ test('a stage runs its program on arrival, says what is wrong when asked, and pa
   await check(page).click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await page.goto(base);
-  await expect(page.locator('.course-tally')).toHaveText('1 of 9 stages passed');
+  await expect(page.locator('.course-tally')).toHaveText('1 of 16 stages passed');
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/stored-lines\/$/);
 });
 
@@ -77,6 +77,52 @@ test('the postcard is passed at night, with its window lit and a greeting', asyn
     .replace(/^ *100 /m, ' 140 ') + '\n 150 PRINT AT 20,2;"WISH YOU WERE HERE"');
   await check(page).click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
+});
+
+test('a lesson lists only its own part of the course beside it', async ({ page }) => {
+  await page.goto(`${base}bust/names/`);
+  await expect(page.locator('.course-rail-title')).toHaveText('Meet BASIC: Bust');
+  await expect(page.locator('.course-rail li')).toHaveCount(7);
+  await expect(page.locator('.course-rail li[aria-current]')).toContainText('10');
+  await expect(page.locator('.course-strip li')).toHaveCount(16);
+});
+
+test('the dice game passes once it can be heard, and then plays on the page with sound', async ({ page, isMobile }) => {
+  // Every key clicks, for a frame at most. Only a note makes several noisy frames in a row.
+  await page.addInitScript(() => {
+    let noisy = 0;
+    const post = MessagePort.prototype.postMessage as (...args: unknown[]) => void;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+      if (args[0] instanceof Float32Array) noisy = Math.max(...args[0]) - Math.min(...args[0]) > 0.1 ? noisy + 1 : 0;
+      if (noisy === 4) document.documentElement.dataset.heard = '';
+      post.apply(this, args);
+    } as typeof MessagePort.prototype.postMessage;
+  });
+  await arrive(page, `${base}bust/rattle/`, 'First player?');
+  await check(page).click();
+  await expect(result(page)).toContainText('Not yet: The game still plays, but without a sound', { timeout: 60_000 });
+  await page.getByLabel('Sound', { exact: true }).check();
+  const source = page.locator('textarea.sandbox-source');
+  await source.fill((await source.inputValue()).replace('LET t=0\n 140', 'LET t=0: BEEP .5,-12\n 140') + '\n 112 FOR n=1 TO 5: BEEP .02,n*4: NEXT n');
+  await check(page).click();
+  await expect(result(page)).toContainText('Passed:', { timeout: 60_000 });
+  await expect(screen(page)).toContainText('First player?', { timeout: 30_000 });
+  const line = async (text: string) => {
+    if (!isMobile) {
+      await page.locator('.sandbox-screen').click();
+      for (const key of text) { await page.keyboard.press(key, { delay: 100 }); await page.waitForTimeout(150); }
+      return page.keyboard.press('Enter', { delay: 100 });
+    }
+    if (!await page.locator('.basic-stage-line input').isVisible()) await page.locator('.basic-stage-input summary').click();
+    await page.locator('.basic-stage-line input').fill(text);
+    await page.getByRole('button', { name: 'Send' }).click();
+  };
+  await line('kim');
+  await expect(screen(page)).toContainText('Second player?', { timeout: 15_000 });
+  await expect(page.locator('html')).not.toHaveAttribute('data-heard');
+  await line('lee');
+  await expect(screen(page)).toContainText(/Roll \d/, { timeout: 15_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-heard', '', { timeout: 10_000 });
 });
 
 test('no stage is wider than a small phone', async ({ page }) => {

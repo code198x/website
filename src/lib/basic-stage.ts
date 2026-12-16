@@ -10,6 +10,7 @@
  * key at a time, slowly enough for the ROM to see each one.
  */
 import { basicTapeInWorker } from './basic-tape-client';
+import { SoundControl } from './lesson-audio';
 import { SpectrumRunner } from './spectrum-runner';
 import { keysFor } from './spectrum-typing';
 
@@ -36,6 +37,8 @@ function initialise() {
     const line = form.querySelector<HTMLInputElement>('input')!;
     const transcript = root.querySelector<HTMLElement>('.basic-stage-transcript pre')!;
 
+    const soundSwitch = root.querySelector<HTMLInputElement>('.basic-stage-sound input');
+
     let runner: SpectrumRunner | null = null;
     let disposed = false;
     let starting = false;
@@ -45,6 +48,11 @@ function initialise() {
     let nextKeyAt = 0;
     let frames = 0;
     const say = (text: string) => { status.textContent = text; };
+    const sound = soundSwitch && new SoundControl(soundSwitch, {
+      running: () => runner !== null,
+      attach: (sink) => runner?.setAudio(sink),
+      unavailable: say,
+    });
     const release = () => { runner?.releaseKeys(); queue = []; held = null; };
 
     /** Each frame: the screen's text for the transcript, now and then, and the next typed key when its time comes. */
@@ -69,6 +77,8 @@ function initialise() {
     async function start() {
       if (starting) return;
       starting = true;
+      // A browser keeps sound off until the learner has used the page, so the run made on arrival doesn't ask for it.
+      if (navigator.userActivation?.hasBeenActive ?? true) sound?.prepare();
       run.disabled = true;
       error.hidden = true;
       source.removeAttribute('aria-invalid');
@@ -94,6 +104,7 @@ function initialise() {
         const created = await SpectrumRunner.create(canvas, say);
         if (disposed) { created.dispose(); return; }
         runner = created;
+        runner.setAudio(sound?.sink ?? null);
         runner.runBasic(text);
         runner.observeFrame(onFrame);
         runner.visible = visible;
@@ -144,6 +155,7 @@ function initialise() {
       disposed = true;
       controller.abort();
       observer.disconnect();
+      sound?.dispose();
       runner?.dispose();
       runner = null;
     });
