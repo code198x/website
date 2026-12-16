@@ -27,6 +27,7 @@ function initialise() {
   const transcript = panel.querySelector<HTMLElement>('.machine-transcript pre')!;
   let runner: SpectrumRunner | null = null;
   let selected: {source: string; tape: Uint8Array} | null = null;
+  const play=root.dataset.play!==undefined;
   let hasStarted=false;
   let busy = false, disposed = false, opener: HTMLElement = run;
   let taps: string[] = [], activeTap: string | null = null, tapAt = 0, ticks = 0;
@@ -64,8 +65,9 @@ function initialise() {
     runner=created;
     if(audio){await audio.ready;if(disposed)return;runner.setAudio(audio);}
     if(program)runner.load(program.tape,'tape');runner.observeFrame(frame);runner.visible=true;runner.wanted=panel.open;
-    pause.disabled=false;back.hidden=false;
-    if(panel.open){pause.textContent='Pause';keys.disabled=false;say(program?'Running your code.':'Running · empty 48K Spectrum');canvas.focus({preventScroll:true});}
+    pause.disabled=false;back.hidden=play;
+    if(play)root.querySelector('.game-play-button')!.textContent='Back to the game';
+    if(panel.open){pause.textContent='Pause';keys.disabled=false;say(play?'Running.':program?'Running your code.':'Running · empty 48K Spectrum');canvas.focus({preventScroll:true});}
     else paused();
     status.textContent=program&&source.value===program.source?'Your code is in the Spectrum.':'New edits are ready to run.';
    } catch(problem) {
@@ -90,7 +92,10 @@ function initialise() {
   }
   for(const button of document.querySelectorAll<HTMLButtonElement>('[data-basic-launch]')) {
    if(button.dataset.basicLaunch!==root.dataset.name)continue;
+   button.disabled=false;
    button.addEventListener('click',async()=>{
+    // On a game's page the one button starts it, then carries on with it.
+    if(play&&runner){open(button);if(!runner.wanted)pause.click();return;}
     if(busy)return;busy=true;button.disabled=true;
     const audio=sound.prepare();
     try{
@@ -112,7 +117,7 @@ function initialise() {
   },{signal});
   pause.addEventListener('click',()=>{
    if(!runner)return;
-   if(runner.wanted)paused();else{runner.wanted=true;pause.textContent='Pause';pausedNote.hidden=true;keys.disabled=false;say('Running your code.');canvas.focus({preventScroll:true});}
+   if(runner.wanted)paused();else{runner.wanted=true;pause.textContent='Pause';pausedNote.hidden=true;keys.disabled=false;say(play?'Running.':'Running your code.');canvas.focus({preventScroll:true});}
   },{signal});
   for(const button of keys.querySelectorAll<HTMLButtonElement>('[data-key]'))button.addEventListener('click',()=>{if(runner?.wanted)taps.push(button.dataset.key!);},{signal});
   panel.querySelector('.return-reading')!.addEventListener('click',()=>panel.close(),{signal});

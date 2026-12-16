@@ -32,7 +32,15 @@ The homepage and Learn both answer “Never programmed before?” with the same 
 
 Play lists the arcade collection independently of the curriculum. Add a single MDX file under `src/arcade/`. Its filename determines the stable address `/play/<slug>/`. Supply title, machine, image, invitation and controls. Put the runnable experience in the body. Use a game component that loads the release directly, or reuse an existing staged program with RunIt and RunPanel when that is the intended version.
 
-If the visitor has to supply anything, such as system ROM files, say what and how in `needs`. The card and the game's page then show it before anyone presses Run, and Play lists the game after those that start without extra files. Play and the homepage lead with a game that needs nothing.
+A game's page shows its picture and one **Play** button. Source, downloads and file details fold away below. Ask the component for this with its `play` prop:
+
+- `RunIt`: `play="Dash" capture="/images/…"`, followed by `<RunPanel />`. Play opens the game's panel and starts it. Where the machine needs ROM files, the player asks for them first.
+- `BasicAndRun`: `play={{name: "Locksmith", image: "/images/…"}}`. Add any keys the game needs on a phone with `keys`.
+- `MeteorExperiment`, or `AssembleAndRun` for another Spectrum assembly game: `play={true}`. The page's own `image` fills the screen until the game starts.
+
+Write `controls` for someone who has just pressed Play. Name the keys, not the tools, and say so if the game needs a keyboard.
+
+If the visitor has to supply anything, such as system ROM files, say what and how in `needs`. The card and the game's page then show it before anyone presses Play, and Play lists the game after those that start without extra files. Play and the homepage lead with a game that needs nothing.
 
 Leave out build and understand until their destinations are ready. Each link is optional. Check the game with its actual release files on both desktop and mobile. A screenshot alone does not make a playable release.
 

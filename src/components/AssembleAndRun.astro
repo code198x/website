@@ -19,7 +19,9 @@
  *   />
  */
 import '../lib/assembly-editor.css';
+import '../styles/game-stage.css';
 import SourceDrawer from './SourceDrawer.astro';
+import GameTools from './GameTools.astro';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -54,13 +56,19 @@ interface Props {
    * it was instead of moving it to the screen.
    */
   stage?: boolean;
+  /**
+   * On a game's own page: one Play button under the screen, with the source,
+   * draft and downloads folded away. Play always runs; a saved draft waits in
+   * the folded part until the visitor asks for it.
+   */
+  play?: boolean;
   /** The starting source itself, for a caller that keeps it outside code-samples; `src` then only names it. */
   source?: string;
   /** Companion files given as their text, by name, for a caller that keeps them outside code-samples. */
   companionSources?: Record<string, string>;
 }
 
-const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, source: givenSource, companionSources = {} } = Astro.props;
+const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, play = false, source: givenSource, companionSources = {} } = Astro.props;
 
 const codeSamplesPath =
   process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
@@ -88,12 +96,21 @@ const tapeName = path.basename(src).replace(/\.asm$/, '.tap');
 const draftRevision = createHash('sha256').update(JSON.stringify({ source, companions, dialect })).digest('hex');
 ---
 
-<div class="sandbox" data-draft-id={src} data-draft-revision={draftRevision} data-inspect-words={JSON.stringify(inspectWords)} data-inspect-ranges={JSON.stringify(inspectRanges)} data-debugger={String(debuggerControls)} data-visibility-scope={visibilityScope} data-inspect-symbols={JSON.stringify(inspectSymbols)} data-trace-routine={String(traceRoutine)} data-trace-writes={String(traceWrites)} data-inspect-bytes={JSON.stringify(inspectBytes)} data-system={system} data-dialect={dialect} data-tape-name={tapeName} data-execution-hints={String(executionHints)} data-stage={stage ? '' : undefined}>
+<div class:list={['sandbox', { 'game-stage': play }]} data-play={play ? '' : undefined} data-draft-id={src} data-draft-revision={draftRevision} data-inspect-words={JSON.stringify(inspectWords)} data-inspect-ranges={JSON.stringify(inspectRanges)} data-debugger={String(debuggerControls)} data-visibility-scope={visibilityScope} data-inspect-symbols={JSON.stringify(inspectSymbols)} data-trace-routine={String(traceRoutine)} data-trace-writes={String(traceWrites)} data-inspect-bytes={JSON.stringify(inspectBytes)} data-system={system} data-dialect={dialect} data-tape-name={tapeName} data-execution-hints={String(executionHints)} data-stage={stage ? '' : undefined}>
+  {play && <div class="game-play">
+    <button type="button" class="sandbox-run game-play-button" disabled>Play</button>
+    <label class="sandbox-sound"><input type="checkbox" class="sandbox-sound-input" /> Sound</label>
+    <p class="sandbox-status" role="status"></p>
+  </div>}
   <div class="sandbox-machine">
-    <span class="sandbox-label label">ZX Spectrum</span>
+    {!play && <span class="sandbox-label label">ZX Spectrum</span>}
     <canvas class="sandbox-screen" width="352" height="296" tabindex="0" aria-label="ZX Spectrum screen"></canvas>
   </div>
 
+  {play && <slot name="keys" />}
+
+  <GameTools fold={play} label="The program, to read or change">
+  {play && <p class="game-tools-hint">Change anything you like, then press the button above the screen to run your version.</p>}
   <div class="sandbox-draft">
     <p class="sandbox-draft-status" role="status">Edits are saved in this browser. Keep a downloaded copy of work you want to keep.</p>
     <span class="sandbox-draft-choices" hidden>
@@ -104,13 +121,13 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   </div>
 
   <div class="sandbox-controls">
-    <button type="button" class="sandbox-run control" disabled title="Assemble and run (Ctrl+Enter or Command+Enter)">Assemble and run</button>
+    {!play && <button type="button" class="sandbox-run control" disabled title="Assemble and run (Ctrl+Enter or Command+Enter)">Assemble and run</button>}
     <button type="button" class="sandbox-revert control" disabled title="Put the original source back">Revert</button>
     <button type="button" class="sandbox-download-source control">Download source</button>
     {companions.map(file => <button class="control" type="button" data-download-companion={file.name}>Download {file.name}</button>)}
     {downloads && <button type="button" class="sandbox-download-tape control">Download tape</button>}
-    <label class="sandbox-sound"><input type="checkbox" class="sandbox-sound-input" /> Sound</label>
-    <p class="sandbox-status" role="status">Edit the source, then assemble.</p>
+    {!play && <><label class="sandbox-sound"><input type="checkbox" class="sandbox-sound-input" /> Sound</label>
+    <p class="sandbox-status" role="status">Edit the source, then assemble.</p></>}
   </div>
 
   <!--
@@ -131,7 +148,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     <p class="sandbox-verdict"></p>
   </div>
 
-  <SourceDrawer class="sandbox-editor" fixed={stage}>
+  <SourceDrawer class="sandbox-editor" fixed={stage || play}>
     <label class="sandbox-label label" for={`src-${tapeName}`}>Your source</label>
     <textarea
       id={`src-${tapeName}`}
@@ -149,7 +166,10 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     <p>{stage ? 'Your program includes these. They are here to read; the challenge is all in your source.' : 'The include line reads this editable data when you assemble. Keep it beside your source for a local build.'}</p>
     {companions.map(file => <label>{file.name}<textarea class="sandbox-companion" readonly data-filename={file.name} rows="12" spellcheck="false" wrap="off">{file.source}</textarea></label>)}
   </details>}
+  {play && <slot name="readings" />}
+  </GameTools>
 </div>
+{!play && <><slot name="keys" /><slot name="readings" /></>}
 
 <script>
   import { expandAssemblyIncludes, expandAssemblyProject } from '../lib/assembly-includes';
@@ -201,6 +221,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const verdictText = root.querySelector<HTMLParagraphElement>('.sandbox-verdict')!;
       const diagnosticLinks = root.querySelector<HTMLElement>('.sandbox-diagnostic-links')!;
 
+      const play = root.dataset.play !== undefined;
       const dialect = root.dataset.dialect ?? 'pasmonext';
       const tapeName = root.dataset.tapeName ?? 'program.tap';
       const original = source.defaultValue;
@@ -351,7 +372,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         // Before any await, while the click still counts as the reader's.
         sound.prepare();
         try {
-          say('Assembling…');
+          say(play ? 'Starting…' : 'Assembling…');
           const { assembleInWorker, tapeInWorker } = await assemblerClient();
           if (disposed) return;
           const text = source.value;
@@ -451,7 +472,12 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           runner.visible = true;
           runner.wanted = true;
 
-          say(`Running — ${bytes.length} bytes.`);
+          if (play) {
+            runButton.textContent = 'Start again';
+            // The screen and its keys, not the page above them.
+            if (root.querySelector('.game-tools')!.getBoundingClientRect().top > innerHeight) canvas.scrollIntoView({block: 'start'});
+          }
+          say(play ? '' : `Running — ${bytes.length} bytes.`);
           // A stage keeps focus on its own button or the editor; the screen is a Tab away.
           if (root.dataset.stage === undefined) canvas.focus({ preventScroll: true });
         } catch (error) {
@@ -489,6 +515,14 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     margin: 1.5rem 0; padding: 24px;
     border: 1px solid var(--h-line); background: var(--h-ground);
   }
+  /* A game's page shows the screen itself, with no panel round it. */
+  .sandbox.game-stage { margin: 0; padding: 0; border: 0; background: none; }
+  .game-stage .sandbox-machine { justify-items: start; }
+  .game-stage .sandbox-screen {
+    width: calc(100% - 1.2rem); margin: 0.6rem; border: 0; border-radius: 0.3rem; scroll-margin-top: 1.5rem;
+    box-shadow: 0 0 0 0.6rem var(--h-screen-bezel), 0 0 0 calc(0.6rem + 1px) var(--h-screen-rim);
+  }
+  @media (max-width: 420px) { .game-stage .sandbox-screen { width: calc(100% - 6px); margin: 3px; } }
   .sandbox-draft-status { margin: 0 0 0.5rem; }
   .sandbox-companions { min-width: 0; }
 

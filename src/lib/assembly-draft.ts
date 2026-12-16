@@ -83,7 +83,8 @@ export function installAssemblyDraft(
 
   function lock(locked: boolean) {
     editors.forEach(editor => { editor.readOnly = locked; });
-    run.disabled = locked;
+    // A game's Play button runs the published game while a draft waits.
+    run.disabled = locked && !('play' in root.dataset);
     revert.disabled = locked;
     choices.hidden = !locked;
   }
