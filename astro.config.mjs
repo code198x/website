@@ -28,6 +28,7 @@ import { brightSparkRedirects } from './src/lib/bright-spark-redirects.mjs';
 import { meetBasicRedirects } from './src/lib/meet-basic-redirects.mjs';
 import { meetTheMachineRedirects } from './src/lib/meet-the-machine-redirects.mjs';
 import { crashLiveRedirects } from './src/lib/crash-live-redirects.mjs';
+import { vaultMovedRedirects } from './src/lib/vault-moved-redirects.mjs';
 import { spectrumAssemblyRetirementRedirects } from './src/lib/spectrum-assembly-retirement-redirects.mjs';
 import { spectrumSlotRetirementRedirects } from './src/lib/spectrum-slot-retirement-redirects.mjs';
 import { commodoreSlotRetirementRedirects } from './src/lib/commodore-slot-retirement-redirects.mjs';
@@ -82,6 +83,7 @@ export default defineConfig({
     ...commodoreSlotRetirementRedirects,
     ...nesSlotRetirementRedirects,
     ...crashLiveRedirects,
+    ...vaultMovedRedirects,
     // Renamed 2026-09-03: the nav said "START HERE" while the page and its URL
     // said "Who this is for". The nav was the better of the two.
     '/who-this-is-for': '/start-here',
