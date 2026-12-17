@@ -7,12 +7,14 @@ import InlineMarkdown from '../../components/InlineMarkdown.astro';
 import { hardwareModelForVault } from '../../data/hardware-models';
 import VaultArticleHeader from '../../components/VaultArticleHeader.astro';
 import VaultArticleConnections from '../../components/VaultArticleConnections.astro';
+import VaultCitedBy from '../../components/VaultCitedBy.astro';
 import { colourClashConnections, vaultReadingPaths } from '../../data/vault-reading-paths';
 import { vaultExploration, vaultFeatures } from '../../data/vault-features';
 import { resolveVaultExploration, resolveVaultFeatures } from '../../lib/vault-features';
 import { getAllPlatforms } from '../../lib/platforms';
 import { getVaultCategories } from '../../lib/categories';
 import { getBacklinks } from '../../lib/backlinks';
+import { byTitle, citedBy } from '../../lib/vault-cited-by';
 import { vaultColourGroup } from '../../lib/vault-colours';
 import { scriptJson, vaultStructuredData } from '../../lib/vault-structured-data';
 import '../../styles/vault.css';
@@ -20,16 +22,17 @@ import '../../styles/vault-article.css';
 
 export async function getStaticPaths() {
   const vaultEntries = await getCollection('vault');
+  const citations = citedBy(vaultEntries);
 
   return vaultEntries.map((entry) => {
     return {
       params: { slug: entry.id },
-      props: { entry },
+      props: { entry, citing: citations.get(entry.id) ?? [] },
     };
   });
 }
 
-const { entry } = Astro.props;
+const { entry, citing } = Astro.props;
 const { Content } = await render(entry);
 const allVaultEntries = await getCollection('vault');
 const connections = [vaultExploration, colourClashConnections, ...vaultReadingPaths].flatMap(selection => resolveVaultExploration(selection, allVaultEntries).connections).filter(connection => connection.from.id === entry.id);
@@ -44,6 +47,10 @@ const categoriesData = await getVaultCategories();
 const categoryInfo = Object.fromEntries(
   categoriesData.map(c => [c.id, { name: c.data.name, icon: c.data.icon, color: c.data.color }])
 );
+
+const citingGroups = categoriesData
+  .map(({ id, data }) => ({ name: data.name, articles: citing.filter((article) => article.data.category === id).sort(byTitle) }))
+  .filter(({ articles }) => articles.length > 0);
 
 const category = categoryInfo[entry.data.category] || { name: entry.data.category, icon: 'FileText', color: '#94a3b8' };
 
@@ -268,6 +275,7 @@ const breadcrumbs = [
         </div>
 
         <VaultArticleConnections connections={connections} />
+        {citing.length > 0 && <VaultCitedBy title={entry.data.title} count={citing.length} groups={citingGroups} />}
 
         <footer id="article-status" class="provenance" data-reviewed={entry.data.reviewed ? 'true' : 'false'}>
           {entry.data.reviewed ? (
@@ -311,6 +319,12 @@ const breadcrumbs = [
                     ))}
                   </cite>
                 )}
+              </div>
+            )}
+            {citing.length > 0 && (
+              <div class="sidebar-detail">
+                <span class="detail-label">Cited in</span>
+                <span class="detail-value"><a href="#cited-by">{citing.length} Vault {citing.length === 1 ? 'article' : 'articles'}</a></span>
               </div>
             )}
             {entry.data.platforms?.length > 0 && (
