@@ -19,7 +19,7 @@ export const course: CourseData = {
     'Explain every step of a routine that draws a whole sprite at any column.',
     'Move a sprite by flipping its pixels, so whatever is behind it survives.',
   ],
-  facts: 'Every stage is checked in your browser by a real Spectrum. There is nothing to install.',
+  facts: 'Every stage is checked on an emulated Spectrum in your browser. There is nothing to install.',
   assumes: 'Meet Assembly: registers, writing bytes to the screen, reading keys and HALT.',
   feeds: 'Meteor Storm. The ship and the stars are the game’s own, so you finish with the first thing the game needs.',
   stages: [

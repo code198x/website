@@ -18,7 +18,7 @@ export const course: CourseData = {
     'Read two keys, move a character without leaving a trail and keep it on the screen.',
     'Pace movement by the frame with HALT.',
   ],
-  facts: 'Every stage is checked in your browser by a real Spectrum. There is nothing to install.',
+  facts: 'Every stage is checked on an emulated Spectrum in your browser. There is nothing to install.',
   assumes: 'Nothing. You need neither BASIC nor any programming before this.',
   feeds: 'Find the fault, A sprite at any pixel and Meteor Storm.',
   pictures: false,
