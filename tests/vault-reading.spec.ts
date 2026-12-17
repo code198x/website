@@ -129,3 +129,16 @@ test('article type respects a reader’s larger root font size', async ({ page }
   });
   for (let index = 0; index < sizes.before.length; index++) expect(sizes.after[index]).toBeCloseTo(sizes.before[index] * 1.25, 1);
 });
+
+test('category search applies what was typed before its script started', async ({ page }) => {
+  await page.route(/VaultDirectory\.astro\?astro&type=script/, async (route) => {
+    await new Promise((go) => setTimeout(go, 2000));
+    await route.continue();
+  });
+  await page.goto('/vault/category/techniques/', { waitUntil: 'commit' });
+  const directory = page.locator('[data-vault-directory]');
+  await directory.getByRole('searchbox').fill('Arpeggio');
+  await expect(directory).not.toHaveAttribute('data-ready', 'true');
+  await expect(directory).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+  await expect(directory.locator('[data-entry]:visible')).toHaveCount(1);
+});
