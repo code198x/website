@@ -179,7 +179,9 @@ test('a walker goes while a key is held, stops at the edge, and stands still onc
   await expect.poll(walker, { timeout: 15_000 }).toBeGreaterThan(6);
   await letGo();
   await page.waitForTimeout(500);
-  const stood = await walker();
+  // It is rubbed out and drawn again all the time, so a look can fall between the two.
+  let stood = -1;
+  await expect.poll(async () => (stood = await walker())).toBeGreaterThan(-1);
   expect(stood).toBeLessThan(31);
   await page.waitForTimeout(1000);
   await expect.poll(walker).toBe(stood);
@@ -249,4 +251,15 @@ test('the first-session page holds its own listing, and its outline leaves out t
   await expect(page.getByRole('textbox', { name: 'Your BASIC listing' })).toHaveValue(/PRINT "Welcome"/);
   await expect(page.locator('.toc a[href="#run-an-editable-listing"]')).toHaveCount(1);
   await expect(page.locator('.toc a', { hasText: 'Your Spectrum' })).toHaveCount(0);
+});
+
+test('the first press of Run and check is answered when the checker is the last script to start', async ({ page }) => {
+  await page.goto('/setup/');
+  await page.route(/CourseStage\.astro\?astro&type=script/, async (route) => {
+    await new Promise((go) => setTimeout(go, 4000));
+    await route.continue();
+  });
+  await page.locator('.setup-content').getByRole('link', { name: 'Write your first Spectrum BASIC program' }).click();
+  await check(page).click();
+  await expect(result(page)).toContainText('Not yet:', { timeout: 20_000 });
 });
