@@ -1,0 +1,112 @@
+name: Sample tools
+
+# When a pull request moves to a new Asm198x or Build198x, build every code sample with the
+# old and new versions and say which published programs change. Dependabot's own updates
+# merge themselves if none does; main's required checks still have to pass first.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/sample-tools/**'
+      - 'scripts/build-artefacts.sh'
+      - 'scripts/compare-sample-builds.py'
+      - '.github/workflows/sample-tools.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sample-tools-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Compare the programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - name: Checkout website
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Checkout code-samples
+        uses: actions/checkout@v7
+        with:
+          repository: code198x/code-samples
+          path: code-samples
+          persist-credentials: false
+
+      # A pull request's checkout is its merge with main, so HEAD^1 is main.
+      # Both builds use the same folder, because some programs record its name.
+      - name: Build every sample with main's versions
+        run: |
+          list=scripts/sample-tools/Cargo.toml
+          if git cat-file -e "HEAD^1:$list"; then
+            git show "HEAD^1:$list" > "$RUNNER_TEMP/old.toml"
+          else
+            echo "main has no list of versions yet, so this compares the new one with itself"
+            cp "$list" "$RUNNER_TEMP/old.toml"
+          fi
+          SAMPLE_TOOLS="$RUNNER_TEMP/old.toml" scripts/build-artefacts.sh code-samples "$RUNNER_TEMP/old"
+
+      - name: Build every sample with the new versions
+        run: |
+          git -C code-samples clean -fdxq
+          scripts/build-artefacts.sh code-samples "$RUNNER_TEMP/new"
+
+      # The code samples' own checks use these versions too, and lint with them.
+      - name: Check the BASIC listings with the new versions
+        run: PATH="$PWD/.tools:$PATH" code-samples/scripts/check-basic.sh
+
+      - name: Compare the two
+        id: compare
+        run: |
+          changed="$(python3 scripts/compare-sample-builds.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" report.md)"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sample-tools-report
+          path: report.md
+
+  # Apart from the builds, because this job can write to the repository.
+  finish:
+    name: Report, and merge if nothing changed
+    needs: compare
+    if: ${{ !cancelled() && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.html_url }}
+    steps:
+      # An earlier version of this pull request may have been set to merge itself.
+      - name: Stop it merging itself if programs change or don't build
+        if: needs.compare.outputs.changed != '0' && github.event.pull_request.auto_merge
+        run: gh pr merge "$PR" --disable-auto
+
+      - if: needs.compare.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: sample-tools-report
+
+      - name: Say what changes
+        if: needs.compare.result == 'success'
+        run: gh pr comment "$PR" --body-file report.md --edit-last --create-if-none
+
+      # A merge made with this token doesn't start a deploy. None is needed, because the
+      # published programs are the same.
+      - name: Merge once the required checks pass
+        if: needs.compare.outputs.changed == '0'
+        run: gh pr merge "$PR" --auto --rebase --match-head-commit "$HEAD"
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}

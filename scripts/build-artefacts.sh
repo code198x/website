@@ -17,11 +17,16 @@
 
 set -euo pipefail
 
-ASM198X_VERSION="${ASM198X_VERSION:-v0.0.96}"
-# code-samples lints and builds the same BASIC Makefiles in CI with its own
-# pin, BUILD198X_VERSION in code198x/code-samples
-# .github/workflows/basic-listings.yml. Keep the two equal: bump them together.
-BUILD198X_VERSION="${BUILD198X_VERSION:-v0.4.0}"
+# The pinned releases. SAMPLE_TOOLS names another list, to compare two sets of versions.
+SAMPLE_TOOLS="${SAMPLE_TOOLS:-$(dirname "${BASH_SOURCE[0]}")/sample-tools/Cargo.toml}"
+pinned() {
+    local version
+    version="$(sed -n "s/^$1 = \"=\([0-9.]*\)\"\$/v\1/p" "$SAMPLE_TOOLS")"
+    [ -n "$version" ] || { echo "No exact version of $1 in $SAMPLE_TOOLS" >&2; return 1; }
+    echo "$version"
+}
+ASM198X_VERSION="$(pinned asm198x)"
+BUILD198X_VERSION="$(pinned build198x-adf)"
 
 SAMPLES="${1:?usage: build-artefacts.sh <code-samples-path> [output-dir]}"
 OUT="${2:-public/code-samples}"
