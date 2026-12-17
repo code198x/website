@@ -13,6 +13,10 @@ import { readFileSync } from 'node:fs';
  */
 const PAGES: Record<string, string> = {
   home: '/',
+  play: '/play/',
+  learn: '/learn/',
+  build: '/build/',
+  understand: '/understand/',
   'system landing': '/sinclair-zx-spectrum',
   // The `[platform]` stub — 137 machines with no curriculum yet, and the only
   // surface carrying the Asm198x instruction-reference card. It had no a11y

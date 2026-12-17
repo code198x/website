@@ -1,0 +1,156 @@
+---
+/**
+ * A ghost and a brick wall on the Spectrum's grid. The reader drags the ghost,
+ * or moves it a pixel at a time, and the squares that would need three
+ * colours are outlined as they change. Without JavaScript, two still pictures
+ * show both outcomes.
+ */
+import { CELL, columns, picture, rows, start } from '../lib/colour-clash';
+import { pixelPath } from '../lib/meteor-storm-collision';
+const [x, y] = start;
+const { white, red } = picture(x, y, 'white');
+const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CELL} 0V${rows * CELL}`), ...Array.from({ length: rows - 1 }, (_, i) => `M0 ${(i + 1) * CELL}H${columns * CELL}`)].join('');
+---
+
+<colour-clash class="clash">
+  <svg class="scene" viewBox={`0 0 ${columns * CELL} ${rows * CELL}`} role="img" aria-label="A white ghost beside a red brick wall, on a grid of squares." shape-rendering="crispEdges">
+    <path class="red" d={pixelPath(red)} />
+    <path class="white" d={pixelPath(white)} />
+    <path class="grid" d={grid} />
+    <path class="shared" data-shared />
+    {/* A wider target than the ghost itself, for a finger. */}
+    <rect class="grip" data-ghost x="-4" y="-4" width="24" height="24" transform={`translate(${x} ${y})`} />
+  </svg>
+  <div class="controls" data-controls hidden>
+    <div class="nudges" role="group" aria-label="Move the ghost one pixel">
+      <button type="button" class="control" data-move="-1,0" aria-label="Left">←</button>
+      <button type="button" class="control" data-move="0,-1" aria-label="Up">↑</button>
+      <button type="button" class="control" data-move="0,1" aria-label="Down">↓</button>
+      <button type="button" class="control" data-move="1,0" aria-label="Right">→</button>
+    </div>
+    <div class="winners" role="group" aria-label="In a clash, keep">
+      <span aria-hidden="true">In a clash, keep</span>
+      <button type="button" class="control" data-winner="white" aria-pressed="true">white</button>
+      <button type="button" class="control" data-winner="red" aria-pressed="false">red</button>
+    </div>
+  </div>
+  <p class="result" data-result aria-live="polite" aria-atomic="true" hidden></p>
+  <noscript>
+    <figure>
+      <img src="/images/learning/ghost-and-wall.png" alt="A white ghost walks into a red brick wall, drawn twice on a grid of squares." width="1076" height="408" />
+      <figcaption><span>The bricks turn white</span><span>The ghost turns red</span></figcaption>
+    </figure>
+  </noscript>
+</colour-clash>
+
+<style>
+  .clash { display: block; margin-block: 1rem; color: var(--h-ink); font: 1rem/1.4 var(--h-font-ui); }
+  .scene { display: block; width: 100%; height: auto; background: #000; user-select: none; -webkit-user-select: none; }
+  .scene:focus-visible { outline: 3px solid var(--h-spot-ink); outline-offset: 3px; }
+  .white { fill: #fff; }
+  .red { fill: #c20000; }
+  .grid { fill: none; stroke: #59627a; stroke-width: .15; }
+  .shared { fill: none; stroke: #0ff; stroke-width: .5; pointer-events: none; }
+  .grip { fill: transparent; }
+  .clash[data-ready] .grip { cursor: grab; touch-action: none; }
+  .clash[data-dragging] .grip { cursor: grabbing; }
+  .controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .6rem; }
+  .controls[hidden] { display: none; }
+  .nudges, .winners { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .winners { align-items: center; }
+  .controls .control { min-width: 44px; min-height: 44px; }
+  /* One font for all four arrows; the interface face has only two of them. */
+  .nudges .control { font-family: system-ui, sans-serif; }
+  .winners .control[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--h-ink); }
+  .clash .result { min-height: 2.8em; margin: .6rem 0 0; font-size: 1rem; line-height: 1.4; }
+  figure { margin: 1rem 0 0; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; font-weight: 600; }
+</style>
+
+<script>
+  import { CELL, limits, picture, start, type Winner } from '../lib/colour-clash';
+  import { pixelPath } from '../lib/meteor-storm-collision';
+
+  class ColourClash extends HTMLElement {
+    connectedCallback() {
+      if ('ready' in this.dataset) return;
+      const scene = this.querySelector<SVGSVGElement>('svg')!;
+      const ghost = this.querySelector<SVGRectElement>('[data-ghost]')!;
+      const controls = this.querySelector<HTMLElement>('[data-controls]')!;
+      const result = this.querySelector<HTMLElement>('[data-result]')!;
+      const winners = [...this.querySelectorAll<HTMLButtonElement>('[data-winner]')];
+      let [x, y]: [number, number] = [...start];
+      let winner: Winner = 'white';
+
+      const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, value));
+      const draw = () => {
+        const { white, red, clashes } = picture(x, y, winner);
+        this.querySelector('.white')!.setAttribute('d', pixelPath(white));
+        this.querySelector('.red')!.setAttribute('d', pixelPath(red));
+        this.querySelector('[data-shared]')!.setAttribute('d', clashes.map(([column, row]) => `M${column * CELL} ${row * CELL}h${CELL}v${CELL}h-${CELL}z`).join(''));
+        ghost.setAttribute('transform', `translate(${x} ${y})`);
+        for (const button of winners) button.setAttribute('aria-pressed', String(button.dataset.winner === winner));
+        this.dataset.clashes = String(clashes.length);
+        const lost = winner === 'white' ? 'the bricks turn white' : 'the ghost turns red';
+        const words = !clashes.length ? 'No square needs more than two colours. Everything keeps its own.'
+          : `${clashes.length === 1 ? 'One square needs' : `${clashes.length} squares need`} white, red and black. ${clashes.length === 1 ? 'It has' : 'Each has'} room for two, so ${lost}.`;
+        // Only when it changes, so a drag doesn't repeat itself to a screen reader.
+        if (result.textContent !== words) result.textContent = words;
+      };
+      const place = (toX: number, toY: number) => {
+        x = clamp(toX, limits.x);
+        y = clamp(toY, limits.y);
+        draw();
+      };
+
+      controls.addEventListener('click', (event) => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>('button');
+        if (button?.dataset.move) {
+          const [byX, byY] = button.dataset.move.split(',').map(Number);
+          place(x + byX, y + byY);
+        } else if (button?.dataset.winner) {
+          winner = button.dataset.winner as Winner;
+          draw();
+        }
+      });
+      scene.addEventListener('keydown', (event) => {
+        const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key];
+        if (!by) return;
+        event.preventDefault();
+        place(x + by[0], y + by[1]);
+      });
+
+      // Dragging keeps the point of the ghost that was picked up under the pointer, a whole pixel at a time.
+      const at = (event: PointerEvent) => new DOMPoint(event.clientX, event.clientY).matrixTransform(scene.getScreenCTM()!.inverse());
+      let held: { x: number; y: number } | undefined;
+      ghost.addEventListener('pointerdown', (event) => {
+        if (event.button) return;
+        const point = at(event);
+        held = { x: point.x - x, y: point.y - y };
+        ghost.setPointerCapture(event.pointerId);
+        this.dataset.dragging = '';
+      });
+      ghost.addEventListener('pointermove', (event) => {
+        if (!held) return;
+        const point = at(event);
+        place(Math.round(point.x - held.x), Math.round(point.y - held.y));
+      });
+      const drop = () => {
+        held = undefined;
+        delete this.dataset.dragging;
+      };
+      ghost.addEventListener('pointerup', drop);
+      ghost.addEventListener('pointercancel', drop);
+
+      controls.hidden = result.hidden = false;
+      scene.tabIndex = 0;
+      scene.setAttribute('role', 'application');
+      scene.setAttribute('aria-label', 'A ghost and a brick wall. Move the ghost with the arrow keys.');
+      draw();
+      this.dataset.ready = '';
+    }
+  }
+
+  if (!customElements.get('colour-clash')) customElements.define('colour-clash', ColourClash);
+</script>
