@@ -75,7 +75,7 @@ test.describe('lesson run panel', () => {
     await expect(dialog).toHaveAccessibleName('Run in the lesson player');
     await expect(dialog.locator('.rp-title')).toHaveText('Lesson player');
     await expect(player.getByRole('button', { name: 'Run this lesson' })).toBeVisible();
-    await expect(player.getByText('Lesson example: step-03.tap', { exact: true })).toBeVisible();
+    await expect(player.getByText('Lesson example: step-01.tap', { exact: true })).toBeVisible();
   });
 
   test('opens a wide machine in a modal, with its screen at 1×', async ({ page }) => {
@@ -356,7 +356,7 @@ test.describe('editable BASIC in the lesson', () => {
     const source=page.getByRole('textbox',{name:'Your BASIC listing'});
     const original=await source.inputValue();
     await source.fill('10 PRINT "CHANGED"');
-    await page.getByText('Listing options',{exact:true}).click();
+    await page.locator('summary',{hasText:'Listing options'}).click();
     await page.getByRole('button',{name:'Reset to original'}).click();
     await expect(source).toHaveValue(original);
     await expect(page.locator('.listing-changes')).toHaveText('Original code');
