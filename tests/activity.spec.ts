@@ -227,3 +227,23 @@ test('the collision experiment fits one screen, with its controls and verdicts',
   await expect(experiment.getByText('Any pixel that belongs to both.').filter({visible:true})).toHaveCount(1);
   await expect(experiment.locator('[data-draws=pixels]')).toBeVisible();
 });
+
+test('a running game shows its whole screen, its keys and the sound switch, and Space stays in the game',async({page})=>{
+  for(const address of ['/play/','/play/meteor-storm/']){
+    await page.goto(address);
+    await page.locator('.game-play-button').click();
+    await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+    for(const part of ['.game-play-button','.sandbox-sound','.sandbox-screen','.meteor-controls'])
+      await expect(page.locator(part)).toBeInViewport({ratio:1});
+    const before=await page.evaluate(()=>scrollY);
+    await page.keyboard.press('Space',{delay:150});
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(()=>scrollY)).toBe(before);
+  }
+  // Too short for everything: the screen and its keys matter more than the button above them.
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/play/');
+  await page.locator('.game-play-button').click();
+  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+  for(const part of ['.sandbox-screen','.meteor-controls'])await expect(page.locator(part)).toBeInViewport({ratio:1});
+});
