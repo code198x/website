@@ -42,9 +42,9 @@ test('browser starts lead to working lesson tools', async ({ page }) => {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/setup/');
   await page.locator('.setup-content').getByRole('link', { name: 'Write your first Spectrum BASIC program' }).click();
-  await page.getByRole('button', { name: 'Run this code', exact: true }).click();
-  await expect(page.locator('.machine-status')).toHaveText('Running your code.', { timeout: 30000 });
-  await page.getByRole('button', { name: 'Close and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Run and check', exact: true }).click();
+  // The stage's own program, unchanged, isn't the answer: the page ran it and said so.
+  await expect(page.locator('.course-stage-result')).toContainText('Not yet:', { timeout: 30000 });
   await page.goto('/setup/');
   await page.locator('.setup-content').getByRole('link', { name: 'Assemble your first Spectrum program' }).click();
   await page.locator('.sandbox-run').click();
