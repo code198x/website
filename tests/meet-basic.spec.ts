@@ -115,6 +115,8 @@ test('a lesson lists only its own part of the course beside it', async ({ page }
 });
 
 test('the dice game passes once it can be heard, and then plays on the page with sound', async ({ page, isMobile }) => {
+  // It waits for real Spectrum time, which a busy machine stretches.
+  test.setTimeout(120_000);
   // Every key clicks, for a frame at most. Only a note makes several noisy frames in a row.
   await page.addInitScript(() => {
     let noisy = 0;
@@ -153,6 +155,8 @@ test('the dice game passes once it can be heard, and then plays on the page with
 });
 
 test('a walker goes while a key is held, stops at the edge, and stands still once it is let go', async ({ page, isMobile }) => {
+  // It waits for real Spectrum time, which a busy machine stretches.
+  test.setTimeout(120_000);
   const walker = async () => ((await screen(page).textContent())!.split('\n')[15] ?? '').indexOf('A');
   await arrive(page, `${base}keep-moving/edges/`, 'A');
   const source = page.locator('textarea.sandbox-source');
