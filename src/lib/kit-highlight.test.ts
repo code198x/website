@@ -19,6 +19,12 @@ describe('kit-highlight', () => {
     expect(found.some((r) => r.startsWith('str:') && r.includes('Hello'))).toBe(true);
   });
 
+  it('colours the Spectrum functions whose names end in $, and not the variables', async () => {
+    const found = await roles('10 LET k$=INKEY$: PRINT CHR$ 143;STR$ n;VAL$ "k$"', 'sinclair-basic');
+    for (const name of ['INKEY$', 'CHR$', 'STR$', 'VAL$']) expect(found).toContain(`kw:${name}`);
+    expect(found.join(' ')).not.toContain('kw:k$');
+  });
+
   it('keeps AMOS scientific values and quoted command words whole', async () => {
     const found = await roles("Print 1E+3: Print 'Rem Wait Key'", 'amos');
     expect(found).toContain('num:1E+3');
