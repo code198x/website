@@ -8,7 +8,7 @@ test('lesson pager links match destination canonical URLs', async ({ page, conte
   const destination = await context.newPage();
   try {
     for (const route of [
-      '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-02-remember-and-save/',
+      '/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar/',
       '/systems/sinclair-zx-spectrum/assembly/meet-assembly/unit-02/',
       '/foundations/structure/unit-02/',
     ]) {

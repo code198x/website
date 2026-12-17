@@ -61,7 +61,10 @@ const PAGES: Record<string, string> = {
   'system stage vic-20': '/systems/commodore-vic-20',
   'lesson strip c64': '/systems/commodore-64/assembly/starfield/unit-03/',
   'gate: meteor storm 28': '/systems/sinclair-zx-spectrum/assembly/meteor-storm/unit-28',
-  'gate: meet basic 1': '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer',
+  'gate: sonar 4': '/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar',
+  'course contents: meet basic': '/systems/sinclair-zx-spectrum/basic/meet-basic/',
+  'course stage: meet basic polling': '/systems/sinclair-zx-spectrum/basic/meet-basic/keep-moving/polling/',
+  'first session: basic': '/try/spectrum-basic/',
   'lesson strip amiga': '/systems/commodore-amiga/assembly/meet-the-machine/unit-02/',
 };
 

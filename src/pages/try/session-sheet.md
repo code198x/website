@@ -52,7 +52,7 @@ What would I like to try or understand next?
 Activity choices and full lesson addresses:
 
 Make a greeting with BASIC:
-https://code198x.com/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/
+https://code198x.com/try/spectrum-basic/
 
 Change the border with assembly:
 https://code198x.com/systems/sinclair-zx-spectrum/assembly/meet-assembly/unit-01/

@@ -58,7 +58,7 @@ test.describe('lesson run panel', () => {
   test('a locally loaded Spectrum tape is not labelled as the lesson example', async ({ page, request }) => {
     const tape = await request.get('/code-samples/sinclair-zx-spectrum/basic/meet-basic/unit-01/step-04.tap');
     expect(tape.ok()).toBe(true);
-    await page.goto('/systems/sinclair-zx-spectrum/basic/meet-basic/unit-02-remember-and-save/');
+    await page.goto('/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar/');
     await page.getByRole('button', { name: 'Run it here' }).click();
     const dialog = page.getByRole('dialog');
     const player = dialog.locator('emu198x-player');
@@ -325,7 +325,7 @@ test.describe('soft navigation (Astro ClientRouter)', () => {
 });
 
 test.describe('editable BASIC in the lesson', () => {
-  const lesson='/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/';
+  const lesson='/try/spectrum-basic/';
   test('runs the edited listing and preserves that session when a later edit is invalid',async({page})=>{
     await page.goto(lesson);
     const source=page.getByRole('textbox',{name:'Your BASIC listing'});

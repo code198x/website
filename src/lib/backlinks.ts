@@ -24,7 +24,7 @@ async function buildIndex(): Promise<Map<string, Backlink[]>> {
   const units = await getCollection('unit-pages');
 
   for (const unit of units) {
-    const url = contentPath(unit.id); // e.g. /systems/sinclair-zx-spectrum/basic/meet-basic/unit-08-…
+    const url = contentPath(unit.id); // e.g. /systems/sinclair-zx-spectrum/basic/sonar/unit-04-…
     const parts = unit.id.split('/');
     const gameName = parts[2] ? titleCaseGame(parts[2]) : '';
     const unitNum = parts[3]?.match(/unit-(\d+)/)?.[1];
