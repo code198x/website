@@ -47,8 +47,29 @@ function initialise() {
    runner.wanted=false;release();keys.disabled=true;pause.textContent='Resume';pausedNote.hidden=false;
    say('Paused · Resume to continue.');
   }
+  // With room for both, the listing sits beside the running Spectrum and goes back to its place on the page after.
+  const beside=panel.querySelector<HTMLElement>('.machine-listing');
+  const gap=document.createElement('div');
+  function move(act:()=>void) {
+   const {selectionStart,selectionEnd,scrollLeft,scrollTop}=source;
+   act();
+   source.setSelectionRange(selectionStart,selectionEnd);source.scrollLeft=scrollLeft;source.scrollTop=scrollTop;
+  }
+  function bringListing() {
+   if(!beside||gap.isConnected||!matchMedia('(min-width:1200px) and (min-height:640px)').matches)return;
+   // Holds the listing's place, so the page behind doesn't jump.
+   gap.style.height=`${listing.offsetHeight}px`;
+   move(()=>{listing.replaceWith(gap);beside.append(listing);});
+   panel.dataset.listing='';
+  }
+  function returnListing() {
+   if(!gap.isConnected)return;
+   move(()=>gap.replaceWith(listing));
+   delete panel.dataset.listing;
+  }
   function open(button:HTMLElement) {
-   opener=button;panel.showModal();document.body.classList.add('machine-active');
+   if(panel.open)return;
+   opener=button;bringListing();panel.showModal();document.body.classList.add('machine-active');
   }
   // In a worker, so a listing that breaks the conversion cannot take the
   // visible Spectrum with it, and one that runs away cannot freeze the page.
@@ -121,10 +142,10 @@ function initialise() {
   },{signal});
   for(const button of keys.querySelectorAll<HTMLButtonElement>('[data-key]'))button.addEventListener('click',()=>{if(runner?.wanted)taps.push(button.dataset.key!);},{signal});
   panel.querySelector('.return-reading')!.addEventListener('click',()=>panel.close(),{signal});
-  panel.querySelector('.edit-basic')!.addEventListener('click',()=>{panel.close();requestAnimationFrame(()=>{if(disposed)return;source.scrollIntoView({block:'center'});source.focus({preventScroll:true});});},{signal});
+  panel.querySelector('.edit-basic')!.addEventListener('click',()=>{panel.close();requestAnimationFrame(()=>{if(disposed)return;source.scrollIntoView({block:beside?'nearest':'center'});source.focus({preventScroll:true});});},{signal});
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'&&event.target!==canvas){event.preventDefault();event.stopPropagation();panel.close();}}, {capture:true,signal});
   panel.addEventListener('cancel',event=>{if(document.activeElement===canvas)event.preventDefault();},{signal});
-  panel.addEventListener('close',()=>{paused();document.body.classList.remove('machine-active');opener.focus({preventScroll:true});},{signal});
+  panel.addEventListener('close',()=>{returnListing();paused();document.body.classList.remove('machine-active');opener.focus({preventScroll:true});},{signal});
   window.addEventListener('blur',release,{signal});
   download.addEventListener('click',async()=>{
    if(busy)return;busy=true;download.disabled=run.disabled=true;clearError();
