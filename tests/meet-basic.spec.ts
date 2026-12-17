@@ -16,11 +16,11 @@ async function arrive(page: Page, address: string, printed: string) {
   await expect(screen(page)).toContainText(printed, { timeout: 30_000 });
 }
 
-test('the contents page lists seventeen stages under three arcs, beside the finished postcard', async ({ page }) => {
+test('the contents page lists twenty-two stages under four arcs, beside the finished postcard', async ({ page }) => {
   await page.goto(base);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-  await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard', 'Bust']);
-  await expect(page.locator('.course-contents li')).toHaveCount(17);
+  await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard', 'Bust', 'Keep Moving']);
+  await expect(page.locator('.course-contents li')).toHaveCount(22);
   expect(await page.locator('.course-finish-screen').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(352);
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/colours-everywhere\/$/);
 });
@@ -34,7 +34,7 @@ test('a stage runs its program on arrival, says what is wrong when asked, and pa
   await check(page).click();
   await expect(result(page)).toContainText('Passed:', { timeout: 30_000 });
   await page.goto(base);
-  await expect(page.locator('.course-tally')).toHaveText('1 of 17 stages passed');
+  await expect(page.locator('.course-tally')).toHaveText('1 of 22 stages passed');
   await expect(page.locator('.course-continue')).toHaveAttribute('href', /\/hello-spectrum\/stored-lines\/$/);
 });
 
@@ -113,7 +113,7 @@ test('a lesson lists only its own part of the course beside it', async ({ page }
   await expect(page.locator('.course-rail-title')).toHaveText('Meet BASIC: Bust');
   await expect(page.locator('.course-rail li')).toHaveCount(7);
   await expect(page.locator('.course-rail li[aria-current]')).toContainText('11');
-  await expect(page.locator('.course-strip li')).toHaveCount(17);
+  await expect(page.locator('.course-strip li')).toHaveCount(22);
 });
 
 test('the dice game passes once it can be heard, and then plays on the page with sound', async ({ page, isMobile }) => {
@@ -152,6 +152,51 @@ test('the dice game passes once it can be heard, and then plays on the page with
   await line('lee');
   await expect(screen(page)).toContainText(/Roll \d/, { timeout: 15_000 });
   await expect(page.locator('html')).toHaveAttribute('data-heard', '', { timeout: 10_000 });
+});
+
+test('a walker goes while a key is held, stops at the edge, and stands still once it is let go', async ({ page, isMobile }) => {
+  const walker = async () => ((await screen(page).textContent())!.split('\n')[15] ?? '').indexOf('A');
+  await arrive(page, `${base}keep-moving/edges/`, 'A');
+  const source = page.locator('textarea.sandbox-source');
+  await check(page).click();
+  await expect(result(page)).toContainText('Not yet: P was held, and the walker walked off the right', { timeout: 60_000 });
+  await source.fill(`${await source.inputValue()}\n 110 IF n<0 THEN LET n=0\n 120 IF n>31 THEN LET n=31`);
+  await check(page).click();
+  await expect(result(page)).toContainText('Passed:', { timeout: 60_000 });
+  await expect.poll(walker, { timeout: 30_000 }).toBe(4);
+  const key = page.getByRole('button', { name: 'P', exact: true });
+  // A phone has no keys to hold, so the page has one under the Spectrum.
+  if (isMobile) {
+    await key.scrollIntoViewIfNeeded();
+    const box = (await key.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  } else await page.locator('.sandbox-screen').focus();
+  const hold = () => (isMobile ? page.mouse.down() : page.keyboard.down('p'));
+  const letGo = () => (isMobile ? page.mouse.up() : page.keyboard.up('p'));
+  await hold();
+  await expect.poll(walker, { timeout: 15_000 }).toBeGreaterThan(6);
+  await letGo();
+  await page.waitForTimeout(500);
+  const stood = await walker();
+  expect(stood).toBeLessThan(31);
+  await page.waitForTimeout(1000);
+  await expect.poll(walker).toBe(stood);
+  await hold();
+  await expect.poll(walker, { timeout: 15_000 }).toBe(31);
+  await page.waitForTimeout(1000);
+  await expect.poll(walker).toBe(31);
+  await letGo();
+});
+
+test('the trail in the masthead stays on one line beside a long course', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows only the way back');
+  await page.goto(`${base}keep-moving/walker/`);
+  const trail = page.getByRole('navigation', { name: /breadcrumb/i });
+  for (const width of [1440, 1100, 1024, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    const tops = await Promise.all(['ZX Spectrum', 'Meet BASIC'].map(async (name) => (await trail.getByRole('link', { name }).last().boundingBox())!.y));
+    expect(tops[0], `at ${width} pixels`).toBeCloseTo(tops[1], 0);
+  }
 });
 
 test('no stage is wider than a small phone', async ({ page }) => {

@@ -242,6 +242,24 @@ function initialise() {
       button.addEventListener('click', () => { if (runner && !typing) queue.push([button.dataset.key!]); }, { signal });
     }
 
+    for (const button of root.querySelectorAll<HTMLButtonElement>('.basic-stage-hold [data-hold]')) {
+      const codes = keysFor(button.dataset.hold!) ?? [];
+      const hold = (down: boolean) => {
+        if (button.hasAttribute('data-down') === down) return;
+        button.toggleAttribute('data-down', down);
+        for (const code of codes) runner?.setKey(code, down);
+      };
+      button.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        button.setPointerCapture(event.pointerId);
+        hold(true);
+      }, { signal });
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'keyup']) button.addEventListener(end, () => hold(false), { signal });
+      button.addEventListener('keydown', (event) => { if (event.key === ' ' || event.key === 'Enter') hold(true); }, { signal });
+      // A long press would open a phone's menu over the Spectrum.
+      button.addEventListener('contextmenu', (event) => event.preventDefault(), { signal });
+    }
+
     // CourseStage dissolves this box into its grid (display: contents), and a
     // box-less element never intersects, so watch the stage instead.
     const observer = new IntersectionObserver(([entry]) => {
