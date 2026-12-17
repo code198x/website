@@ -33,6 +33,8 @@ interface Site {
   /** Vault entry id to its title, for the publications that `sources` refers to. */
   titles: Map<string, string>;
   platformNames: Record<string, string>;
+  /** The day this entry last changed, when the build knows it. */
+  changed?: string;
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -133,6 +135,7 @@ export function vaultStructuredData(id: string, data: VaultFacts, site: Site): J
     mainEntityOfPage: url,
     headline: data.title,
     description: data.summary,
+    dateModified: site.changed,
     inLanguage: 'en-GB',
     license: 'https://creativecommons.org/licenses/by/4.0/',
     publisher,

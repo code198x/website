@@ -15,6 +15,7 @@ import { getAllPlatforms } from '../../lib/platforms';
 import { getVaultCategories } from '../../lib/categories';
 import { getBacklinks } from '../../lib/backlinks';
 import { byTitle, citedBy } from '../../lib/vault-cited-by';
+import { lastChanged, longDate } from '../../lib/last-changed';
 import { vaultColourGroup } from '../../lib/vault-colours';
 import { scriptJson, vaultStructuredData } from '../../lib/vault-structured-data';
 import '../../styles/vault.css';
@@ -23,16 +24,17 @@ import '../../styles/vault-article.css';
 export async function getStaticPaths() {
   const vaultEntries = await getCollection('vault');
   const citations = citedBy(vaultEntries);
+  const changed = lastChanged('src/content/vault');
 
   return vaultEntries.map((entry) => {
     return {
       params: { slug: entry.id },
-      props: { entry, citing: citations.get(entry.id) ?? [] },
+      props: { entry, citing: citations.get(entry.id) ?? [], changed: changed.get(entry.filePath ?? '') },
     };
   });
 }
 
-const { entry, citing } = Astro.props;
+const { entry, citing, changed } = Astro.props;
 const { Content } = await render(entry);
 const allVaultEntries = await getCollection('vault');
 const connections = [vaultExploration, colourClashConnections, ...vaultReadingPaths].flatMap(selection => resolveVaultExploration(selection, allVaultEntries).connections).filter(connection => connection.from.id === entry.id);
@@ -248,7 +250,7 @@ const improvementCredits = new Intl.ListFormat('en-GB').format(entry.data.improv
 
 // An entry nobody has checked isn't offered to other tools as fact.
 const structuredData = entry.data.reviewed
-  ? scriptJson(vaultStructuredData(entry.id, entry.data, { url: Astro.site!.origin, titles: vaultTitles, platformNames }))
+  ? scriptJson(vaultStructuredData(entry.id, entry.data, { url: Astro.site!.origin, titles: vaultTitles, platformNames, changed }))
   : undefined;
 
 // Build custom breadcrumbs with proper title
@@ -295,6 +297,9 @@ const breadcrumbs = [
               details may be wrong. Use it to find your bearings, then confirm
               anything that matters against a primary source.
             </p>
+          )}
+          {entry.data.reviewed && (
+            <p class="cite-this">To cite this article: “{entry.data.title}”, <cite>Code Like It’s 198x</cite>{changed && <>, last changed <time datetime={changed}>{longDate(changed)}</time></>}. <a href={articleUrl.href}>{articleUrl.href}</a></p>
           )}
           <p><a href={suggestionUrl.href}>Suggest an improvement on GitHub</a></p>
           {improvementCredits && <p>Thanks to {improvementCredits} for suggesting improvements to this entry.</p>}
@@ -407,6 +412,7 @@ const breadcrumbs = [
     }
 
     .provenance p + p { margin-block-start: var(--h-space-2); }
+    .cite-this { overflow-wrap: anywhere; }
     .provenance a {
       color: var(--vault-category-ink);
       text-decoration: underline;

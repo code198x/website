@@ -180,3 +180,11 @@ test('a magazine lists the articles that cite it, folded up when there are many'
   await page.goto('/vault/games/manic-miner/');
   await expect(section).toHaveCount(0);
 });
+
+test('a checked article says how to cite it, at its lasting address', async ({ page }) => {
+  await page.goto('/vault/games/manic-miner/');
+  const line = page.locator('.cite-this');
+  // CI's clone has no history, so it has no date to show.
+  await expect(line).toHaveText(/^To cite this article: “Manic Miner”, Code Like It’s 198x(, last changed \d{1,2} \w+ 20\d\d)?\. https:\/\/code198x\.com\/vault\/games\/manic-miner\/$/);
+  await expect(line.getByRole('link')).toHaveAttribute('href', (await page.locator('link[rel="canonical"]').getAttribute('href'))!);
+});

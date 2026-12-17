@@ -69,6 +69,12 @@ describe('citations', () => {
   });
 });
 
+it('says when the article last changed, if that is known', () => {
+  const data = { title: 'T', summary: 'S', category: 'games' };
+  expect(vaultStructuredData('games/g', data, { ...site, changed: '2026-11-26' })).toHaveProperty('dateModified', '2026-11-26');
+  expect(vaultStructuredData('games/g', data, site)).not.toHaveProperty('dateModified');
+});
+
 it('cannot close its script element early', () => {
   const json = scriptJson(describeEntry('games/g', { title: '</script><b>' }));
   expect(json).not.toContain('<');
