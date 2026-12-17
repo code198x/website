@@ -158,3 +158,25 @@ test('a checked article describes itself to other tools, and an unchecked one do
   await expect(page.locator('#article-status')).toContainText('Not yet fact-checked');
   await expect(data).toHaveCount(0);
 });
+
+test('a magazine lists the articles that cite it, folded up when there are many', async ({ page }) => {
+  await page.goto('/vault/magazines/crash-magazine/');
+  await page.getByRole('link', { name: /^\d+ Vault articles$/ }).click();
+  await expect(page).toHaveURL(/#cited-by$/);
+  const section = page.locator('.vault-cited-by');
+  await expect(section.getByRole('heading')).toBeInViewport();
+  const games = section.locator('details', { hasText: 'Classic Games' });
+  await expect(games.getByRole('link', { name: 'Manic Miner', exact: true })).toBeHidden();
+  await games.locator('summary').click();
+  await expect(games.getByRole('link', { name: 'Manic Miner', exact: true })).toHaveAttribute('href', '/vault/games/manic-miner/');
+  const counted = await section.locator('summary span').allTextContents();
+  await expect(section.getByRole('heading')).toHaveText(`Cited in ${counted.reduce((sum, count) => sum + Number(count), 0)} Vault articles.`);
+  const audit = await new AxeBuilder({ page }).include('.vault-cited-by').analyze();
+  expect(audit.violations).toEqual([]);
+
+  await page.goto('/vault/magazines/bajtek/');
+  await expect(section.locator('details')).toHaveCount(0);
+  await expect(section.getByRole('link', { name: 'Spectrum Clones' })).toBeVisible();
+  await page.goto('/vault/games/manic-miner/');
+  await expect(section).toHaveCount(0);
+});
