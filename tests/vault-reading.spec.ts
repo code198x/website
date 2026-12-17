@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { unreviewedVaultPaths } from '../src/lib/unreviewed-vault-paths.mjs';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -141,4 +142,19 @@ test('category search applies what was typed before its script started', async (
   await expect(directory).not.toHaveAttribute('data-ready', 'true');
   await expect(directory).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   await expect(directory.locator('[data-entry]:visible')).toHaveCount(1);
+});
+
+test('a checked article describes itself to other tools, and an unchecked one does not', async ({ page }) => {
+  const data = page.locator('script[type="application/ld+json"]');
+  await page.goto('/vault/systems/sinclair-zx-spectrum/');
+  await expect(data).toHaveCount(1);
+  const article = JSON.parse((await data.textContent())!);
+  expect(article.url).toBe(await page.locator('link[rel="canonical"]').getAttribute('href'));
+  expect(article.about).toMatchObject({ '@type': 'ProductModel', name: 'Sinclair ZX Spectrum', releaseDate: '1982' });
+  expect(article.citation.length).toBeGreaterThan(0);
+  const [unchecked] = unreviewedVaultPaths();
+  if (!unchecked) return;
+  await page.goto(unchecked);
+  await expect(page.locator('#article-status')).toContainText('Not yet fact-checked');
+  await expect(data).toHaveCount(0);
 });
