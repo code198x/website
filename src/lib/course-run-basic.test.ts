@@ -113,6 +113,15 @@ it('holds keys on the frames a check gives, and lets them go', () => {
   expect(untouched.reading).toBe(0);
 });
 
+it('looks at the screen on the frames a check gives, as it was then', () => {
+  const listing = '10 BORDER 0: CLS\n20 PRINT AT 0,0; BRIGHT (INKEY$="p");INKEY$;" "\n30 GO TO 20';
+  const { result, reading } = seen(listing, { frames: 120, keys: [{ key: 'p', at: 40, frames: 40 }], looks: [30, 70, 110] }, (machine) =>
+    machine.looks().map((look) => [look.screenText()[0].trim(), look.byte(22528) & 0x40]));
+  expect(result.passed, result.message).toBe(true);
+  expect(reading).toEqual([['', 0], ['p', 0x40], ['', 0]]);
+  expect(seen(listing, { frames: 20 }, (machine) => machine.looks()).reading).toEqual([]);
+});
+
 it('lets go of a key still held when the run ends', () => {
   const { result } = seen('10 GO TO 10', { frames: 30, keys: [{ key: 'p', at: 0, frames: 1000 }] });
   expect(result.passed, result.message).toBe(true);
