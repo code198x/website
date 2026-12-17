@@ -8,7 +8,7 @@
  * and assembler, so a check that passes in CI behaves the same for a learner.
  */
 import { expandAssemblyIncludes } from './assembly-includes';
-import { CheckProblem, colourOf, decodeAttribute, fail, type Asked, type Check, type HeldKey, type Note, type Result, type StageMachine, type Typed } from './course-check';
+import { CheckProblem, colourOf, decodeAttribute, fail, type Asked, type Check, type HeldKey, type Look, type Note, type Result, type StageMachine, type Typed } from './course-check';
 import { formatAssemblyDiagnostics } from './assembly-diagnostics';
 import { readBasicVariable } from './spectrum-basic-variables';
 import { readReport, screenText } from './spectrum-report';
@@ -159,13 +159,13 @@ function runPrompt(tools: Pick<StageTools, 'createSpectrum'>, source: string, st
 function finish(machine: HeadlessSpectrum, stage: Check, symbols: Record<string, number>, ear?: Ear, asked?: Asked[]): Result {
   ear?.hear();
   ear?.startRun();
-  play(machine, stage.run.frames, stage.run.keys ?? [], ear);
+  const looks = play(machine, stage.run, ear);
   // A frame can end partway through an instruction, when the program counter
   // has already moved past the operands it fetched: a correct `jr hold` reads
   // as one byte beyond the program (emu198x#2441). Finish that instruction so
   // the check reads the machine between instructions.
   machine.debugStep();
-  return stage.test(view(machine, symbols, stage.run.frames, ear?.notes(), asked));
+  return stage.test(view(machine, symbols, stage.run.frames, ear?.notes(), asked, looks));
 }
 
 /** The screen's picture and attributes. */
@@ -173,6 +173,13 @@ const SCREEN = 0x4000;
 const SCREEN_LENGTH = 0x1b00;
 /** Frames between looks for a report: reading the screen's text takes longer than a frame. */
 const REPORT_EVERY = 10;
+
+/** Keeps the screen as it is now, to be read after the machine has moved on. */
+function look(machine: HeadlessSpectrum): Look {
+  const text = screenText(machine);
+  const screen = machine.readMemory(SCREEN, SCREEN_LENGTH);
+  return { screenText: () => text, byte: (address) => screen[address - SCREEN] };
+}
 
 /**
  * Answers each INPUT until `reply` leaves one, the program stops, or it runs
@@ -186,13 +193,10 @@ function converse(machine: HeadlessSpectrum, reply: NonNullable<Check['run']['re
       if (waited > patience || (waited % REPORT_EVERY === 0 && readReport(machine))) return asked;
       machine.step();
     }
-    const text = screenText(machine);
-    const screen = machine.readMemory(SCREEN, SCREEN_LENGTH);
     const from = since;
     const to = ear?.now() ?? 0;
     const question: Asked = {
-      screenText: () => text,
-      byte: (address) => screen[address - SCREEN],
+      ...look(machine),
       sound() {
         if (!ear) throw new CheckProblem(NOT_LISTENING);
         return ear.notes({ from, to });
@@ -209,21 +213,25 @@ function converse(machine: HeadlessSpectrum, reply: NonNullable<Check['run']['re
 
 /**
  * Runs the check's frames one at a time, pressing and letting go of its held
- * keys on their frames, and handing each frame's audio to the ear.
+ * keys on their frames, and handing each frame's audio to the ear. Gives back
+ * the looks it took.
  */
-function play(machine: HeadlessSpectrum, frames: number, held: HeldKey[], ear?: Ear) {
+function play(machine: HeadlessSpectrum, { frames, keys: held = [], looks = [] }: Check['run'], ear?: Ear): Look[] {
+  const taken: Look[] = [];
   const keys = held.map((hold) => ({ ...hold, codes: codesFor(hold.key) }));
   for (let frame = 0; frame < frames; frame++) {
     for (const hold of keys) {
       if (frame === hold.at) hold.codes.forEach((code) => machine.keyDown(code));
       if (frame === hold.at + hold.frames) [...hold.codes].reverse().forEach((code) => machine.keyUp(code));
     }
+    if (looks.includes(frame)) taken.push(look(machine));
     machine.step();
     ear?.hear();
   }
   for (const hold of keys) {
     if (hold.at < frames && hold.at + hold.frames >= frames) [...hold.codes].reverse().forEach((code) => machine.keyUp(code));
   }
+  return taken;
 }
 
 function codesFor(key: string): string[] {
@@ -384,7 +392,7 @@ function notAPrompt(): never {
   throw new CheckProblem('This check asks what was typed at the prompt, but it runs a listing. That is a fault in the check, not your program.');
 }
 
-function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames: number, notes?: Note[], asked?: Asked[]): StageMachine {
+function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames: number, notes?: Note[], asked?: Asked[], looks: Look[] = []): StageMachine {
   const bytes = (address: number, length: number) => Array.from(machine.readMemory(address, length));
   const byte = (address: number) => bytes(address, 1)[0];
   let registers: Record<string, string> | null = null;
@@ -422,6 +430,7 @@ function view(machine: HeadlessSpectrum, symbols: Record<string, number>, frames
       if (!asked) throw new CheckProblem('This check asks what your program asked, but it was written without replying. That is a fault in the check, not your program.');
       return asked;
     },
+    looks: () => looks,
     typed: () => notAPrompt(),
     holdsProgram: () => notAPrompt(),
   };

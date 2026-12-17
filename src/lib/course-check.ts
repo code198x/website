@@ -82,6 +82,8 @@ export interface StageMachine {
   sound(): Note[];
   /** Each question the program asked, in order, in a check whose `run` has `reply`. */
   asked(): Asked[];
+  /** The screen on each of the frames the check's `run` gives in `looks`, in that order. */
+  looks(): Look[];
   /** In a prompt stage, each line typed, up to one the Spectrum never finished. */
   typed(): Typed[];
   /** In a prompt stage, whether the program in memory is the one the stage started with. */
@@ -101,13 +103,17 @@ export interface Typed {
   saved?: boolean;
 }
 
-/** The machine as it stood when a program asked a question with INPUT. */
-export interface Asked {
-  /** What the check typed, without its ENTER; undefined if it left the question. */
-  answer?: string;
+/** The screen as it stood at one moment of a check's run. */
+export interface Look {
   screenText(): string[];
   /** A byte of the screen: the picture from 16384, the attributes from 22528. */
   byte(address: number): number;
+}
+
+/** The machine as it stood when a program asked a question with INPUT. */
+export interface Asked extends Look {
+  /** What the check typed, without its ENTER; undefined if it left the question. */
+  answer?: string;
   /** The notes played since the question before, in a check that listens, counted from when its answer was typed. */
   sound(): Note[];
 }
@@ -149,6 +155,12 @@ export interface Check {
      * the keyboard port can be driven. They act after any answers are typed.
      */
     keys?: HeldKey[];
+    /**
+     * Frames to look at the screen on, earliest first, counted as `keys`
+     * counts them, for a program that never ends. The check reads them back
+     * with `machine.looks()`.
+     */
+    looks?: number[];
     /**
      * BASIC only: makes this a prompt stage. The editor holds lines for the
      * prompt, not a listing. `program` is run first, then each line is typed
