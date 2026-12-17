@@ -23,7 +23,7 @@ export const course: CourseData = {
     'Build a whole game for two players, with scores, a die and sound.',
     'Move something with the keys, in a program that never stops to wait.',
   ],
-  facts: 'Every stage is checked in your browser by a real Spectrum. There is nothing to install.',
+  facts: 'Every stage is checked on an emulated Spectrum in your browser. There is nothing to install.',
   assumes: 'Nothing. You can start here if you have never programmed before.',
   feeds: 'Bright Spark, your first game.',
   pictures: false,
