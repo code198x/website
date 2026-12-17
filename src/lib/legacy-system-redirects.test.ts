@@ -25,7 +25,7 @@ describe('legacySystemRedirects', () => {
   const modules = modulesWithLessons().filter((m) => !SECTIONS.has(m.split('/')[0]));
 
   it('finds modules with descriptively named lessons', () => {
-    expect(modules).toContain('sinclair-zx-spectrum/basic/meet-basic');
+    expect(modules).toContain('sinclair-zx-spectrum/basic/sonar');
   });
 
   it('never redirects a module page that has lessons', () => {

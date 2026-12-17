@@ -49,11 +49,16 @@ test('an optional shared course shows its own progress and stays out of the rout
   await expect(page.locator('.track-continue')).toHaveText('Start: Meet Assembly →');
 });
 
-test('the BASIC track shows the shared course, and the machine page lists it', async ({ page }) => {
+test('the BASIC track starts with its two courses, and the machine page lists its own', async ({ page }) => {
   await page.goto('/systems/sinclair-zx-spectrum/basic/');
   const shared = page.locator('.track-row');
-  await expect(shared.locator('strong')).toHaveText(['Meet the Machine']);
-  await expect(shared.locator('a')).toHaveAttribute('href', '/systems/sinclair-zx-spectrum/machine/meet-the-machine/');
+  await expect(shared.locator('strong')).toHaveText(['Meet the Machine', 'Meet BASIC']);
+  await expect(shared.locator('a').nth(0)).toHaveAttribute('href', '/systems/sinclair-zx-spectrum/machine/meet-the-machine/');
+  await expect(shared.locator('a').nth(1)).toHaveAttribute('href', '/systems/sinclair-zx-spectrum/basic/meet-basic/');
+  await expect(shared.nth(1)).toContainText('Course · 22 stages');
+  await expect(shared.nth(1)).toContainText('For Bright Spark');
+  // The games keep their own groups below, without the course.
+  await expect(page.getByRole('heading', { name: 'The games' })).toBeVisible();
   await page.goto('/systems/sinclair-zx-spectrum/machine/');
   await expect(page.locator('.track-row')).toContainText('Course · 5 stages');
 });

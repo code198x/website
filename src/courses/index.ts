@@ -3,11 +3,13 @@
  * `{system}/{track}/{slug}`. The catalogue (src/content/modules) says where a
  * course sits in its track; the course's own file says what is in it.
  */
+import { course as meetBasic } from './sinclair-zx-spectrum/meet-basic/course';
 import { course as meetTheMachine } from './sinclair-zx-spectrum/meet-the-machine/course';
 import { course as pixelSprites } from './sinclair-zx-spectrum/pixel-sprites/course';
 
 export const courses = {
   'sinclair-zx-spectrum/machine/meet-the-machine': meetTheMachine,
+  'sinclair-zx-spectrum/basic/meet-basic': meetBasic,
   'sinclair-zx-spectrum/assembly/pixel-sprites': pixelSprites,
 } as const;
 

@@ -10,7 +10,7 @@ Version 0.1, 17 October 2026. A classroom pilot adapted from the maintained firs
 - `workbook.css`: shared screen and print styles. The printable edition uses black text on white paper, Nebula Sans for reading and JetBrains Mono for listings. HTML editions remain available for on-screen reading and enlarged text.
 - `sources.json`: source URLs, source revisions, exact starting listing and SHA-256. `pdf-manifest.json` records the generated PDF hashes, byte counts and authored page counts.
 
-The starting listing comes from [the code-samples repository](https://github.com/code198x/code-samples/blob/51297ac3196a990286b0d21a4dedd4653c0168f0/sinclair-zx-spectrum/basic/meet-basic/opening/unit-01/steps/step-04.bas). The maintained [BASIC activity](https://code198x.com/try/spectrum-basic/), [lesson](https://code198x.com/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/) and [first-session companion](https://code198x.com/try/parents-and-teachers/) supply the teaching and tool workflows. Check those sources before updating a command, control name or expected result.
+The starting listing comes from [the code-samples repository](https://github.com/code198x/code-samples/blob/51297ac3196a990286b0d21a4dedd4653c0168f0/sinclair-zx-spectrum/basic/meet-basic/opening/unit-01/steps/step-04.bas). The maintained [BASIC activity](https://code198x.com/try/spectrum-basic/), which holds the editable listing, and [first-session companion](https://code198x.com/try/parents-and-teachers/) supply the teaching and tool workflows. Check those sources before updating a command, control name or expected result.
 
 ## Edit and regenerate
 

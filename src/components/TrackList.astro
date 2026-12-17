@@ -10,8 +10,9 @@
  * `shared` names courses that live on another track and belong at the top of
  * this one, such as a machine's briefing. A shared row is optional: it shows
  * its own progress but takes no number, is not counted in the tally and is
- * never where the page's start button carries on from. With `sharedOnly` the
- * list is those rows alone, for a track's page that has no list of its own yet.
+ * never where the page's start button carries on from. With `only` the list
+ * keeps just the named rows of the track's own, for a page that shows the rest
+ * of the track another way.
  *
  * See code198x/docs specifications/course.md ("How a track lists its courses
  * and games").
@@ -26,15 +27,16 @@ interface Props {
   track: 'assembly' | 'basic' | 'amos' | 'blitz' | 'machine';
   /** Courses from other tracks to show first, each as `{track}/{slug}` on this platform. */
   shared?: string[];
-  /** Show the shared rows and nothing else. */
-  sharedOnly?: boolean;
+  /** The slugs of the track's own rows to show, if not all of them. */
+  only?: string[];
   /** The section's heading. */
   heading?: string;
 }
 
-const { platform, track, shared = [], sharedOnly = false, heading = 'The route' } = Astro.props;
+const { platform, track, shared = [], only, heading = 'The route' } = Astro.props;
 const home = `/systems/${platform}/${track}/`;
-const modules = sharedOnly ? [] : await getTrackList(platform, track);
+const whole = await getTrackList(platform, track);
+const modules = whole.filter((module) => !only || only.includes(module.slug));
 
 interface Row {
   kind: 'opening' | 'course' | 'game' | 'shared';
@@ -59,8 +61,8 @@ interface Row {
 
 const slugOf = (ref: string | { module: string }) => (typeof ref === 'string' ? ref : ref.module);
 /** The first game after a course that names it is the game the course is for. */
-const gameFor = (slug: string, place: number) =>
-  modules.slice(place + 1).find((module) => module.kind === 'game' && [...module.requires, ...module.suggests].some((ref) => slugOf(ref) === slug))?.name;
+const gameFor = (slug: string) =>
+  whole.slice(whole.findIndex((module) => module.slug === slug) + 1).find((module) => module.kind === 'game' && [...module.requires, ...module.suggests].some((ref) => slugOf(ref) === slug))?.name;
 
 const rows: Row[] = [];
 for (const ref of shared) {
@@ -75,7 +77,7 @@ for (const ref of shared) {
   });
 }
 const numbered = rows.length;
-for (const [place, module] of modules.entries()) {
+for (const module of modules) {
   const address = `${home}${module.slug}/`;
   if (module.kind === 'course') {
     const course = findCourse(platform, track, module.slug);
@@ -83,7 +85,7 @@ for (const [place, module] of modules.entries()) {
     rows.push({
       kind: 'course', title: module.name, line: module.tagline, href: courseAddress(`${platform}/${track}/${module.slug}`), picture: module.thumbnail,
       parts: course.stages.length, noun: 'stage', minutes: course.stages.reduce((total, stage) => total + stage.minutes, 0),
-      feeds: gameFor(module.slug, place), course: course.id, stages: course.stages.map((stage) => stage.id),
+      feeds: gameFor(module.slug), course: course.id, stages: course.stages.map((stage) => stage.id),
     });
     continue;
   }
@@ -99,7 +101,7 @@ const KIND = { opening: 'Opening course', course: 'Course', game: 'Game', shared
 <section class="track-ladder">
   <h2>{heading}</h2>
   {rows.length > 1 && <p class="track-order">Start at the top and work down. The order is a recommendation: you can open any row.</p>}
-  <p class="track-start" hidden={sharedOnly}>
+  <p class="track-start" hidden={Boolean(only)}>
     <span class="track-tally" role="status"></span>
     <a class="track-progress-link" href="/progress/">See your progress</a>
   </p>

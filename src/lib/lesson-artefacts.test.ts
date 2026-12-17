@@ -10,7 +10,7 @@ describe('lessonContext', () => {
       .toEqual({ system: 'commodore-64', language: 'assembly', module: 'starfield', unit: 3 });
   });
   it('reads descriptive unit slugs', () => {
-    expect(lessonContext('/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/')?.unit).toBe(1);
+    expect(lessonContext('/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar/')?.unit).toBe(4);
   });
   it('returns null outside a system lesson', () => {
     expect(lessonContext('/foundations/basics/unit-02/')).toBeNull();

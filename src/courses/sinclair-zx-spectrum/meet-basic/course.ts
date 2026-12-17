@@ -4,8 +4,8 @@
 import type { CourseData } from '../../../lib/course-data';
 
 export const course: CourseData = {
-  /** The skill-tree production id progress is kept under. Not the published Meet BASIC's, whose ticks are not passes. */
-  id: 'basic/meet-basic-rewritten',
+  /** The skill-tree production id progress is kept under. */
+  id: 'basic/meet-basic',
   /** The folder under src/courses/. */
   folder: 'sinclair-zx-spectrum/meet-basic',
   slug: 'meet-basic',
@@ -25,8 +25,10 @@ export const course: CourseData = {
   ],
   facts: 'Every stage is checked in your browser by a real Spectrum. There is nothing to install.',
   assumes: 'Nothing. You can start here if you have never programmed before.',
-  feeds: 'Jam Jar, your first game.',
+  feeds: 'Bright Spark, your first game.',
   pictures: false,
+  /** The fifteen lessons that were ticked by hand. */
+  replaces: '/systems/sinclair-zx-spectrum/basic/meet-basic/',
   arcs: [
     { id: 'hello-spectrum', title: 'Hello, Spectrum', summary: 'From one line that changes every colour to a title card with your name on it, saved on tape.' },
     { id: 'postcard', title: 'Postcard', summary: 'Draw a harbour at night one part at a time, then put it together and sign it.' },

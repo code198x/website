@@ -1,10 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
-/**
- * Meet BASIC as a course, while it is being built: BASIC stages in arcs. Its
- * pages exist only on the development server.
- */
-const base = '/catalogue/course/meet-basic/';
+/** Meet BASIC: a course of BASIC stages in arcs, each checked by running the learner's program. */
+const base = '/systems/sinclair-zx-spectrum/basic/meet-basic/';
 const arc = `${base}hello-spectrum/`;
 const screen = (page: Page) => page.locator('.basic-stage-transcript pre');
 const result = (page: Page) => page.locator('.course-stage-result');
@@ -18,7 +15,8 @@ async function arrive(page: Page, address: string, printed: string) {
 
 test('the contents page lists twenty-two stages under four arcs, beside the finished postcard', async ({ page }) => {
   await page.goto(base);
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+  await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
+  await expect(page.locator('.course-draft')).toHaveCount(0);
   await expect(page.locator('.course-arc h3')).toHaveText(['Hello, Spectrum', 'Postcard', 'Bust', 'Keep Moving']);
   await expect(page.locator('.course-contents li')).toHaveCount(22);
   expect(await page.locator('.course-finish-screen').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(352);
@@ -208,4 +206,43 @@ test('no stage is wider than a small phone', async ({ page }) => {
     await expect(page.locator('.course-stage')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), address).toBeLessThanOrEqual(320);
   }
+});
+
+test('old lesson addresses go to the stages nearest them, and the numbered ones to the reference', async ({ page }) => {
+  for (const [old, now] of [
+    [`${base}unit-01-make-the-spectrum-answer/`, `${base}hello-spectrum/colours-everywhere/`],
+    ['/sinclair-zx-spectrum/basic/meet-basic/unit-07-choose-a-new-secret', `${base}bust/rolling/`],
+    [`${base}unit-14`, '/systems/sinclair-zx-spectrum/basic/basic-reference/unit-14'],
+  ]) {
+    await page.goto(old);
+    await expect(page).toHaveURL(new RegExp(`${now.replace(/\/$/, '')}/?$`));
+  }
+});
+
+test('ticks from the old lessons are kept, and the page says the course starts as new', async ({ page }) => {
+  await page.goto('/progress/');
+  await page.evaluate((lesson) => localStorage.setItem('code198x-progress', JSON.stringify({ [lesson]: true })), `${base}unit-01-make-the-spectrum-answer/`);
+  await page.reload();
+  await expect(page.locator('.progress-lessons li')).toContainText(['These lessons are now a course']);
+  await expect(page.locator('.progress-course[data-course="basic/meet-basic"] .progress-tally')).toHaveText('Not started');
+});
+
+test('the guide the games link to has the typing and saving sections', async ({ page }) => {
+  await page.goto('/systems/sinclair-zx-spectrum/getting-started/');
+  for (const id of ['type-on-the-spectrum', 'keep-a-copy-outside-the-spectrum']) await expect(page.locator(`h2#${id}`)).toHaveCount(1);
+});
+
+test('Learn offers Meet BASIC as the way into Spectrum BASIC, and not as a short course', async ({ page }) => {
+  await page.goto('/learn/');
+  const way = page.locator('.games.openings a', { hasText: 'ZX Spectrum BASIC' });
+  await expect(way).toContainText('Meet BASIC · 22 stages');
+  await expect(way).toHaveAttribute('href', base);
+  await expect(page.locator(`.games:not(.openings) a[href="${base}"]`)).toHaveCount(0);
+});
+
+test('the first-session page holds its own listing, and its outline leaves out the closed Spectrum', async ({ page }) => {
+  await page.goto('/try/spectrum-basic/');
+  await expect(page.getByRole('textbox', { name: 'Your BASIC listing' })).toHaveValue(/PRINT "Welcome"/);
+  await expect(page.locator('.toc a[href="#run-an-editable-listing"]')).toHaveCount(1);
+  await expect(page.locator('.toc a', { hasText: 'Your Spectrum' })).toHaveCount(0);
 });

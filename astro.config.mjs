@@ -154,9 +154,9 @@ export default defineConfig({
     // for the Mastertronic Magic Knight author of the same name. The bare slug
     // redirects to the person every existing link meant; the other is qualified.
     '/vault/people/david-jones': '/vault/people/dave-jones',
-    '/sinclair-zx-spectrum/basic/game-01-story-builder': '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/',
-    '/sinclair-zx-spectrum/basic/game-02-lucky-number': '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-05-give-a-useful-clue/',
-    '/sinclair-zx-spectrum/basic/game-03-oracle-stone': '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-09-choose-an-answer/',
+    '/sinclair-zx-spectrum/basic/game-01-story-builder': '/systems/sinclair-zx-spectrum/basic/meet-basic/hello-spectrum/colours-everywhere/',
+    '/sinclair-zx-spectrum/basic/game-02-lucky-number': '/systems/sinclair-zx-spectrum/basic/meet-basic/bust/bust-or-bank/',
+    '/sinclair-zx-spectrum/basic/game-03-oracle-stone': '/systems/sinclair-zx-spectrum/basic/meet-basic/bust/rolling/',
     '/sinclair-zx-spectrum/basic/game-04-reflex': '/systems/sinclair-zx-spectrum/basic/',
     '/sinclair-zx-spectrum/basic/game-06-bright-spark': '/sinclair-zx-spectrum/basic/bright-spark',
     '/sinclair-zx-spectrum/basic/game-07-hi-lo': '/systems/sinclair-zx-spectrum/basic/',

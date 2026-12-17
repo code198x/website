@@ -95,7 +95,7 @@ test('lessons say the site supplies no ROMs and name a free one only where it wo
   await expect(note).toContainText('Use your own.');
   await expect(note).not.toContainText('Open ROMs');
   // The Spectrum's ROM comes with the player.
-  await page.goto('/systems/sinclair-zx-spectrum/basic/meet-basic/unit-02-remember-and-save/');
+  await page.goto('/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar/');
   await expect(page.locator('.runit')).toBeVisible();
   await expect(note).toHaveCount(0);
   // Flock's own page has its note beside the title.

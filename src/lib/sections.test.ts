@@ -3,8 +3,8 @@ import { contentPath, getAllSections } from './sections';
 
 describe('contentPath', () => {
   it('puts system lessons under /systems/', () => {
-    expect(contentPath('sinclair-zx-spectrum/basic/meet-basic/unit-08-feedback-and-another-round'))
-      .toBe('/systems/sinclair-zx-spectrum/basic/meet-basic/unit-08-feedback-and-another-round');
+    expect(contentPath('sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar'))
+      .toBe('/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar');
   });
 
   it('leaves every section at the site root', () => {

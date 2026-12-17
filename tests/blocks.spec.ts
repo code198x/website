@@ -152,7 +152,7 @@ const CONTROL_ROUTES = [
   '/patterns/',
   '/timeline/1980s/',
   '/vault/category/tools/',
-  '/systems/sinclair-zx-spectrum/basic/meet-basic/unit-01-make-the-spectrum-answer/',
+  '/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar/',
   // The lesson widgets and the assembly sandbox around them.
   '/systems/sinclair-zx-spectrum/assembly/meet-assembly/unit-02/',
   '/systems/sinclair-zx-spectrum/assembly/meet-assembly/unit-05/',
