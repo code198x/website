@@ -23,7 +23,7 @@
  *   · entry pages        /vault/<category>/<slug>  → an .mdx under src/content/vault
  *   · category listings  /vault/category/<slug>    → src/pages/vault/category/[slug].astro
  *   · the index          /vault
- * plus anything declared in the `redirects` block of astro.config.mjs, which is
+ * plus anything declared in src/lib/vault-moved-redirects.mjs or the `redirects` block of astro.config.mjs, which is
  * how merged and renamed entries keep their old URLs working.
  */
 
@@ -31,6 +31,7 @@ import { gameStudyPaths } from '../src/data/game-studies.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { vaultMovedRedirects } from '../src/lib/vault-moved-redirects.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VAULT = join(ROOT, 'src/content/vault');
@@ -57,7 +58,7 @@ for (const f of files(VAULT, /\.mdx$/)) {
 const config = readFileSync(join(ROOT, 'astro.config.mjs'), 'utf8');
 const redirectBlock = config.match(/redirects:\s*\{([\s\S]*?)\n\s{2}\}/);
 const redirects = new Set(
-  [...(redirectBlock?.[1] ?? '').matchAll(/'([^']+)'\s*:/g)].map((m) => m[1])
+  [...(redirectBlock?.[1] ?? '').matchAll(/'([^']+)'\s*:/g)].map((m) => m[1]).concat(Object.keys(vaultMovedRedirects))
 );
 
 const isCategory = (p) => /^\/vault\/category\/[a-z0-9-]+$/.test(p);
@@ -199,7 +200,7 @@ if (dead.size) {
   }
   console.error(
     `\n  Fix by repointing the link, or — if the entry moved and the old URL is\n` +
-    `  public — adding a redirect to astro.config.mjs.\n`
+    `  public — adding a redirect to src/lib/vault-moved-redirects.mjs.\n`
   );
   process.exit(1);
 }
