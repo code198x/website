@@ -204,3 +204,26 @@ test('Play runs the published game while a saved draft waits',async({page})=>{
   await page.locator('.game-tools > summary').click();
   await expect(page.getByRole('button',{name:'Restore draft'})).toBeVisible();
 });
+
+test('each opening puts the thing to do before the links away',async({page})=>{
+  for(const [route,thing] of [['play','.game-play-button'],['learn','.course-question'],['build','.listing-run'],['understand','meteor-storm-collision']]){
+    await page.goto('/'+route+'/');
+    const bottom=await page.locator('.opening .doing '+thing).evaluate(e=>e.getBoundingClientRect().bottom);
+    const onward=page.locator('.opening .onward a');
+    expect(await onward.count()).toBeGreaterThan(0);
+    // Side by side on a wide screen; on a phone the links come underneath.
+    if(page.viewportSize()!.width<850)expect((await onward.first().boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
+    else await expect(page.locator('.opening .doing '+thing)).toBeInViewport();
+  }
+});
+
+test('the collision experiment fits one screen, with its controls and verdicts',async({page})=>{
+  await page.goto('/understand/');
+  const experiment=page.locator('meteor-storm-collision');
+  await expect(experiment).toHaveAttribute('data-ready','');
+  for(const part of ['.scene','[data-controls]','.rules'])await expect(experiment.locator(part)).toBeInViewport({ratio:1});
+  // Wherever the rule's own words are, choosing it shows them.
+  await experiment.getByRole('button',{name:/Shared pixels/}).click();
+  await expect(experiment.getByText('Any pixel that belongs to both.').filter({visible:true})).toHaveCount(1);
+  await expect(experiment.locator('[data-draws=pixels]')).toBeVisible();
+});
