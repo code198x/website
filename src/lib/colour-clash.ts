@@ -22,7 +22,8 @@ const ghostRows = [
 export const CELL = 8;
 export const columns = 9;
 export const rows = 5;
-export const start = [20, 16] as const;
+/** One pixel short of the wall: the next step right is the first that clashes. */
+export const start = [24, 16] as const;
 export const limits = { x: [0, columns * CELL - 16], y: [0, rows * CELL - 16] } as const;
 
 export type Colour = 'black' | 'white' | 'red';
