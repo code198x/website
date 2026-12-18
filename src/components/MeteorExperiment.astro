@@ -25,13 +25,24 @@ const keys = controls === 'none' ? [] : [['KeyO','O · Left'], ['KeyP','P · Rig
   ...(controls === 'early' ? [] : [['Space', controls === 'course' ? 'Space · Launch' : 'Space · Launch / boost']]),
   ['KeyR', controls === 'early' ? 'R · Restart' : 'R · Retry result'],
   ...(controls === 'early' ? [] : [['KeyQ', 'Q · Title']])];
+// On the game's own page: steering under the left thumb, boost under the right,
+// and Retry and Title apart from both, so a thumb on the move can't end the run.
+const steer = keys.filter(([code]) => code === 'KeyO' || code === 'KeyP');
+const boost = keys.filter(([code]) => code === 'Space');
+const session = keys.filter(([code]) => code === 'KeyR' || code === 'KeyQ');
 const poolText = ({3:'three records',20:'twenty-slot pool'} as Record<number,string>)[slots] ?? `${slots} records`;
 const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d+i*256]).flat();
 ---
 <section class="meteor-experiment" data-stride={poolStride} data-slots={slots} data-shift-rows={shiftRows} aria-label={play ? 'Play Meteor Storm' : 'Run and inspect this Meteor Storm experiment'}>
   <AssembleAndRun system="sinclair-zx-spectrum" dialect="pasmonext" src={`${base}/meteor-storm.asm`} includes={hasAssets ? {'assets.inc': `${base}/assets.inc`} : {}} executionHints={false} downloads={true} inspectBytes={addresses} inspectSymbols={bytes} inspectWords={words} inspectRanges={poolStride ? {objects:slots*poolStride} : {}} debuggerControls={Boolean(breakpoint)} visibilityScope=".meteor-experiment" play={play}>
   <Fragment slot="keys">{keys.length > 0 && <>{!play && <p>Focus the Spectrum screen to use the keyboard, or hold these buttons. Assemble again for a fresh machine.</p>}
-  <div class="meteor-controls" role="group" aria-label="Spectrum keyboard">{keys.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div></>}</Fragment>
+  {play ? <>
+  <div class="meteor-keys">
+    <div class="meteor-controls meteor-steer" role="group" aria-label="Steer">{steer.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>
+    <div class="meteor-controls meteor-boost" role="group" aria-label="Launch and boost">{boost.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>
+    <div class="meteor-controls meteor-session" role="group" aria-label="Retry or return to the title">{session.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>
+  </div>
+  </> : <div class="meteor-controls" role="group" aria-label="Spectrum keyboard">{keys.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>}</>}</Fragment>
   <Fragment slot="readings"><p class="meteor-reading" role="status">Run the program to inspect it. Editing source does not change the running machine.</p>
   {(bytes.length > 0 || words.length > 0) && <dl class="meteor-values">{[...bytes,...words].map(name => <div><dt><code>{name}</code></dt><dd data-value={name}>—</dd></div>)}</dl>}</Fragment>
   </AssembleAndRun>
@@ -57,17 +68,26 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       };
       [editor,...companions].forEach(input => input.addEventListener('input', update));
       function send(button: HTMLButtonElement, down: boolean) {
+        if (!down) delete button.dataset.by;
+        if ((button.dataset.held === 'true') === down) return;
         button.dataset.held = String(down);
         sandbox.dispatchEvent(new CustomEvent('sandbox:key', {detail:{codes:[button.dataset.key],down}}));
       }
       const release = () => root.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(b => send(b,false));
       root.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(button => {
-        button.addEventListener('pointerdown', event => { event.preventDefault(); button.focus(); button.setPointerCapture(event.pointerId); send(button,true); });
-        for (const type of ['pointerup','pointercancel','lostpointercapture','blur']) button.addEventListener(type, () => send(button,false));
-        button.addEventListener('keydown', event => { if (event.key===' ' || event.key==='Enter') {event.preventDefault();send(button,true);} });
+        // Each finger holds its own button. Taking focus here would blur the
+        // button another finger is holding, and a blur lets a key go.
+        button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); button.dataset.by = 'pointer'; send(button,true); });
+        for (const type of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(type, () => send(button,false));
+        button.addEventListener('blur', () => { if (button.dataset.by === 'key') send(button,false); });
+        button.addEventListener('keydown', event => { if (event.key===' ' || event.key==='Enter') {event.preventDefault();button.dataset.by = 'key';send(button,true);} });
         button.addEventListener('keyup', event => { if (event.key===' ' || event.key==='Enter') {event.preventDefault();send(button,false);} });
       });
       root.querySelector('.sandbox-run')!.addEventListener('click', release);
+      // A call, a notification or another app: nothing stays held behind it.
+      document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+      window.addEventListener('blur', release);
+      window.addEventListener('pagehide', release);
       root.addEventListener('sandbox:memory', ((event: CustomEvent) => {
         const d = event.detail; executed = d.source; executedFiles = d.files ?? {}; update();
         for (const [name,value] of Object.entries({...d.named,...d.words})) {
@@ -109,6 +129,37 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
 </script>
 <style>@layer blocks {
 .meteor-controls {display:flex;flex-wrap:wrap;gap:.5rem}
+/* The game's own page. With a mouse, or on a tablet, one row; on a phone the left thumb
+   steers and the right boosts, with Retry and Title on a row of their own below. */
+.meteor-keys {display:grid;grid-template-columns:auto auto 1fr;grid-template-areas:'steer boost session';gap:.75rem;max-width:704px}
+.meteor-steer {grid-area:steer} .meteor-boost {grid-area:boost}
+.meteor-session {grid-area:session;justify-self:end}
+.meteor-steer, .meteor-boost {flex-wrap:nowrap}
+@media (pointer:coarse) and (max-width:699px) {
+  .meteor-keys {grid-template-columns:1fr 1fr;grid-template-areas:'steer boost' 'session session'}
+  .meteor-session {justify-self:start;margin-top:1.25rem}
+  .meteor-steer > button, .meteor-boost > button {flex:1 1 0;min-width:0;min-height:76px;padding-inline:.25rem;font-size:1.05rem}
+  .meteor-steer > button {white-space:nowrap}
+}
+/* A phone on its side: the screen in the middle, a thumb either side of it, and Retry and Title
+   in the top corner, away from both. */
+@media (orientation:landscape) and (max-height:560px) {
+  .meteor-experiment :global(.sandbox[data-play]) {
+    display:grid;column-gap:.75rem;row-gap:.75rem;
+    grid-template-columns:minmax(0,1fr) min(calc((100dvh - 6rem) * 352 / 296), 60vw) minmax(0,1fr);
+    grid-template-areas:'play play play' 'session screen boost' 'steer screen boost' 'tools tools tools';
+    grid-template-rows:auto auto 1fr auto;
+  }
+  .meteor-experiment :global(.sandbox[data-play] > .game-play) {grid-area:play}
+  .meteor-experiment :global(.sandbox[data-play] > .sandbox-machine) {grid-area:screen}
+  .meteor-experiment :global(.sandbox[data-play] > .game-tools) {grid-area:tools}
+  .meteor-keys {display:contents}
+  .meteor-steer {align-self:end}
+  .meteor-boost {align-self:end}
+  .meteor-session {align-self:start;justify-self:start;margin-top:0}
+  .meteor-session > button {min-height:44px}
+  .meteor-steer > button, .meteor-boost > button {min-height:96px}
+}
 button {touch-action:none}
 button:disabled {opacity:.55;cursor:default}
 button:focus-visible {outline:2px solid var(--h-spot);outline-offset:3px}
