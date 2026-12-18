@@ -50,3 +50,83 @@ export function inspect(dx: number, dy: number) {
 export function pixelPath(points: readonly Point[]) {
   return points.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join('');
 }
+
+/* What each rule's verdict rests on, to draw on the picture: where the two
+   areas meet, or the shortest way across the gap between them. */
+export type Gap = { from: Point; to: Point; across: number; down: number };
+export type Reason = { meet: Bounds | null; gap: Gap | null };
+
+const moved = (b: Bounds, dx: number, dy: number): Bounds => ({ left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy });
+
+/** The rectangle two boxes share, or null. Edges are inclusive, as pixels are. */
+export function overlap(a: Bounds, b: Bounds): Bounds | null {
+  const meet = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  return meet.left <= meet.right && meet.top <= meet.bottom ? meet : null;
+}
+
+/**
+ * The empty pixels between two boxes that don't overlap, and a line across them
+ * from edge to edge. Boxes that touch get the edge they share instead.
+ */
+export function gap(a: Bounds, b: Bounds): Gap {
+  // One axis: the facing edges and the pixels between them, or the stretch both cover.
+  const axis = (lowA: number, highA: number, lowB: number, highB: number) => {
+    if (highA < lowB) return { from: highA + 1, to: lowB, apart: lowB - highA - 1, shared: null };
+    if (highB < lowA) return { from: lowA, to: highB + 1, apart: lowA - highB - 1, shared: null };
+    const [low, high] = [Math.max(lowA, lowB), Math.min(highA, highB) + 1];
+    return { from: (low + high) / 2, to: (low + high) / 2, apart: 0, shared: [low, high] as const };
+  };
+  const x = axis(a.left, a.right, b.left, b.right);
+  const y = axis(a.top, a.bottom, b.top, b.bottom);
+  if (!x.apart && !y.apart) {
+    if (x.shared && !y.shared) return { from: [x.shared[0], y.from], to: [x.shared[1], y.from], across: 0, down: 0 };
+    if (y.shared && !x.shared) return { from: [x.from, y.shared[0]], to: [x.from, y.shared[1]], across: 0, down: 0 };
+  }
+  return { from: [x.from, y.from], to: [x.to, y.to], across: x.apart, down: y.apart };
+}
+
+/** The ship's and rock's nearest pixels, centre to centre, and how many empty pixels lie between them. */
+export function nearest(dx: number, dy: number): Gap {
+  let best: Gap | null = null, bestDistance = Infinity;
+  for (const [sx, sy] of ship) for (const [rx, ry] of rock) {
+    const [x, y] = [rx + dx, ry + dy];
+    const distance = (x - sx) ** 2 + (y - sy) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = { from: [sx + .5, sy + .5], to: [x + .5, y + .5], across: Math.max(0, Math.abs(x - sx) - 1), down: Math.max(0, Math.abs(y - sy) - 1) };
+    }
+  }
+  return best!;
+}
+
+/** For each rule, where its two areas meet, or the gap it found between them. */
+export function reasons(dx: number, dy: number): Record<'box' | 'game' | 'pixels', Reason> {
+  const pair = (a: Bounds, b: Bounds): Reason => {
+    const rockAt = moved(b, dx, dy);
+    const meet = overlap(a, rockAt);
+    return { meet, gap: meet ? null : gap(a, rockAt) };
+  };
+  const shared = inspect(dx, dy).shared.length > 0;
+  return { box: pair(shipBox, rockBox), game: pair(gameShipBox, gameRockBox), pixels: { meet: null, gap: shared ? null : nearest(dx, dy) } };
+}
+
+/** One sentence on why a rule said what it did. */
+export function because(rule: 'box' | 'game' | 'pixels', dx: number, dy: number): string {
+  const { meet, gap: apart } = reasons(dx, dy)[rule];
+  const what = { box: 'The boxes', game: 'The smaller boxes', pixels: 'The nearest' }[rule];
+  const plural = (n: number) => `${n} pixel${n === 1 ? '' : 's'}`;
+  const distance = (g: Gap) => {
+    if (!g.across && !g.down) return rule === 'pixels' ? 'No pixel is shared, though two touch.' : `${what} touch, but don’t overlap.`;
+    const by = g.across && g.down ? `${plural(g.across)} across and ${g.down} down` : plural(g.across || g.down);
+    return `${rule === 'pixels' ? 'No pixel is shared. ' : ''}${what} miss by ${by}.`;
+  };
+  if (rule === 'pixels') {
+    const count = inspect(dx, dy).shared.length;
+    return count ? `${count === 1 ? 'One pixel belongs' : `${count} pixels belong`} to both.` : distance(apart!);
+  }
+  if (meet) {
+    const [w, h] = [meet.right - meet.left + 1, meet.bottom - meet.top + 1];
+    return `${what} overlap by ${w} × ${h} pixel${w * h === 1 ? '' : 's'}.`;
+  }
+  return distance(apart!);
+}

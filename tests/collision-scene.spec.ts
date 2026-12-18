@@ -36,7 +36,7 @@ test('the rock can be dragged clear of the ship, and nudged by key and by button
 
   await scene.locator('[data-next]').click();
   await expect(rock).toHaveAttribute('transform', 'translate(11 -7)');
-  await scene.locator('svg').focus();
+  await scene.locator('svg.scene').focus();
   await page.keyboard.press('ArrowRight');
   await expect(rock).toHaveAttribute('transform', 'translate(12 -7)');
   await scene.getByRole('button', { name: 'Down' }).click();
@@ -55,4 +55,35 @@ test('choosing a rule draws that rule alone, and choosing it again clears it', a
     await button.click();
     await expect(scene.locator('[data-draws][visibility=visible]')).toHaveCount(0);
   }
+});
+
+test('each verdict explains itself on the picture, and switching rules leaves the rock where it is', async ({ page }) => {
+  const scene = await open(page);
+  const reason = scene.locator('[data-reason]');
+  const rock = scene.locator('[data-rock]');
+  const size = (part: string) => scene.locator(part).evaluate((element) => {
+    const box = (element as SVGGraphicsElement).getBBox();
+    return box.width + box.height;
+  });
+  await scene.locator('[data-rule=box]').click();
+  await expect(reason).toHaveText('The boxes overlap by 9 × 4 pixels.');
+  expect(await size('[data-draws=box] [data-meet]')).toBeGreaterThan(0);
+  await expect(scene.locator('[data-result]')).toHaveText('Bounding boxes: Hit. The boxes overlap by 9 × 4 pixels.');
+
+  await scene.locator('[data-rule=game]').click();
+  await expect(rock).toHaveAttribute('transform', 'translate(11 -7)');
+  await expect(reason).toHaveText('The smaller boxes touch, but don’t overlap.');
+  expect(await size('[data-draws=game] [data-meet]')).toBe(0);
+  expect(await size('[data-draws=game] [data-gap]')).toBeGreaterThan(0);
+
+  await scene.locator('[data-rule=pixels]').click();
+  await expect(reason).toHaveText('One pixel belongs to both.');
+  await scene.locator('svg.scene').focus();
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp');
+  await expect(reason).toHaveText(/^No pixel is shared\. The nearest miss by \d+ pixels?( across and \d+ down)?\.$/);
+  expect(await size('[data-draws=pixels] [data-gap]')).toBeGreaterThan(0);
+  await expect(scene.locator('[data-result]')).toContainText('Shared pixels: Miss. No pixel is shared.');
+
+  await scene.locator('[data-rule=pixels]').click();
+  await expect(reason).toBeEmpty();
 });
