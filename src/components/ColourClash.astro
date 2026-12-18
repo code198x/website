@@ -1,9 +1,11 @@
 ---
 /**
- * A ghost and a brick wall on the Spectrum's grid. The reader drags the ghost,
- * or moves it a pixel at a time, and the squares that would need three
- * colours are outlined as they change. Without JavaScript, two still pictures
- * show both outcomes.
+ * A ghost and a brick wall on the Spectrum's grid. The ghost starts one pixel
+ * short of the wall, and the reader predicts what its next step does before
+ * seeing it, then chooses which colour wins. After that, or straight away,
+ * they drag the ghost or move it a pixel at a time, and the squares that would
+ * need three colours are outlined as they change. Without JavaScript, two
+ * still pictures show both outcomes.
  */
 import { CELL, columns, picture, rows, start } from '../lib/colour-clash';
 import { pixelPath } from '../lib/meteor-storm-collision';
@@ -21,6 +23,19 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
     {/* A wider target than the ghost itself, for a finger. */}
     <rect class="grip" data-ghost x="-4" y="-4" width="24" height="24" transform={`translate(${x} ${y})`} />
   </svg>
+  <div class="predict" data-predict hidden>
+    <p class="ask" id="clash-ask">The ghost is one pixel from the wall. What happens when it takes one more step?</p>
+    <div class="guesses" role="group" aria-labelledby="clash-ask">
+      <button type="button" class="control" data-guess="nothing">Nothing yet. It hasn't covered a brick.</button>
+      <button type="button" class="control" data-guess="pixels">Only the pixels it covers change.</button>
+      <button type="button" class="control" data-guess="squares">Whole squares change colour, bricks and all.</button>
+    </div>
+    <button type="button" class="skip" data-skip>Skip, and move the ghost myself</button>
+  </div>
+  <div class="compare" data-compare tabindex="-1" hidden>
+    <p><strong>You said:</strong> <span data-said></span></p>
+    <p data-verdict></p>
+  </div>
   <div class="controls" data-controls hidden>
     <div class="nudges" role="group" aria-label="Move the ghost one pixel">
       <button type="button" class="control" data-move="-1,0" aria-label="Left">←</button>
@@ -28,10 +43,10 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
       <button type="button" class="control" data-move="0,1" aria-label="Down">↓</button>
       <button type="button" class="control" data-move="1,0" aria-label="Right">→</button>
     </div>
-    <div class="winners" role="group" aria-label="In a clash, keep">
-      <span aria-hidden="true">In a clash, keep</span>
-      <button type="button" class="control" data-winner="white" aria-pressed="true">white</button>
-      <button type="button" class="control" data-winner="red" aria-pressed="false">red</button>
+    <div class="winners" role="group" aria-labelledby="clash-winner">
+      <span id="clash-winner">Where they clash, which wins?</span>
+      <button type="button" class="control" data-winner="white" aria-pressed="true">The ghost</button>
+      <button type="button" class="control" data-winner="red" aria-pressed="false">The wall</button>
     </div>
   </div>
   <p class="result" data-result aria-live="polite" aria-atomic="true" hidden></p>
@@ -55,9 +70,20 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
   .clash[data-ready] .grip { cursor: grab; touch-action: none; }
   .clash[data-dragging] .grip { cursor: grabbing; }
   .controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .6rem; }
-  .controls[hidden] { display: none; }
+  .controls[hidden], .predict[hidden], .compare[hidden] { display: none; }
+  .predict { margin-top: .6rem; }
+  .ask { margin: 0 0 .5rem; font-weight: 600; }
+  .guesses { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
+  .guesses .control { min-height: 44px; text-align: left; }
+  .skip { min-height: 44px; margin-top: .25rem; padding: 0; border: 0; background: none; color: var(--h-spot-ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .compare { margin-top: .6rem; padding-left: .75rem; border-left: 3px solid var(--h-spot-ink); }
+  .compare:focus { outline: none; }
+  .compare:focus-visible { outline: 2px solid var(--h-spot-ink); outline-offset: 3px; }
+  .compare p { margin: 0; }
+  .compare p + p { margin-top: .25rem; }
   .nudges, .winners { display: flex; flex-wrap: wrap; gap: .4rem; }
   .winners { align-items: center; }
+  .winners > span { flex-basis: 100%; }
   .controls .control { min-width: 44px; min-height: 44px; }
   /* One font for all four arrows; the interface face has only two of them. */
   .nudges .control { font-family: system-ui, sans-serif; }
@@ -80,6 +106,8 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
       const controls = this.querySelector<HTMLElement>('[data-controls]')!;
       const result = this.querySelector<HTMLElement>('[data-result]')!;
       const winners = [...this.querySelectorAll<HTMLButtonElement>('[data-winner]')];
+      const predict = this.querySelector<HTMLElement>('[data-predict]')!;
+      const compare = this.querySelector<HTMLElement>('[data-compare]')!;
       let [x, y]: [number, number] = [...start];
       let winner: Winner = 'white';
 
@@ -98,12 +126,38 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
         // Only when it changes, so a drag doesn't repeat itself to a screen reader.
         if (result.textContent !== words) result.textContent = words;
       };
+      // Until the reader predicts or skips, the scene asks; afterwards it is theirs to explore.
+      const explore = () => {
+        if (predict.hidden) return;
+        predict.hidden = true;
+        controls.hidden = result.hidden = false;
+        delete this.dataset.asking;
+      };
       const place = (toX: number, toY: number) => {
+        explore();
         x = clamp(toX, limits.x);
         y = clamp(toY, limits.y);
         draw();
       };
-
+      const VERDICT: Record<string, string> = {
+        nothing: 'Not quite. The ghost only had to reach the square the bricks are in, not cover a brick.',
+        pixels: 'Not quite. Whole squares changed, even bricks the ghost isn’t touching.',
+        squares: 'Yes. Every pixel in a square shares its two colours.',
+      };
+      predict.addEventListener('click', (event) => {
+        const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+        if (!button) return;
+        if (button.dataset.guess) {
+          this.querySelector('[data-said]')!.textContent = button.textContent;
+          this.querySelector('[data-verdict]')!.textContent = `${VERDICT[button.dataset.guess]} Now choose which wins in those squares. Spectrum games chose both ways.`;
+          compare.hidden = false;
+          place(x + 1, y);
+          compare.focus();
+        } else {
+          explore();
+          scene.focus();
+        }
+      });
       controls.addEventListener('click', (event) => {
         const button = (event.target as HTMLElement).closest<HTMLElement>('button');
         if (button?.dataset.move) {
@@ -143,7 +197,8 @@ const grid = [...Array.from({ length: columns - 1 }, (_, i) => `M${(i + 1) * CEL
       ghost.addEventListener('pointerup', drop);
       ghost.addEventListener('pointercancel', drop);
 
-      controls.hidden = result.hidden = false;
+      predict.hidden = false;
+      this.dataset.asking = '';
       scene.tabIndex = 0;
       scene.setAttribute('role', 'application');
       scene.setAttribute('aria-label', 'A ghost and a brick wall. Move the ghost with the arrow keys.');
