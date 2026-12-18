@@ -3,6 +3,7 @@
  * worker is replaced.
  */
 import BasicTapeWorker from './basic-tape-worker.ts?worker';
+import { nameTheLine } from './listing-row';
 import { workerJobs } from './worker-jobs';
 
 type Job = { source: string; name: string };
@@ -19,7 +20,12 @@ const send = workerJobs<Job, BasicTapeReply>({
 
 /** The tape `basicTape` makes from `source`. Rejects with the reason if it cannot. */
 export async function basicTapeInWorker(source: string, name: string): Promise<Uint8Array> {
-  const reply = await send({ source, name });
+  let reply: BasicTapeReply;
+  try {
+    reply = await send({ source, name });
+  } catch (problem) {
+    throw new Error(nameTheLine(problem instanceof Error ? problem.message : String(problem), source));
+  }
   if (!('bytes' in reply)) throw new Error('the listing could not be turned into a tape.');
   return reply.bytes;
 }
