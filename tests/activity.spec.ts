@@ -233,7 +233,7 @@ test('a running game shows its whole screen, its keys and the sound switch, and 
     await page.goto(address);
     await page.locator('.game-play-button').click();
     await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
-    for(const part of ['.game-play-button','.sandbox-sound','.sandbox-screen','.meteor-controls'])
+    for(const part of ['.game-play-button','.sandbox-sound','.sandbox-screen','.meteor-keys'])
       await expect(page.locator(part)).toBeInViewport({ratio:1});
     const before=await page.evaluate(()=>scrollY);
     await page.keyboard.press('Space',{delay:150});
@@ -245,5 +245,46 @@ test('a running game shows its whole screen, its keys and the sound switch, and 
   await page.goto('/play/');
   await page.locator('.game-play-button').click();
   await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
-  for(const part of ['.sandbox-screen','.meteor-controls'])await expect(page.locator(part)).toBeInViewport({ratio:1});
+  for(const part of ['.sandbox-screen','.meteor-keys'])await expect(page.locator(part)).toBeInViewport({ratio:1});
+});
+
+test('two thumbs hold steering and boost together, and nothing stays held when the page goes away',async({page,isMobile})=>{
+  test.skip(!isMobile,'needs a touch screen');
+  await page.goto('/play/meteor-storm/');
+  await page.locator('.game-play-button').tap();
+  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+  const centre=async(key:string)=>{const box=(await page.locator(`[data-key="${key}"]`).boundingBox())!;return {x:box.x+box.width/2,y:box.y+box.height/2};};
+  const [left,boost]=[await centre('KeyO'),await centre('Space')];
+  const held=()=>page.locator('[data-key][data-held="true"]').evaluateAll(buttons=>buttons.map(b=>(b as HTMLElement).dataset.key));
+  const cdp=await page.context().newCDPSession(page);
+  const touch=(type:string,points:{x:number;y:number;id:number}[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+  await touch('touchStart',[{...left,id:1}]);
+  await touch('touchStart',[{...left,id:1},{...boost,id:2}]);
+  await expect.poll(held).toEqual(['KeyO','Space']);
+  // Lifting one finger lets go of its key only.
+  await touch('touchEnd',[{...boost,id:2}]);
+  await expect.poll(held).toEqual(['KeyO']);
+  await touch('touchEnd',[]);
+  await expect.poll(held).toEqual([]);
+  // Retry and Title are on a row of their own, below the thumbs.
+  const [steer,session]=[await page.locator('.meteor-steer').boundingBox(),await page.locator('.meteor-session').boundingBox()];
+  expect(session!.y).toBeGreaterThan(steer!.y+steer!.height+16);
+  await touch('touchStart',[{...left,id:3}]);
+  await expect.poll(held).toEqual(['KeyO']);
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
+  await expect.poll(held).toEqual([]);
+  await touch('touchEnd',[]);
+});
+
+test('on a phone turned on its side, the screen sits between the thumbs',async({page,isMobile})=>{
+  test.skip(!isMobile,'needs a touch screen');
+  await page.setViewportSize({width:851,height:393});
+  await page.goto('/play/meteor-storm/');
+  await page.locator('.game-play-button').tap();
+  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
+  for(const part of ['.game-play-button','.sandbox-screen','.meteor-steer','.meteor-boost','.meteor-session'])
+    await expect(page.locator(part)).toBeInViewport({ratio:1});
+  const [screen,steer,boost]=await Promise.all(['.sandbox-screen','.meteor-steer','.meteor-boost'].map(part=>page.locator(part).boundingBox()));
+  expect(steer!.x+steer!.width).toBeLessThan(screen!.x);
+  expect(boost!.x).toBeGreaterThan(screen!.x+screen!.width);
 });
