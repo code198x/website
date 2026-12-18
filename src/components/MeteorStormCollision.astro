@@ -28,15 +28,22 @@ const rules = [
         <rect class="grip" x={rockBox.left - 4} y={rockBox.top - 4} width={rockBox.right - rockBox.left + 9} height={rockBox.bottom - rockBox.top + 9} />
         <path d={pixelPath(rock)} />
       </g>
-      <g class="boxes" data-draws="box" visibility="hidden">
-        <rect {...rect(shipBox)} />
-        <g data-with-rock><rect {...rect(rockBox)} /></g>
+      {/* Each rule draws what it compares, then marks in yellow where the two meet, or the gap between them. */}
+      <g data-draws="box" visibility="hidden">
+        <g class="boxes"><rect {...rect(shipBox)} /><g data-with-rock><rect {...rect(rockBox)} /></g></g>
+        <rect class="meet" data-meet />
+        <line class="gap" data-gap />
       </g>
-      <g class="boxes" data-draws="game" visibility="hidden">
-        <rect {...rect(gameShipBox)} />
-        <g data-with-rock><rect {...rect(gameRockBox)} /></g>
+      <g data-draws="game" visibility="hidden">
+        <g class="boxes"><rect {...rect(gameShipBox)} /><g data-with-rock><rect {...rect(gameRockBox)} /></g></g>
+        <rect class="meet" data-meet />
+        <line class="gap" data-gap />
       </g>
-      <path class="shared" data-draws="pixels" visibility="hidden" />
+      <g data-draws="pixels" visibility="hidden">
+        <path class="near" data-near />
+        <path class="shared" data-shared />
+        <line class="gap" data-gap />
+      </g>
     </svg>
     <div class="moves" data-controls hidden>
       <button type="button" class="control" data-next>Next</button>
@@ -52,6 +59,14 @@ const rules = [
       {rules.map(({ id, name, what, hit }) => (
         <li>
           <button type="button" class="rule" data-rule={id} aria-pressed="false" disabled>
+            {/* What the rule draws, small: the rock, and the area it compares in cyan. */}
+            <svg class="key" viewBox="0 0 28 20" aria-hidden="true">
+              <rect class="key-ground" width="28" height="20" />
+              <circle class="key-rock" cx="14" cy="10" r="6" />
+              {id === 'box' && <rect class="key-area" x="8" y="4" width="12" height="12" />}
+              {id === 'game' && <rect class="key-area" x="10" y="7" width="8" height="6" />}
+              {id === 'pixels' && <rect class="key-pixel" x="19" y="8" width="2" height="2" />}
+            </svg>
             <span class="rule-name">{name}</span>
             <span class="verdict" data-verdict={hit ? 'hit' : 'miss'}>{hit ? 'Hit' : 'Miss'}</span>
             <span class="rule-what">{what}</span>
@@ -59,7 +74,7 @@ const rules = [
         </li>
       ))}
     </ul>
-    <p class="hint" data-hint hidden><span>Drag the rock, or choose a rule to draw it on the picture.</span><span class="chosen"></span></p>
+    <p class="hint" data-hint hidden><span>Drag the rock, or choose a rule to draw it on the picture.</span><span class="chosen"></span><span class="reason" data-reason></span></p>
     <p class="spoken" data-result aria-live="polite" aria-atomic="true"></p>
   </div>
 </meteor-storm-collision>
@@ -80,6 +95,7 @@ const rules = [
     .collision[data-ready] .rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .collision[data-ready] .rules li { display: grid; }
     .collision[data-ready] .rule { grid-template-columns: 1fr; align-content: space-between; justify-items: start; padding: .5rem; }
+    .collision[data-ready] .rule .key { width: 21px; height: 15px; }
     .collision[data-ready] .rule .rule-name { font-size: 1rem; line-height: 1.2; }
     /* The words for the chosen rule go underneath instead, where there's room. */
     .collision[data-ready] .rule .rule-what, .hint:has(.chosen:not(:empty)) > :first-child { display: none; }
@@ -94,12 +110,15 @@ const rules = [
   .collision[data-ready] .rock { cursor: grab; touch-action: none; }
   .collision[data-dragging] .rock { cursor: grabbing; }
   .boxes { fill: rgb(0 255 255 / 0.3); stroke: #0ff; stroke-width: .35; pointer-events: none; }
+  .meet { fill: #ff0; pointer-events: none; }
+  .gap { stroke: #ff0; stroke-width: .5; stroke-dasharray: .8 .5; pointer-events: none; }
+  .near { fill: none; stroke: #ff0; stroke-width: .3; pointer-events: none; }
   .shared { fill: #ff0; stroke: #ff0; stroke-width: .35; pointer-events: none; }
 
   .rules { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--h-line); }
   .rules li { margin: 0; padding: 0; border-bottom: 1px solid var(--h-line); }
   .rule {
-    display: grid; grid-template-columns: 1fr auto; gap: .15rem .75rem; align-items: center;
+    display: grid; grid-template-columns: auto 1fr auto; gap: .15rem .75rem; align-items: center;
     width: 100%; min-height: 44px; padding: .7rem .6rem; border: 0; border-radius: 0; border-left: 4px solid transparent;
     background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
@@ -110,10 +129,18 @@ const rules = [
   /* Sizes are set on the text itself, so a page's prose styles leave it alone. */
   .rule .rule-name { color: var(--h-ink); font-weight: 700; font-size: 1.125rem; line-height: 1.4; }
   .rule .rule-what { grid-column: 1 / -1; color: var(--h-ink-body); font-size: 1rem; line-height: 1.4; }
+  .key { width: 28px; height: 20px; flex: none; }
+  .key-ground { fill: #000; }
+  .key-rock { fill: #f00; }
+  .key-area { fill: rgb(0 255 255 / 0.3); stroke: #0ff; stroke-width: 1; }
+  .key-pixel { fill: #ff0; }
   .rule .verdict { font-size: 1rem; line-height: 1.4; min-width: 3.6rem; padding: .15rem .5rem; border: 2px solid var(--h-ink); font-weight: 700; text-align: center; }
   .rule .verdict[data-verdict="hit"] { background: var(--h-ink); color: var(--h-page); }
 
   .collision .hint { margin: .6rem 0; font-size: 1rem; line-height: 1.4; }
+  .hint .reason { display: block; font-weight: 700; }
+  .hint .reason:empty { display: none; }
+  .hint:has(.reason:not(:empty)) > :first-child { display: none; }
   .moves[hidden] { display: none; }
   .moves, .nudges { display: flex; flex-wrap: wrap; gap: .4rem; }
   .moves { gap: .4rem 1rem; }
@@ -124,12 +151,12 @@ const rules = [
 </style>
 
 <script>
-  import { inspect, limits, pixelPath, walk } from '../lib/meteor-storm-collision';
+  import { because, inspect, limits, pixelPath, reasons, walk } from '../lib/meteor-storm-collision';
 
   class MeteorStormCollision extends HTMLElement {
     connectedCallback() {
       if ('ready' in this.dataset) return;
-      const scene = this.querySelector<SVGSVGElement>('svg')!;
+      const scene = this.querySelector<SVGSVGElement>('svg.scene')!;
       const rock = this.querySelector<SVGGElement>('[data-rock]')!;
       const controls = this.querySelector<HTMLElement>('[data-controls]')!;
       const next = this.querySelector<HTMLButtonElement>('[data-next]')!;
@@ -146,7 +173,21 @@ const rules = [
         const hits: Record<string, boolean> = { box, game, pixels: shared.length > 0 };
         for (const part of this.querySelectorAll('[data-rock], [data-with-rock]')) part.setAttribute('transform', `translate(${x} ${y})`);
         for (const part of this.querySelectorAll<SVGElement>('[data-draws]')) part.setAttribute('visibility', part.dataset.draws === shown ? 'visible' : 'hidden');
-        this.querySelector('.shared')!.setAttribute('d', pixelPath(shared));
+        this.querySelector('[data-shared]')!.setAttribute('d', pixelPath(shared));
+        const why = reasons(x, y);
+        for (const [rule, { meet, gap }] of Object.entries(why)) {
+          const group = this.querySelector(`[data-draws="${rule}"]`)!;
+          const box = group.querySelector('[data-meet]');
+          if (box) for (const [name, value] of Object.entries(meet ? { x: meet.left, y: meet.top, width: meet.right - meet.left + 1, height: meet.bottom - meet.top + 1 } : { x: 0, y: 0, width: 0, height: 0 })) box.setAttribute(name, String(value));
+          const line = group.querySelector('[data-gap]')!;
+          const [[x1, y1], [x2, y2]] = gap ? [gap.from, gap.to] : [[0, 0], [0, 0]];
+          for (const [name, value] of Object.entries({ x1, y1, x2, y2 })) line.setAttribute(name, String(value));
+          // The two nearest pixels, outlined, when none is shared.
+          if (rule === 'pixels') this.querySelector('[data-near]')!.setAttribute('d', gap ? pixelPath([gap.from, gap.to].map(([px, py]) => [px - .5, py - .5] as const)) : '');
+        }
+        const reason = shown ? because(shown as 'box' | 'game' | 'pixels', x, y) : '';
+        const reasonSpan = hint.querySelector('[data-reason]')!;
+        if (reasonSpan.textContent !== reason) reasonSpan.textContent = reason;
         for (const rule of rules) {
           const hit = hits[rule.dataset.rule!];
           const verdict = rule.querySelector<HTMLElement>('.verdict')!;
@@ -160,7 +201,8 @@ const rules = [
       };
       const say = () => {
         const words = rules.map((rule) => `${rule.querySelector('.rule-name')!.textContent}: ${rule.querySelector('.verdict')!.textContent}`);
-        spoken.textContent = `${words.join('. ')}.`;
+        const reason = hint.querySelector('[data-reason]')!.textContent;
+        spoken.textContent = `${words.join('. ')}.${reason ? ` ${reason}` : ''}`;
       };
       const place = (toX: number, toY: number, aloud = true) => {
         x = clamp(toX, limits.x);
@@ -185,6 +227,9 @@ const rules = [
         rule.addEventListener('click', () => {
           shown = shown === rule.dataset.rule ? '' : rule.dataset.rule!;
           draw();
+          // Choosing a rule says why it decided, the same words as under the rules.
+          const reason = hint.querySelector('[data-reason]')!.textContent;
+          if (reason) spoken.textContent = `${rule.querySelector('.rule-name')!.textContent}: ${rule.querySelector('.verdict')!.textContent}. ${reason}`;
         });
       }
       scene.addEventListener('keydown', (event) => {
