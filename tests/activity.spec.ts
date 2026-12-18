@@ -54,9 +54,9 @@ test('Play and the homepage lead with a game that runs without extra files',asyn
   await page.goto('/play/');
   await expect(page.locator('.opening').getByRole('button',{name:'Play',exact:true})).toHaveCount(1);
   const cards=page.locator('.games a');
-  await expect(cards.filter({hasText:'Needs your own'})).toHaveCount(2);
+  await expect(cards.filter({hasText:'Bring your own ROM'})).toHaveCount(2);
   // Games that need the visitor's ROM files come after those that don't.
-  expect((await cards.allTextContents()).map(text=>text.includes('Needs your own'))).toEqual([false,false,true,true]);
+  expect((await cards.allTextContents()).map(text=>text.includes('Bring your own ROM'))).toEqual([false,false,true,true]);
   for(const game of ['safe-cracker','flock']) {
     await page.goto('/play/'+game+'/');
     await expect(page.locator('.needs a')).toHaveAttribute('href','/setup/roms/');
