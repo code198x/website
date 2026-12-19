@@ -257,7 +257,7 @@ test('two thumbs hold steering and boost together, and nothing stays held when t
   const [left,boost]=[await centre('KeyO'),await centre('Space')];
   const held=()=>page.locator('[data-key][data-held="true"]').evaluateAll(buttons=>buttons.map(b=>(b as HTMLElement).dataset.key));
   const cdp=await page.context().newCDPSession(page);
-  const touch=(type:string,points:{x:number;y:number;id:number}[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+  const touch=(type:'touchStart'|'touchMove'|'touchEnd'|'touchCancel',points:{x:number;y:number;id:number}[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:points});
   await touch('touchStart',[{...left,id:1}]);
   await touch('touchStart',[{...left,id:1},{...boost,id:2}]);
   await expect.poll(held).toEqual(['KeyO','Space']);
