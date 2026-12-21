@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { load } from 'js-yaml';
-import catalog from '../../public/emulators/catalog.json';
+import { playerSelection } from './player-selection';
 import { pngSize } from './pixel-frame';
 
 export type PosterKind = 'game' | 'boot' | 'demo';
@@ -47,9 +47,9 @@ export function posterFor(familyId: string, machineName: string): Poster | null 
  * no poster file yet.
  */
 export function stageWidth(system: string, machineName: string): number | null {
-  const entry = catalog.find((e) => e.id === system || e.aliases.includes(system));
+  const { entry } = playerSelection(system);
   if (!entry) return null;
-  const poster = posterFor(entry.id, machineName);
+  const poster = posterFor(system === 'tandy-coco' ? system : entry.id, machineName);
   if (!poster) return FALLBACK_STAGE_WIDTH;
   const { width } = pngSize(new Uint8Array(readFileSync(path.join('public', poster.src))));
   return width * poster.ceiling;
