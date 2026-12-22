@@ -70,7 +70,12 @@ export async function highlightAssemblyEditor(source: HTMLTextAreaElement, langu
     mirror.replaceChildren(fragment);
     syncScroll();
   };
-  source.addEventListener('input', refresh);
+  // Inserting text of many lines can send an input event for each line, and
+  // recolouring takes the whole listing, so do it once before the next paint.
+  let queued = 0;
+  source.addEventListener('input', () => {
+    queued ||= requestAnimationFrame(() => { queued = 0; refresh(); });
+  });
   source.addEventListener('scroll', syncScroll);
   refresh();
 }
