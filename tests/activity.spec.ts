@@ -189,21 +189,54 @@ test('a C64 game with no disk does not ask for the disk drive ROM',async({page})
   await expect(player.locator('#boot')).toBeInViewport();
 });
 
-test('Play runs the published game while a saved draft waits',async({page})=>{
-  await page.goto('/play/meteor-storm/');
-  await expect(page.locator('.game-play-button')).toBeEnabled();
-  await page.locator('.game-tools > summary').click();
-  await page.locator('.sandbox-source').evaluate((editor:HTMLTextAreaElement)=>{
-    editor.value='; mine\n'+editor.value;
-    editor.dispatchEvent(new Event('input',{bubbles:true}));
+for (const route of ['/play/', '/play/meteor-storm/']) {
+  test(`Meteor Storm on ${route} can retry and explore without losing a saved draft`,async({page})=>{
+    await page.goto(route);
+    const play = page.locator('.game-play-button');
+    const source = page.locator('.sandbox-source');
+    const tools = page.locator('.game-tools > summary');
+    const explore = page.getByRole('link',{name:'Was that really a hit?'});
+    await expect(play).toBeEnabled();
+    await expect(explore).toBeVisible();
+    await tools.click();
+    await expect(source).toBeEditable();
+    const draft = await source.evaluate((editor: HTMLTextAreaElement) => {
+      editor.value = '; mine\n' + editor.value;
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      return editor.value;
+    });
+    await expect(page.locator('.sandbox-draft-status')).toContainText('Draft saved');
+
+    await explore.focus();
+    await expect(explore).toBeFocused();
+    await explore.press('Enter');
+    await expect(page).toHaveURL('/understand/#meteor-storm-collision');
+    const experiment = page.locator('meteor-storm-collision');
+    await expect(experiment).toHaveAttribute('data-ready','');
+    await experiment.getByRole('button',{name:/Shared pixels/}).click();
+    await expect(experiment.locator('[data-draws=pixels]')).toBeVisible();
+    if (route === '/play/') await page.goBack();
+    else await page.getByRole('link',{name:'Play Meteor Storm →',exact:true}).click();
+    await expect(page).toHaveURL(route);
+
+    await play.click();
+    await expect(play).toHaveText('Start again',{timeout:20_000});
+    const screen = page.locator('.sandbox-screen');
+    await screen.evaluate(element => element.setAttribute('data-before-retry',''));
+    const retry = page.getByRole('button',{name:'R · Retry result'});
+    await retry.focus();
+    await page.keyboard.down('Enter');
+    await expect(retry).toHaveAttribute('data-held','true');
+    await page.keyboard.up('Enter');
+    await expect(retry).toHaveAttribute('data-held','false');
+    await expect(screen).toHaveAttribute('data-before-retry','');
+
+    if (!await source.isVisible()) await tools.click();
+    const restore = page.getByRole('button',{name:'Restore draft'});
+    if (await restore.isVisible()) await restore.click();
+    await expect(source).toHaveValue(draft);
   });
-  await expect(page.locator('.sandbox-draft-status')).toContainText('Draft saved');
-  await page.reload();
-  await page.locator('.game-play-button').click();
-  await expect(page.locator('.game-play-button')).toHaveText('Start again',{timeout:20_000});
-  await page.locator('.game-tools > summary').click();
-  await expect(page.getByRole('button',{name:'Restore draft'})).toBeVisible();
-});
+}
 
 test('each opening puts the thing to do before the links away',async({page})=>{
   for(const [route,thing] of [['play','.game-play-button'],['learn','.course-question'],['build','.listing-run'],['understand','meteor-storm-collision']]){
