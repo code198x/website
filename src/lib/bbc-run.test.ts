@@ -47,6 +47,24 @@ describe.skipIf(!bbcRoms)('a BBC BASIC program on the real ROMs', () => {
     expect(text[9].slice(0, 15)).toBe('   Hello, 198x!');
   });
 
+  it('runs a program again on the same machine, with other answers', () => {
+    const source = '10 INPUT n%\n20 IF n%=9 THEN PRINT nothing\n30 PRINT n%*2;" ";RND(1000)';
+    const look = (machine: BbcStageMachine) => machine.moments().map((moment) => [moment.variable('n%'), moment.report()?.message, moment.screenText().findLast((line) => /^ +\d+ \d+/.test(line))?.trim()] as const);
+    const three = seen(source, { answers: ['3'], again: [['4'], ['3']] }, look).reading!;
+    expect(three.map(([n]) => n)).toEqual([3, 4, 3]);
+    expect(three.map(([, , line]) => line?.split(' ')[0])).toEqual(['6', '8', '6']);
+    // The machine isn't restarted, so its random numbers carry on.
+    expect(three[2][2]).not.toBe(three[0][2]);
+    // A run that stops with an error is the last.
+    const stopped = seen(source, { answers: ['9'], again: [['4']] }, look).reading!;
+    expect(stopped.map(([n, message]) => [n, message])).toEqual([[9, 'No such variable']]);
+  });
+
+  it('keeps the machine as each command left it', () => {
+    const { reading } = seen('10 PRINT "ONE"', { commands: ['CLS', 'PRINT "TWO"'] }, (machine) => machine.moments().map((moment) => ['ONE', 'TWO'].map((word) => moment.screenText().some((line) => line.startsWith(word)))));
+    expect(reading).toEqual([[true, false], [false, false], [false, true]]);
+  });
+
   it('still reads the screen once it has scrolled', () => {
     for (const mode of [1, 4, 6, 7]) {
       const { reading } = seen(`10 MODE ${mode}\n20 FOR n%=1 TO 50:PRINT "Line ";n%:NEXT`, { frames: 120 }, (machine) => machine.screenText());

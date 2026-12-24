@@ -224,6 +224,11 @@ export interface BbcStageMachine {
    * started. Two the same, one straight after the other, read as one long note.
    */
   sound(): BbcNote[];
+  /**
+   * The machine as each run left it, then as each command did, the first run
+   * first. Fewer than the check asked for if a run didn't end cleanly.
+   */
+  moments(): BbcStageMachine[];
   /** In a prompt stage, each line typed, up to one the machine never finished. */
   typed(): BbcTyped[];
   /** In a prompt stage, whether the program in memory is the one the stage started with. */
@@ -238,6 +243,11 @@ export interface BbcCheck {
     frames: number;
     /** Answers typed, in order, each time the program asks with INPUT. */
     answers?: string[];
+    /**
+     * More runs after the first, each with its own answers: RUN is typed again
+     * on the same machine, unless the program is still going or stopped with an error.
+     */
+    again?: string[][];
     /** Keys held during the run, for a program that uses INKEY or GET. They act after any answers. */
     keys?: HeldKey[];
     /** Commands typed at the prompt, in order, once the program has finished. */
