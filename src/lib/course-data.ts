@@ -45,6 +45,8 @@ export interface CourseData {
   summary: string;
   /** How the course is checked, in a sentence for its contents page. */
   facts: string;
+  /** The address of a page about getting the machine ready, if the course needs one. */
+  setup?: string;
   outcomes: string[];
   assumes: string;
   feeds: string;
