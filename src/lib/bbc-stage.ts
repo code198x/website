@@ -16,6 +16,8 @@ import BbcMachineWorker from './bbc-machine-worker.ts?worker';
 
 /** How long a key button is held, in milliseconds: long enough for the MOS to see it, short of its repeat. */
 const TAP_MS = 80;
+/** How long the listing is left alone before a change to it goes into the machine: a pause in typing, not a gap between letters. */
+const SETTLE_MS = 700;
 /** Frames drawn between updates of the screen's text. */
 const TEXT_EVERY = 10;
 
@@ -103,6 +105,8 @@ function initialise() {
     const roms = find<HTMLElement>('.basic-stage-roms');
     const tape = root.querySelector<HTMLElement>('.basic-stage-recorder');
     const prompt: { program?: string } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
+    /** The listing and the machine's memory are one program. */
+    const share = 'share' in root.dataset;
     const context = canvas.getContext('2d')!;
 
     let runner: BbcRunner | null = null;
@@ -146,6 +150,44 @@ function initialise() {
       }, { signal });
     }
 
+    /** The listing has a change the machine hasn't had: it can't be stored yet, or the machine is busy. */
+    let ahead = false;
+    let waiting = false;
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    /** The listing is being changed to match the machine. */
+    let following = false;
+
+    /** Puts the listing into the machine's memory. */
+    async function put() {
+      if (!share || !running) return;
+      const asked = runner!;
+      const text = source!.value;
+      const reply = await asked.ask({ do: 'program', source: text }).catch(() => null);
+      if (!reply || asked !== runner || text !== source!.value) return;
+      const refused = 'problem' in reply ? reply.problem : '';
+      waiting = 'placed' in reply && !reply.placed;
+      ahead = waiting || !!refused;
+      error!.hidden = !refused;
+      error!.textContent = refused && `This isn't in the BBC yet. ${refused}`;
+      source!.toggleAttribute('aria-invalid', !!refused);
+    }
+    if (share) {
+      source!.addEventListener('input', () => {
+        if (following) return;
+        ahead = true;
+        clearTimeout(settling);
+        settling = setTimeout(() => void put(), SETTLE_MS);
+      }, { signal });
+    }
+    /** Shows a program changed on the machine, unless the learner is part of the way through changing it here. */
+    function follow(listing: string) {
+      if (ahead) return;
+      following = true;
+      source!.value = listing.trimEnd();
+      source!.dispatchEvent(new Event('input', { bubbles: true }));
+      following = false;
+    }
+
     function stop(reason: unknown) {
       if (!runner) return;
       runner.dispose();
@@ -164,10 +206,12 @@ function initialise() {
         last = now;
         if (asked !== runner) return;
         if ('frame' in reply && reply.frame) {
-          const { pixels, width, height, text, session } = reply.frame;
+          const { pixels, width, height, text, session, listing } = reply.frame;
+          if (listing !== undefined) follow(listing);
+          if (waiting && text !== undefined) void put();
           if (session) {
             showTape(session);
-            const now = describe(session);
+            const now = waiting ? "The BBC is busy, so your change isn't in it yet. Press Escape on its screen." : describe(session);
             if (now !== status.textContent && drawn % TEXT_EVERY === 0) say(now);
           }
           if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
@@ -234,7 +278,7 @@ function initialise() {
       running = false;
       try {
         runner ??= new BbcRunner();
-        const reply = await runner.ask({ do: 'start', roms: own, source: source?.value ?? '', prompt });
+        const reply = await runner.ask({ do: 'start', roms: own, source: source?.value ?? '', prompt, share });
         if (signal.aborted) return;
         if ('problem' in reply) {
           if (!error || !source) throw new Error(reply.problem);
@@ -247,7 +291,8 @@ function initialise() {
         running = true;
         carryOn();
         drawn = 0;
-        if (!prompt) say('Running your listing. Select the screen to type into it.');
+        if (share) void put();
+        else if (!prompt) say('Running your listing. Select the screen to type into it.');
       } catch (reason) {
         stop(reason);
       } finally {
@@ -265,7 +310,8 @@ function initialise() {
     source?.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
-        run.click();
+        // Here a run is the learner's to type, so this is only the check.
+        (share ? root.closest('.course-stage')!.querySelector<HTMLButtonElement>('.course-stage-check')! : run).click();
       }
     }, { signal });
 

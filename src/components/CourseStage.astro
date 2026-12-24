@@ -60,6 +60,8 @@ const definition = checks[`../courses/${check}/check.ts`]?.default;
 const bbc = !!definition && 'kind' in definition && definition.kind === 'bbc-basic';
 /** A BBC Micro the learner types into, with no listing. The answer is a script: lines to type, and buttons in brackets. */
 const live = bbc && !!(definition as BbcCheck).run.prompt;
+/** The listing and the BBC's memory are one program, so there is nothing to run before a check. */
+const share = bbc && !!(definition as BbcCheck).run.share;
 const steps = live ? reference.split('\n').map((step) => step.trim()).filter(Boolean) : [];
 const sound = !!definition && 'listen' in definition.run && !!definition.run.listen;
 /** The keys the check holds are the ones the learner's program is about. */
@@ -67,17 +69,17 @@ const keys = [...new Set(definition && !bbc && 'keys' in definition.run ? defini
 const files = (definition && 'files' in definition && definition.files) || {};
 ---
 
-<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-machine={bbc ? 'acorn-bbc-micro' : undefined} data-next={next} data-mark={mark} data-live={live ? '' : undefined}>
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-machine={bbc ? 'acorn-bbc-micro' : undefined} data-next={next} data-mark={mark} data-live={live ? '' : undefined} data-share={share ? '' : undefined}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
   {bbc
-    ? <BbcBasicStage name={stage} source={start} prompt={definition.run.prompt} />
+    ? <BbcBasicStage name={stage} source={start} prompt={definition.run.prompt} share={share} />
     : basic
     ? <BasicStage name={stage} source={start} sound={sound} keys={keys} prompt={(definition as Check).run.prompt} />
     : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" companionSources={files} stage />}
 
   <div class="course-stage-controls">
-    <button type="button" class="course-stage-check course-lead control" disabled title={live ? undefined : 'Run and check (Ctrl+Enter or Command+Enter)'}>{live ? 'Check' : 'Run and check'}</button>
+    <button type="button" class="course-stage-check course-lead control" disabled title={live ? undefined : `${share ? 'Check' : 'Run and check'} (Ctrl+Enter or Command+Enter)`}>{live || share ? 'Check' : 'Run and check'}</button>
     <button type="button" class="course-stage-hint control" hidden>Hint</button>
     <button type="button" class="course-stage-show control">Show me</button>
     <button type="button" class="course-stage-again control" hidden>Start again</button>
@@ -135,6 +137,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
     skipped: 'Skipped. You can come back to this stage at any time.',
   };
 
+  const forShared = (text: string | null) => text && text.replace('Run and check', 'Check').replace('run and check', 'check');
   // A stage with no listing has nothing to run, only to check.
   const forLive = (text: string | null) => text && text.replace('Run and check your program', 'Check').replace('Change it or write your own, then run and check', 'Do it your own way, then check');
 
@@ -154,13 +157,14 @@ const files = (definition && 'files' in definition && definition.files) || {};
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const live = 'live' in root.dataset;
+      const share = 'share' in root.dataset;
 
       // The state this stage recorded on this visit, if its record stood.
       let here: StageState | undefined;
       const show = () => {
         const state = progress.stage(course, stage);
         const words = !state ? null : state === here ? NOW[state] : EARLIER[state];
-        const text = live ? forLive(words) : words;
+        const text = live ? forLive(words) : share ? forShared(words) : words;
         status.hidden = !text;
         status.textContent = text ?? '';
         root.dataset.state = state ?? '';
@@ -233,7 +237,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
         // Here it is another machine, not other text.
         if (live) return void (again.hidden = false);
         again.textContent = setAside ? 'Put my edits back' : 'Start again';
-        again.hidden = !setAside && editors().every((editor) => editor.value === editor.defaultValue);
+        again.hidden = !share && !setAside && editors().every((editor) => editor.value === editor.defaultValue);
       };
       root.addEventListener('input', () => {
         if (!mine) setAside = null;
@@ -246,6 +250,8 @@ const files = (definition && 'files' in definition && definition.files) || {};
           runButton.click();
           return;
         }
+        // With nothing changed there is still the machine to start again.
+        if (share && !setAside && editors().every((editor) => editor.value === editor.defaultValue)) return runButton.click();
         mine = true;
         if (setAside) {
           editors().forEach((editor, place) => {
@@ -260,6 +266,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
         }
         mine = false;
         offer();
+        if (share) runButton.click();
       });
       offer();
 
@@ -324,7 +331,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
       const before = root.querySelector<HTMLElement>('.course-stage-before')!;
       let kept = false;
       runButton.addEventListener('click', () => {
-        if (live || kept || 'arriving' in root.dataset) return;
+        if (live || share || kept || 'arriving' in root.dataset) return;
         const screen = root.querySelector<HTMLCanvasElement>('.sandbox-screen');
         const copy = before.querySelector('canvas')!.getContext('2d');
         // A BBC Micro has nothing on its screen until the first run, so that run's screen is the one to keep.
@@ -337,10 +344,10 @@ const files = (definition && 'files' in definition && definition.files) || {};
       }, { capture: true });
       runButton.addEventListener('click', () => {
         if ('arriving' in root.dataset) delete root.dataset.arriving;
-        else if (!live) void runCheck();
+        else if (!live && !share) void runCheck();
       });
       checkButton.addEventListener('click', () => {
-        if (live || runButton.disabled) void runCheck();
+        if (live || share || runButton.disabled) void runCheck();
         else runButton.click();
       });
 
