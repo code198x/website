@@ -1,2 +1,4 @@
-REM expect: its memory was empty
+REM expect: still in the memory too
 SAVE "SIGN"
+[Record]
+[RETURN]

@@ -4,7 +4,7 @@ import { buildBasic, default as initBuild198x } from '@build198x/web';
 import { describeUnknown, identifyBbcRom } from './bbc-firmware';
 import { BbcKeyboard, KeyQueue } from './bbc-keyboard';
 import { packageFile } from './bbc-roms.node';
-import { bbcStrokes, buildBbcBasic, promptLines } from './bbc-run';
+import { bbcStrokes, buildBbcBasic } from './bbc-run';
 import { bbcScreen, bbcText, type Memory } from './bbc-memory';
 
 beforeAll(() => initBuild198x({ module_or_path: packageFile('@build198x/web/build198x_web_bg.wasm') }));
@@ -21,10 +21,6 @@ describe('typing a line', () => {
   });
   it('names a character the machine has no key for', () => {
     expect(bbcStrokes('5 €', true)).toEqual({ untypable: '€' });
-  });
-  it('takes a prompt stage’s lines one by one, and says which of them can’t be typed', () => {
-    expect(promptLines('MODE 1\r\n\n  CLS \n')).toEqual(['MODE 1', 'CLS']);
-    expect(promptLines('CLS\nPRINT “ADA”')).toEqual({ problem: "This line has a character that isn't on a BBC Micro's keys, “: PRINT “ADA”" });
   });
 });
 

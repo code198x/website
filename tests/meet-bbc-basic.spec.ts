@@ -16,7 +16,9 @@ test('without ROM files, a stage opens at its top and can still be read', async 
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(page.locator('.basic-stage-choose')).not.toBeFocused();
-  await expect(page.getByRole('textbox', { name: 'What to type at the prompt' })).toHaveValue(/^MODE 1\nCOLOUR 1\n/);
+  await expect(page.locator('.sandbox-source')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(verdict(page)).toHaveText(/^Nothing has been checked\. The BBC Micro needs your ROM files first/);
 });
 
 test('the panel that asks for ROM files leads to the page about them', async ({ page }) => {
@@ -33,21 +35,40 @@ const roms = ['os.rom', 'basic.rom', 'saa5050.rom'].map((file) => path.join(fold
 
 test.describe('with ROM files', () => {
   test.skip(!roms.every(existsSync), "the BBC Micro's ROMs aren't here");
+  /** Types on the BBC's own screen, as a learner would, and waits for it to be there. */
+  const type = async (page: Page, line: string) => {
+    await page.locator('.sandbox-screen').focus();
+    for (const character of line) {
+      if (character === '"') await page.keyboard.press('Shift+Quote', { delay: 60 });
+      else await page.keyboard.press(character === ' ' ? 'Space' : character.toLowerCase(), { delay: 60 });
+    }
+    if (line) await expect(screenText(page)).toHaveText(new RegExp(`>${line}$`), { timeout: 15_000 });
+    await page.keyboard.press('Enter', { delay: 60 });
+  };
   const open = async (page: Page, stage: string, part = 'a-word-of-your-own') => {
     await page.goto(`${course}${part}/${stage}/`);
     await page.locator('.basic-stage-files').setInputFiles(roms);
     await page.locator('.sandbox-screen').scrollIntoViewIfNeeded();
   };
 
-  test('choosing the ROM files starts the run the page couldn\u2019t make on arrival, unmarked', async ({ page }) => {
+  test('commands are typed into the BBC itself, and the check judges that machine', async ({ page }) => {
+    test.setTimeout(90_000);
     await open(page, 'say-something');
-    await expect(status(page)).toHaveText('Your lines are typed. Select the screen to type more.', { timeout: 30_000 });
-    await expect(screenText(page)).toContainText('WET PAINT');
+    const press = page.getByRole('button', { name: 'Check', exact: true });
+    await expect(status(page)).toHaveText('Select the screen and type.', { timeout: 30_000 });
     await expect(verdict(page)).toBeHidden();
-    await page.locator('.sandbox-source').fill('MODE 1\nCOLOUR 130\nCLS\nCOLOUR 1\nPRINT "ADA"');
-    await check(page).click();
+    await press.click();
+    await expect(verdict(page)).toHaveText(/^Not yet: Nothing has been typed yet/, { timeout: 30_000 });
+    // A mistake, put right, doesn't count.
+    for (const line of ['MODE 1', 'COLOR 130']) await type(page, line);
+    await press.click();
+    await expect(verdict(page)).toContainText('COLOUR is spelt with a U', { timeout: 30_000 });
+    for (const line of ['COLOUR 130', 'CLS', 'COLOUR 1', 'PRINT "ADA"']) await type(page, line);
+    await expect(screenText(page)).toHaveText(/ADA\s+>$/, { timeout: 15_000 });
+    await press.click();
     await expect(verdict(page)).toContainText('Passed: Your name is in red', { timeout: 30_000 });
-    await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
+    // Checking leaves the machine as it was.
+    await expect(screenText(page)).toHaveText(/ADA\s+>$/);
     // The picture itself is yellow: red and green lit, blue not.
     const yellow = await page.locator('.sandbox-screen').evaluate((canvas: HTMLCanvasElement) => {
       const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
@@ -56,51 +77,70 @@ test.describe('with ROM files', () => {
       return lit / (data.length / 4);
     });
     expect(yellow).toBeGreaterThan(0.75);
+    await page.getByRole('button', { name: 'Start again' }).click();
+    await expect(screenText(page)).toHaveText(/BASIC\s+>$/, { timeout: 15_000 });
+    await expect(verdict(page)).toBeHidden();
   });
 
   test('a new word can be typed on the screen, small letters and all', async ({ page }) => {
     await open(page, 'name-a-job');
     await expect(screenText(page)).toContainText('THANK YOU', { timeout: 30_000 });
-    const type = async () => {
+    const typeSign = async () => {
       await page.locator('.sandbox-screen').focus();
       await page.keyboard.press('CapsLock');
       for (const letter of 'PROC') await page.keyboard.press(`Shift+Key${letter}`, { delay: 90 });
       for (const letter of 'sign') await page.keyboard.press(letter, { delay: 90 });
       await page.keyboard.press('Enter', { delay: 90 });
     };
-    await type();
+    await typeSign();
     await expect(screenText(page)).toContainText('>PROCsign\n\nNo such FN/PROC', { timeout: 30_000 });
     await page.locator('.sandbox-source').fill('10 PROCsign\n20 PROCsign\n30 END\n40 DEF PROCsign\n50 PRINT "WET PAINT"\n60 ENDPROC');
     await check(page).click();
     await expect(verdict(page)).toContainText('Passed', { timeout: 30_000 });
     await expect(screenText(page)).toHaveText(/(WET PAINT\s+){2}>$/, { timeout: 30_000 });
-    await type();
+    await typeSign();
     await expect(screenText(page)).toContainText('>PROCsign\nWET PAINT', { timeout: 30_000 });
   });
 
   test('a saved program comes back after the machine is switched off', async ({ page }) => {
     test.setTimeout(90_000);
     await open(page, 'keep-it');
-    await page.locator('.sandbox-source').fill('SAVE "SIGN"\nCHAIN "SIGN"');
-    await check(page).click();
-    await expect(verdict(page)).toContainText('Passed: Your sign was saved', { timeout: 30_000 });
     const memory = page.locator('.recorder-memory-holds');
     const tape = page.locator('.recorder-label');
     const recorder = page.locator('.recorder-doing');
-    await expect(recorder).toHaveText('Recording', { timeout: 30_000 });
-    await expect(status(page)).toHaveText(/^Recording/);
+    const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await expect(status(page)).toHaveText('Select the screen and type.', { timeout: 30_000 });
+    await expect(memory).toHaveText('Your program');
+    await type(page, 'SAVE "SIGN"');
+    await expect(status(page)).toHaveText(/Press Record, then RETURN/, { timeout: 15_000 });
+    await press('Record');
+    // Pressing a button gives the screen the keyboard back.
+    await expect(page.locator('.sandbox-screen')).toBeFocused();
     await expect(tape).toHaveText('Blank');
-    await expect(recorder).toHaveText('Winding back', { timeout: 30_000 });
+    await page.keyboard.press('Enter', { delay: 60 });
+    await expect(recorder).toHaveText('Recording', { timeout: 15_000 });
+    await expect(status(page)).toHaveText(/^Saved/, { timeout: 30_000 });
     await expect(tape).toHaveText('SIGN');
-    await expect(memory).toHaveText('Switched off', { timeout: 30_000 });
-    await expect(memory).toHaveText('Empty', { timeout: 30_000 });
-    await expect(recorder).toHaveText('Playing', { timeout: 30_000 });
+    await press('Check');
+    await expect(verdict(page)).toContainText('still in the memory too', { timeout: 30_000 });
+    await press('Switch off');
+    await expect(memory).toHaveText('Switched off');
+    await press('Check');
+    await expect(verdict(page)).toContainText("isn't switched on");
+    await press('Switch on');
+    await expect(memory).toHaveText('Empty');
+    await expect(tape).toHaveText('SIGN');
+    await type(page, 'CHAIN "SIGN"');
+    await press('Play');
+    await expect(status(page)).toHaveText(/^The tape has gone past your program/, { timeout: 15_000 });
+    await press('Wind back');
+    await expect(status(page)).toHaveText(/isn't playing/, { timeout: 15_000 });
+    await press('Play');
+    await expect(recorder).toHaveText('Playing');
     await expect(memory).toHaveText('Your program', { timeout: 30_000 });
-    await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
-    await expect(screenText(page)).toHaveText(/CHAIN "SIGN"[\s\S]*Loading[\s\S]*(WET PAINT[\s\S]*){2}>$/);
-    await page.getByRole('button', { name: 'Switch off and on' }).click();
-    await expect(memory).toHaveText('Empty', { timeout: 30_000 });
-    await expect(tape).toHaveText('SIGN');
+    await expect(screenText(page)).toHaveText(/Loading[\s\S]*(WET PAINT[\s\S]*){2}>$/, { timeout: 15_000 });
+    await press('Check');
+    await expect(verdict(page)).toContainText('Passed: Your sign was saved', { timeout: 30_000 });
   });
 
   test('a question is answered on the screen, and the check gives answers of its own', async ({ page }) => {

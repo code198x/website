@@ -6,7 +6,7 @@ export interface CourseStageEntry {
   /** One line for the course's contents list. */
   summary: string;
   /** What the learner does to pass. */
-  challenge: 'code' | 'question';
+  challenge: 'code' | 'prompt' | 'question';
   minutes: number;
   /**
    * How hard the stage is, from 1 (the easiest) to 5. An estimate, set in the

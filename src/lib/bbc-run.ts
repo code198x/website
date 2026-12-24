@@ -9,8 +9,9 @@
  * can't differ.
  */
 import { CheckProblem, fail, type BbcCheck, type BbcNote, type BbcStageMachine, type BbcTyped, type Result } from './course-check';
-import { FAULT_POINTER, bbcFault, bbcMode, bbcReport, bbcScreen, bbcStopped, bbcText, bbcTones, bbcVariable, type BbcReport, type Memory } from './bbc-memory';
+import { bbcMode, bbcReport, bbcScreen, bbcStopped, bbcText, bbcTones, bbcVariable, type BbcReport, type Memory } from './bbc-memory';
 import { bbcKeyFor } from './bbc-typing';
+import { BbcSession, type BbcSnapshot, type RecorderPress } from './bbc-session';
 import { bootedFrom } from './spectrum-boot-snapshot';
 
 /** The parts of @emu198x/player's `Fleet` machine a check uses. */
@@ -139,136 +140,55 @@ function typeLine(machine: BbcFleet, line: string, beforeEnter?: () => void, aft
   }
 }
 
-/** The lines a prompt stage's editor holds, or why the first of them can't be typed. */
-export function promptLines(text: string): string[] | { problem: string } {
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  for (const line of lines) {
-    const strokes = bbcStrokes(line, true);
-    if ('untypable' in strokes) return { problem: `This line has a character that isn't on a BBC Micro's keys, ${strokes.untypable}: ${line}` };
-  }
-  return lines;
-}
-
-/** What the machine and its tape recorder are doing with a file. `asking` is the MOS waiting for RETURN. */
-export type TapeState = 'asking' | 'saving' | 'searching' | 'loading';
-/** What a prompt stage's machine is doing, frame by frame. While it is `off` there is nothing to step. */
-export type PromptState = 'typing' | 'waiting' | TapeState | 'rewinding' | 'off' | 'on';
-/** The machine a prompt stage types at, which changes when it is switched off and on, and the tape in its recorder. */
-export interface PromptHost<M extends BbcFleet> { machine: M; tape?: BbcTape; create(): M }
-/** A saved tape, and the name of the file last saved on it. */
-export interface BbcTape { bytes: Uint8Array; name: string }
-
-const TAPE = 'tape-1';
-/** Frames given to each thing that happens after a save: long enough to see it, and to read what the page says about it. */
-const REWIND_FRAMES = 100;
-const OFF_FRAMES = 125;
-const ON_FRAMES = 75;
-const ASKING_FRAMES = 90;
-/** The MOS's text cursor row. */
-const CURSOR_ROW = 0x0319;
-/** Frames between looks for the MOS's request for RETURN. */
-const LOOK_EVERY = 10;
-
-/** What the screen says is happening with the tape: undefined if the machine is back at its prompt. */
-export function tapeState(memory: Memory): TapeState | undefined {
-  const rows = bbcText(memory);
-  const at = rows.findLastIndex((row) => /^(>|RECORD then RETURN|Searching|Loading)/.test(row));
-  if (at < 0 || rows[at].startsWith('>')) return undefined;
-  if (rows[at].startsWith('RECORD')) return memory(CURSOR_ROW, 1)[0] > at ? 'saving' : 'asking';
-  return rows[at].startsWith('Loading') ? 'loading' : 'searching';
-}
-
-/** The tape in the recorder after a save. The MOS shows a file's name, last block and length as it goes. */
-export function savedTape(machine: BbcFleet): BbcTape {
-  const shown = bbcText((address, length) => machine.readMemory(address, length)).map((row) => /^(\S{1,10}) +[0-9A-F]{2} [0-9A-F]{4}/.exec(row)?.[1]);
-  return { bytes: machine.export_media(TAPE), name: shown.findLast(Boolean) ?? '' };
-}
-
 /** Whether BASIC has a program in memory. PAGE is at &18, and an empty program is a RETURN and &FF. */
 export const holdsAnyProgram = (memory: Memory) => memory((memory(0x18, 1)[0] << 8) + 1, 1)[0] < 0x80;
 
-/** The machine after it has been switched off and on, with the tape wound back. */
-export function switchedOn<M extends BbcFleet>(create: () => M, tape?: BbcTape): M {
-  const machine = create();
-  if (tape) machine.load(TAPE, tape.bytes);
-  return machine;
-}
+/** The buttons a prompt stage's script can press, as `[Record]` on a line of its own. */
+const BUTTONS: Record<string, RecorderPress> = { '[Record]': 'record', '[Play]': 'play', '[Wind back]': 'rewind', '[Switch off]': 'off', '[Switch on]': 'on' };
+const RETURN = '[RETURN]';
 
-/**
- * Types lines at the prompt, each when the machine is ready for it, for the
- * check and the visible machine alike. The caller steps the machine once for
- * each state this gives.
- */
-export function* typeAtPrompt<M extends BbcFleet>(host: PromptHost<M>, lines: string[], patience: number): Generator<PromptState, BbcTyped[]> {
-  const memory: Memory = (address, length) => host.machine.readMemory(address, length);
-  const typed: BbcTyped[] = [];
-  function* press(strokes: Stroke[], beforeEnter?: () => void, doing: PromptState = 'typing'): Generator<PromptState> {
-    for (const [at, { down, frames }] of strokes.entries()) {
-      if (at === strokes.length - ENTER.length) beforeEnter?.();
-      down.forEach((key) => host.machine.key(key, true));
-      for (let frame = 0; frame < frames; frame++) yield doing;
-      [...down].reverse().forEach((key) => host.machine.key(key, false));
-    }
-  }
-  for (const line of lines) {
-    const entry: BbcTyped = { line };
-    typed.push(entry);
-    const strokes = bbcStrokes(line, capsLocked(memory));
-    if ('untypable' in strokes) throw new Error(`"${strokes.untypable}" isn't on a BBC Micro's keys`);
-    host.machine.writeMemory(FAULT_POINTER, Uint8Array.of(0, 0));
-    yield* press(strokes, () => forgetLine(host.machine));
-    let saving = false;
-    let doing: TapeState | undefined;
-    for (let waited = 0; !waitingForLine(memory, PROMPT_BUFFER); waited++) {
-      if (waited >= patience) {
-        entry.busy = true;
-        return typed;
-      }
-      if (waited % LOOK_EVERY === 0) doing = tapeState(memory);
-      if (!saving && doing === 'asking') {
-        saving = true;
-        // Long enough to be read before it is answered.
-        for (let frame = 0; frame < ASKING_FRAMES; frame++) yield 'asking';
-        yield* press(ENTER, undefined, 'asking');
-      }
-      yield saving ? 'saving' : doing ?? 'waiting';
-    }
-    if (memory(FAULT_POINTER, 2).some(Boolean)) entry.error = bbcFault(memory).message;
-    else if (saving) {
-      entry.saved = true;
-      host.tape = savedTape(host.machine);
-      for (let frame = 0; frame < REWIND_FRAMES; frame++) yield 'rewinding';
-      for (let frame = 0; frame < OFF_FRAMES; frame++) yield 'off';
-      host.machine.free();
-      host.machine = switchedOn(host.create, host.tape);
-      for (let frame = 0; frame < ON_FRAMES; frame++) yield 'on';
-    }
-  }
-  return typed;
-}
-
-/** Types a prompt stage's lines on a fresh machine, then asks the check about it. */
-function runBbcPrompt(tools: BbcTools, source: string, stage: BbcCheck, program: string | undefined): Result {
-  const lines = promptLines(source);
-  if ('problem' in lines) return fail(`The check can't type your lines yet. ${lines.problem}`);
-  if (!lines.length) return fail('There is nothing to type yet. Put each line you want typed on a line of its own.');
-  const built = program === undefined ? undefined : buildBbcBasic(tools, program);
-  if (built && 'problem' in built) throw new Error(built.problem);
-  const host: PromptHost<BbcFleet> = { machine: tools.createBbc(), create: () => tools.createBbc() };
-  const memory: Memory = (address, length) => host.machine.readMemory(address, length);
+/** Does what a script says on a machine of its own, as a learner would, then asks the check about it. */
+export function runBbcScript(tools: BbcTools, script: string, stage: BbcCheck): Result {
+  const session = new BbcSession(tools.createBbc, promptProgram(tools, stage));
+  const memory: Memory = (address, length) => session.machine.readMemory(address, length);
   try {
-    if (!waitingForLine(memory, PROMPT_BUFFER)) throw new Error("the BBC Micro didn't reach its prompt");
-    if (built) placeBbcProgram(host.machine, built.program);
-    const typing = typeAtPrompt(host, lines, stage.run.frames);
-    let step = typing.next();
-    for (; !step.done; step = typing.next()) if (step.value !== 'off') host.machine.step();
-    return stage.test(view(memory, stage.run.frames, [], step.value, built?.program));
-  } catch (error) {
-    if (error instanceof CheckProblem) return fail(error.message);
-    throw error;
+    for (const line of script.split(/\r?\n/).map((text) => text.trim()).filter(Boolean)) {
+      if (line in BUTTONS) session.press(BUTTONS[line]);
+      else {
+        const strokes = bbcStrokes(line === RETURN ? '' : line, capsLocked(memory));
+        if ('untypable' in strokes) throw new Error(`"${strokes.untypable}" isn't on a BBC Micro's keys`);
+        for (const { down, frames } of strokes) {
+          down.forEach((key) => session.key(key, true));
+          for (let frame = 0; frame < frames; frame++) session.step();
+          [...down].reverse().forEach((key) => session.key(key, false));
+        }
+      }
+      // Long enough for the MOS's messages to be on the screen, then until it wants something.
+      for (let frame = 0; frame < stage.run.frames && (frame < 30 || !session.waiting()); frame++) session.step();
+    }
+    return checkBbcSnapshot(tools, session.snapshot(), stage);
   } finally {
-    host.machine.free();
+    session.machine.free();
   }
+}
+
+/** Asks a prompt stage's check about the machine a learner has been typing into. */
+export function checkBbcSnapshot(tools: BbcTools, { state, typed }: BbcSnapshot, stage: BbcCheck): Result {
+  const machine = tools.createBbc();
+  try {
+    machine.restore_state(state);
+    return stage.test(view((address, length) => machine.readMemory(address, length), stage.run.frames, [], typed, promptProgram(tools, stage)));
+  } finally {
+    machine.free();
+  }
+}
+
+/** The program a prompt stage starts with in memory, if it has one. */
+function promptProgram(tools: Pick<BbcTools, 'buildBasic'>, stage: BbcCheck): Uint8Array | undefined {
+  if (stage.run.prompt?.program === undefined) return undefined;
+  const built = buildBbcBasic(tools, stage.run.prompt.program);
+  if ('problem' in built) throw new Error(built.problem);
+  return built.program;
 }
 
 /** The lowest line number a learner may use where a check adds lines of its own. */
@@ -276,7 +196,7 @@ const FIRST_LINE = 10;
 
 /** Runs a listing on a fresh machine, typing the check's answers at each INPUT, then asks the check about it. */
 export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): Result {
-  if (stage.run.prompt) return runBbcPrompt(tools, source, stage, stage.run.prompt.program);
+  if (stage.run.prompt) return runBbcScript(tools, source, stage);
   const built = buildBbcBasic(tools, source);
   if ('problem' in built) return fail(`The BBC Micro can't run your listing yet. ${built.problem}`);
   let { program } = built;
@@ -346,21 +266,21 @@ export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): R
 }
 
 /** The pages BASIC has the MOS read a line into: one at its prompt, one for INPUT. */
-const PROMPT_BUFFER = 0x07;
+export const PROMPT_BUFFER = 0x07;
 const INPUT_BUFFER = 0x06;
 /** The MOS's line reader keeps its buffer's address here, and the highest character it takes there. */
 const LINE_BUFFER_HIGH = 0xe9;
 const LINE_HIGHEST = 0x02b5;
 
 /** Whether the machine is reading a line into a buffer, and hasn't had this one's RETURN. */
-const waitingForLine = (memory: Memory, page: number) => memory(LINE_BUFFER_HIGH, 1)[0] === page && memory(LINE_HIGHEST, 1)[0] === 0xff;
+export const waitingForLine = (memory: Memory, page: number) => memory(LINE_BUFFER_HIGH, 1)[0] === page && memory(LINE_HIGHEST, 1)[0] === 0xff;
 
 /**
  * Marks the line being read as answered. The MOS doesn't clear its settings
  * when a line ends, so without this one INPUT would look like two. The next line sets
  * them afresh, and RETURN, all that is left of this one, isn't held to them.
  */
-const forgetLine = (machine: BbcFleet) => machine.writeMemory(LINE_HIGHEST, Uint8Array.of(0));
+export const forgetLine = (machine: BbcFleet) => machine.writeMemory(LINE_HIGHEST, Uint8Array.of(0));
 
 function neverAsked(memory: Memory, asked: number, wanted: number): string {
   const stopped = bbcReport(memory);

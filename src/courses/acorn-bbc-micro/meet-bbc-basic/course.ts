@@ -33,10 +33,10 @@ export const course: CourseData = {
     { id: 'shove', title: 'Shove', summary: 'A game for two: stop the bar, slide the coin, and hope it misses the line.' },
   ],
   stages: [
-    { id: 'say-something', arc: 'a-word-of-your-own', title: 'Say something', summary: 'Type a command, press RETURN, and it happens at once.', challenge: 'code', minutes: 5, level: 1 },
+    { id: 'say-something', arc: 'a-word-of-your-own', title: 'Say something', summary: 'Type a command, press RETURN, and it happens at once.', challenge: 'prompt', minutes: 5, level: 1 },
     { id: 'stored-lines', arc: 'a-word-of-your-own', title: 'Stored lines', summary: 'Put a number in front of a command, and it is kept for later.', challenge: 'code', minutes: 5, level: 1 },
     { id: 'name-a-job', arc: 'a-word-of-your-own', title: 'Name a job', summary: 'Teach the machine a word it didn’t know.', challenge: 'code', minutes: 7, level: 1 },
-    { id: 'keep-it', arc: 'a-word-of-your-own', title: 'Keep it', summary: 'Save your program to tape, switch off, and get it back.', challenge: 'code', minutes: 5, level: 1 },
+    { id: 'keep-it', arc: 'a-word-of-your-own', title: 'Keep it', summary: 'Save your program to tape, switch off, and get it back.', challenge: 'prompt', minutes: 7, level: 1 },
     { id: 'a-place-on-the-screen', arc: 'night-train', title: 'A place on the screen', summary: 'Print anywhere you like, and build an engine out of blocks.', challenge: 'code', minutes: 6, level: 1 },
     { id: 'over-and-over', arc: 'night-train', title: 'Over and over', summary: 'Lay forty rails with one line, done forty times.', challenge: 'code', minutes: 6, level: 1 },
     { id: 'a-word-with-numbers', arc: 'night-train', title: 'A word with numbers', summary: 'Tell a job where to work, and draw two carriages with it.', challenge: 'code', minutes: 8, level: 2 },

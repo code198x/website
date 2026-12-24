@@ -8,8 +8,10 @@
  * its stage is on screen.
  */
 import { ROM_NAMES, addBbcRoms, bbcRoms, forgetBbcRoms, missingBbcRoms, onBbcRoms } from './bbc-firmware';
+import type { BbcSessionView, RecorderPress } from './bbc-session';
 import { BbcKeyboard } from './bbc-keyboard';
-import type { BbcMachineReply, BbcMachineRequest, BbcTapeView } from './bbc-machine-worker';
+import { bbcSnapshots } from './bbc-live';
+import type { BbcMachineReply, BbcMachineRequest } from './bbc-machine-worker';
 import BbcMachineWorker from './bbc-machine-worker.ts?worker';
 
 /** How long a key button is held, in milliseconds: long enough for the MOS to see it, short of its repeat. */
@@ -17,22 +19,31 @@ const TAP_MS = 80;
 /** Frames drawn between updates of the screen's text. */
 const TEXT_EVERY = 10;
 
-/** What the visible machine is doing with a prompt stage's lines. */
-const PROMPT_STATUS = {
-  typing: 'Typing your lines.',
-  waiting: 'Typing your lines.',
-  asking: 'It wants the recorder started. The page starts it recording, then presses RETURN.',
-  saving: 'Recording. Your program is being copied from the memory to the tape.',
-  rewinding: 'Saved. The page winds the tape back to the start.',
-  off: 'Switched off. The memory is empty now, but the tape still has your program.',
-  on: 'Switched on again, with nothing in its memory.',
-  searching: 'Playing the tape, to look for your program.',
-  loading: 'Found it. Your program is being copied from the tape to the memory.',
-  done: 'Your lines are typed. Select the screen to type more.',
-} as const;
+/** What to say about a prompt stage's machine: what it is doing, or what it wants next. */
+function describe({ off, doing, key, rewinding, program, name, wound, last }: BbcSessionView): string {
+  if (off) return name ? 'Switched off. The memory is empty now, but the tape still has your program.' : 'Switched off. The memory is empty now.';
+  if (doing === 'asking') return key === 'record' ? 'The recorder is recording. Press RETURN on the BBC.' : 'The BBC wants the recorder started. Press Record, then RETURN on the BBC.';
+  if (doing === 'saving') return key === 'record' ? 'Recording. Your program is being copied from the memory to the tape.' : "The BBC is sending your program, but the recorder isn't recording.";
+  if (doing === 'loading') return 'Found it. Your program is being copied from the tape to the memory.';
+  if (doing === 'searching') {
+    if (!name) return 'There is nothing on the tape to find. Press Escape to stop looking.';
+    if (!wound) return 'The tape has gone past your program. Wind it back, then press Play.';
+    return key === 'play' ? 'Playing the tape, to look for your program.' : "The BBC is listening for your program, but the tape isn't playing. Press Play.";
+  }
+  if (rewinding) return 'Winding the tape back to the start.';
+  if (last?.missed) return "Nothing went on the tape, because the recorder wasn't recording. Save it again.";
+  if (last?.off) return program ? 'Select the screen and type.' : 'Switched on again, with nothing in its memory.';
+  if (last?.saved) return 'Saved. Your program is on the tape, and still in the memory too.';
+  return 'Select the screen and type.';
+}
 
-/** What the recorder is doing, for the label under its tape. Anything else is `Stopped`. */
-const RECORDER: Partial<Record<string, string>> = { asking: 'Ready to record', saving: 'Recording', rewinding: 'Winding back', searching: 'Playing', loading: 'Playing' };
+/** What the recorder is doing, for the label under its tape. */
+function recorderIs({ doing, key, rewinding, wound, name }: BbcSessionView): string {
+  if (rewinding) return 'Winding back';
+  if (key === 'record') return doing === 'saving' ? 'Recording' : 'Ready to record';
+  if (key === 'play') return doing === 'loading' || (doing === 'searching' && name && wound) ? 'Playing' : 'Ready to play';
+  return 'Stopped';
+}
 
 type WithoutId<T> = T extends { id: number } ? Omit<T, 'id'> : never;
 
@@ -80,8 +91,9 @@ function initialise() {
     const canvas = find<HTMLCanvasElement>('.sandbox-screen');
     const run = find<HTMLButtonElement>('.sandbox-run');
     const status = find<HTMLElement>('.basic-stage-status');
-    const error = find<HTMLElement>('.listing-error');
-    const source = find<HTMLTextAreaElement>('.sandbox-source');
+    // A prompt stage has no listing, so neither of these.
+    const error = root.querySelector<HTMLElement>('.listing-error');
+    const source = root.querySelector<HTMLTextAreaElement>('.sandbox-source');
     const line = find<HTMLInputElement>('.basic-stage-line input');
     const transcript = find<HTMLElement>('.basic-stage-transcript pre');
     const firmware = find<HTMLElement>('.basic-stage-firmware');
@@ -90,7 +102,7 @@ function initialise() {
     const problem = find<HTMLElement>('.basic-stage-firmware-problem');
     const roms = find<HTMLElement>('.basic-stage-roms');
     const tape = root.querySelector<HTMLElement>('.basic-stage-recorder');
-    const prompt: { program?: string; tape?: true } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
+    const prompt: { program?: string } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
     const context = canvas.getContext('2d')!;
 
     let runner: BbcRunner | null = null;
@@ -99,8 +111,6 @@ function initialise() {
     let frame = 0;
     let last = 0;
     let drawn = 0;
-    /** What was said once every line was typed, which is said once: the learner may be somewhere else on the page. */
-    let done: string | undefined;
     /** A run was asked for before there were ROMs to run it with. */
     let wanted = false;
     let arriving = false;
@@ -112,28 +122,36 @@ function initialise() {
     const keyboard = new BbcKeyboard((key, down) => send({ do: 'key', key, down }));
 
     /** Draws the memory, the tape and the recorder as they are. */
-    function showTape({ doing, program, name }: BbcTapeView, finished: boolean) {
+    function showTape(view: BbcSessionView) {
       if (!tape) return;
       const part = (selector: string) => tape.querySelector<HTMLElement>(selector)!;
-      tape.dataset.doing = doing ?? 'stopped';
       const set = (selector: string, text: string) => { if (part(selector).textContent !== text) part(selector).textContent = text; };
-      set('.recorder-memory-holds', doing === 'off' ? 'Switched off' : program ? 'Your program' : 'Empty');
-      part('.recorder-memory').toggleAttribute('data-full', program);
-      set('.recorder-label', name ?? 'Blank');
-      set('.recorder-doing', RECORDER[doing ?? ''] ?? 'Stopped');
-      part('.recorder-buttons').hidden = !finished;
-      part('.recorder-rewind').toggleAttribute('disabled', !name || !!doing);
-      part('.recorder-power').toggleAttribute('disabled', doing === 'off');
+      const recorder = recorderIs(view);
+      // The way the program is going, for the arrow; and whether the reels turn.
+      tape.dataset.copying = view.doing === 'saving' && view.key === 'record' ? 'out' : view.doing === 'loading' ? 'in' : '';
+      tape.dataset.reels = view.rewinding ? 'back' : recorder === 'Recording' || recorder === 'Playing' ? 'on' : '';
+      set('.recorder-memory-holds', view.off ? 'Switched off' : view.program ? 'Your program' : 'Empty');
+      part('.recorder-memory').toggleAttribute('data-full', view.program);
+      set('.recorder-label', view.name ?? 'Blank');
+      set('.recorder-doing', recorder);
+      set('.recorder-power', view.off ? 'Switch on' : 'Switch off');
+      part('.recorder-power').dataset.button = view.off ? 'on' : 'off';
+      for (const key of ['record', 'play']) part(`[data-button="${key}"]`).setAttribute('aria-pressed', String(view.key === key));
     }
-    tape?.querySelector('.recorder-rewind')!.addEventListener('click', () => send({ do: 'rewind' }), { signal });
-    tape?.querySelector('.recorder-power')!.addEventListener('click', () => send({ do: 'power' }), { signal });
+    for (const button of tape?.querySelectorAll<HTMLElement>('[data-button]') ?? []) {
+      button.addEventListener('click', (event) => {
+        send({ do: 'press', button: button.dataset.button as RecorderPress });
+        // The next thing is nearly always typed. The keyboard's own focus stays where it was put.
+        if (event.detail) canvas.focus({ preventScroll: true });
+      }, { signal });
+    }
 
     function stop(reason: unknown) {
       if (!runner) return;
       runner.dispose();
       runner = null;
       running = false;
-      if (!signal.aborted) say(`The BBC Micro stopped: ${message(reason)} Run and check starts it again.`);
+      if (!signal.aborted) say(`The BBC Micro stopped: ${message(reason)} ${prompt ? 'Start again gives you another.' : 'Run and check starts it again.'}`);
     }
 
     /** Asks for the next picture only when the last has come, so a slow machine falls behind rather than piling up. */
@@ -146,17 +164,15 @@ function initialise() {
         last = now;
         if (asked !== runner) return;
         if ('frame' in reply && reply.frame) {
-          const { pixels, width, height, text, prompt: state, tape: shown } = reply.frame;
-          if (shown) showTape(shown, state === 'done');
-          // Once the page's typing is over, only the learner's own work with the tape changes the message.
-          const doing = state === 'done' && shown ? shown.doing : undefined;
-          const now = doing === 'asking' ? 'Press RETURN to start recording.' : doing === 'off' ? PROMPT_STATUS.off : doing ? PROMPT_STATUS[doing] : state && PROMPT_STATUS[state];
-          if (now && now !== status.textContent && !(state === 'done' && done === now)) say(now);
-          done = state === 'done' ? now : undefined;
+          const { pixels, width, height, text, session } = reply.frame;
+          if (session) {
+            showTape(session);
+            const now = describe(session);
+            if (now !== status.textContent && drawn % TEXT_EVERY === 0) say(now);
+          }
           if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
           context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), width, height), 0, 0);
-          // A prompt stage's picture isn't one to keep until every line is typed.
-          if (!state || state === 'done') delete canvas.dataset.blank;
+          delete canvas.dataset.blank;
           if (text !== undefined) transcript.textContent = text;
           drawn++;
         }
@@ -194,7 +210,7 @@ function initialise() {
         canvas.dataset.blank = '';
       }
       if (ready && wanted) void start();
-      else if (!running) say(ready ? prompt ? 'Run and check types your lines here.' : 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
+      else if (!running) say(ready ? prompt ? 'Start again switches the BBC Micro on.' : 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
     }
 
     async function start() {
@@ -211,26 +227,27 @@ function initialise() {
         return;
       }
       starting = true;
-      error.hidden = true;
-      source.removeAttribute('aria-invalid');
+      if (error) error.hidden = true;
+      source?.removeAttribute('aria-invalid');
       say('Starting the BBC Micro…');
       keyboard.releaseAll();
       running = false;
       try {
         runner ??= new BbcRunner();
-        const reply = await runner.ask({ do: 'start', roms: own, source: source.value, prompt });
+        const reply = await runner.ask({ do: 'start', roms: own, source: source?.value ?? '', prompt });
         if (signal.aborted) return;
         if ('problem' in reply) {
+          if (!error || !source) throw new Error(reply.problem);
           error.textContent = reply.problem;
           error.hidden = false;
           source.setAttribute('aria-invalid', 'true');
-          say(prompt ? "Your lines can't be typed yet. The reason is shown under them." : "The BBC Micro can't run your listing yet. The reason is shown under it.");
+          say("The BBC Micro can't run your listing yet. The reason is shown under it.");
           return;
         }
         running = true;
         carryOn();
-        done = undefined;
-        say(prompt ? PROMPT_STATUS.typing : 'Running your listing. Select the screen to type into it.');
+        drawn = 0;
+        if (!prompt) say('Running your listing. Select the screen to type into it.');
       } catch (reason) {
         stop(reason);
       } finally {
@@ -245,7 +262,7 @@ function initialise() {
     // CourseStage marks the page's own run, and takes the mark off as the click reaches it.
     run.addEventListener('click', () => { arriving = 'arriving' in (root.closest<HTMLElement>('.course-stage')?.dataset ?? {}); }, { signal, capture: true });
     run.addEventListener('click', () => void start(), { signal });
-    source.addEventListener('keydown', (event) => {
+    source?.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
         run.click();
@@ -272,7 +289,7 @@ function initialise() {
 
     find('.basic-stage-line').addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!running) { say(prompt ? 'Press Run and check first, then type into it.' : 'Run your listing first, then type into it.'); return; }
+      if (!running) { say(prompt ? "The BBC Micro isn't on yet." : 'Run your listing first, then type into it.'); return; }
       const reply = await runner!.ask({ do: 'type', line: line.value }).catch(() => null);
       if (reply && 'typed' in reply && reply.typed !== true) say(`"${reply.typed.untypable}" isn't on a BBC Micro's keys.`);
       else line.value = '';
@@ -283,6 +300,15 @@ function initialise() {
         send({ do: 'key', key, down: true });
         setTimeout(() => send({ do: 'key', key, down: false }), TAP_MS);
       }, { signal });
+    }
+
+    if (prompt) {
+      // On a touch screen the line box is the way to type, not an extra.
+      if (matchMedia('(pointer: coarse)').matches) find<HTMLDetailsElement>('.basic-stage-input').open = true;
+      bbcSnapshots.set(root, async () => {
+        const reply = running ? await runner!.ask({ do: 'snapshot' }) : null;
+        return reply && 'snapshot' in reply ? reply.snapshot : null;
+      });
     }
 
     // CourseStage dissolves this box into its grid (display: contents), and a
