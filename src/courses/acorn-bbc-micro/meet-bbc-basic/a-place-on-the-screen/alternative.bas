@@ -1,0 +1,15 @@
+   10 MODE 1
+   20 PROCengine
+   30 COLOUR 129
+   40 PRINT TAB(5,16)"   "TAB(5,15)"   "
+   50 COLOUR 128
+   60 PRINT TAB(0,24);
+   70 END
+   80 DEF PROCengine
+   90 COLOUR 129
+  100 PRINT TAB(2,16);" "
+  110 PRINT TAB(1,17);"       "
+  120 PRINT TAB(1,18);"       "
+  130 COLOUR 128
+  140 PRINT TAB(2,19);"O   O"
+  150 ENDPROC

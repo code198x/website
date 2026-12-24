@@ -241,26 +241,42 @@ export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): R
   try {
     if (!waitingForLine(memory, PROMPT_BUFFER)) throw new Error("the BBC Micro didn't reach its prompt");
     placeBbcProgram(machine, built.program);
-    typeLine(machine, 'RUN');
-    const answers = stage.run.answers ?? [];
-    answers.forEach((answer, asked) => {
-      let waited = 0;
-      while (!waitingForLine(memory, INPUT_BUFFER)) {
-        if (bbcStopped(memory) || waited++ >= stage.run.frames) throw new CheckProblem(neverAsked(memory, asked, answers.length));
-        machine.step();
-      }
-      typeLine(machine, answer, () => forgetLine(machine));
-    });
-    const ear = listen(memory);
-    play(machine, stage, ear.hear);
+    const moments: BbcStageMachine[] = [];
+    /** Keeps the machine as it is now, for a check to look back at. */
+    const keep = (notes: BbcNote[], report = bbcReport(memory)) => {
+      const kept = machine.readMemory(0, 0x10000);
+      const then = view((address, length) => kept.slice(address, address + length), stage.run.frames, notes);
+      moments.push({ ...then, report: () => report });
+    };
+    let ear = listen(memory);
+    const runWith = (answers: string[]) => {
+      typeLine(machine, 'RUN', () => forgetLine(machine));
+      answers.forEach((answer, asked) => {
+        let waited = 0;
+        while (!waitingForLine(memory, INPUT_BUFFER)) {
+          if (bbcStopped(memory) || waited++ >= stage.run.frames) throw new CheckProblem(neverAsked(memory, asked, answers.length));
+          machine.step();
+        }
+        typeLine(machine, answer, () => forgetLine(machine));
+      });
+      ear = listen(memory);
+      play(machine, stage, ear.hear);
+      keep(ear.notes());
+    };
+    runWith(stage.run.answers ?? []);
+    for (const answers of stage.run.again ?? []) {
+      if (!bbcStopped(memory) || bbcReport(memory)) break;
+      runWith(answers);
+    }
     // A command that fails would put its own error in the place of the program's.
     const report = bbcReport(memory);
     for (const command of stage.run.commands ?? []) {
       if (!bbcStopped(memory)) throw new CheckProblem('This stage types a command when your program has finished, but your program is still running.');
       typeLine(machine, command, () => forgetLine(machine));
       for (let frame = 0; frame < stage.run.frames && !waitingForLine(memory, PROMPT_BUFFER); frame++) machine.step();
+      keep(ear.notes(), report);
     }
-    return stage.test({ ...view(memory, stage.run.frames, ear.notes()), ...(stage.run.commands && { report: () => report }) });
+    return stage.test({ ...view(memory, stage.run.frames, ear.notes()), moments: () => moments, ...(stage.run.commands && { report: () => report }) });
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
     throw error;
@@ -353,6 +369,7 @@ function view(memory: Memory, frames: number, notes: BbcNote[], typed: BbcTyped[
     running: () => !bbcStopped(memory),
     report: () => bbcReport(memory),
     sound: () => notes,
+    moments: () => [],
     typed: () => typed,
     holdsProgram: () => !!program && memory(PAGE, program.length).every((byte, at) => byte === program[at]),
   };

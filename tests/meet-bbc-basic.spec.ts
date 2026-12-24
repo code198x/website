@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
-const arc = '/catalogue/course/meet-bbc-basic/a-word-of-your-own/';
+const course = '/catalogue/course/meet-bbc-basic/';
+const arc = `${course}a-word-of-your-own/`;
 const verdict = (page: Page) => page.locator('.course-stage-verdict');
 const status = (page: Page) => page.locator('.basic-stage-status');
 const screenText = (page: Page) => page.locator('.basic-stage-transcript pre');
@@ -24,8 +25,8 @@ const roms = ['os.rom', 'basic.rom', 'saa5050.rom'].map((file) => path.join(fold
 
 test.describe('with ROM files', () => {
   test.skip(!roms.every(existsSync), "the BBC Micro's ROMs aren't here");
-  const open = async (page: Page, stage: string) => {
-    await page.goto(`${arc}${stage}/`);
+  const open = async (page: Page, stage: string, part = 'a-word-of-your-own') => {
+    await page.goto(`${course}${part}/${stage}/`);
     await page.locator('.basic-stage-files').setInputFiles(roms);
     await page.locator('.sandbox-screen').scrollIntoViewIfNeeded();
   };
@@ -79,5 +80,18 @@ test.describe('with ROM files', () => {
     await expect(status(page)).toHaveText(/^Switched off/, { timeout: 30_000 });
     await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
     await expect(screenText(page)).toHaveText(/CHAIN "SIGN"[\s\S]*Loading[\s\S]*(WET PAINT[\s\S]*){2}>$/);
+  });
+
+  test('a question is answered on the screen, and the check gives answers of its own', async ({ page }) => {
+    await open(page, 'how-many', 'night-train');
+    await page.locator('.sandbox-source').fill(readFileSync(path.resolve('src/courses/acorn-bbc-micro/meet-bbc-basic/how-many/reference.bas'), 'utf8').replace('40 PROCengine', '40 PROCengine:REM mine'));
+    await check(page).click();
+    await expect(verdict(page)).toContainText('Passed: The check ran your program three times', { timeout: 30_000 });
+    await expect(screenText(page)).toHaveText(/How many carriages\?$/, { timeout: 30_000 });
+    await page.locator('.sandbox-screen').focus();
+    await page.keyboard.press('2', { delay: 90 });
+    await page.keyboard.press('Enter', { delay: 90 });
+    // The engine and two carriages: three pairs of wheels.
+    await expect(screenText(page)).toHaveText(/How many carriages\?2\s+O   O   O   O   O   O\s+={40}/, { timeout: 30_000 });
   });
 });

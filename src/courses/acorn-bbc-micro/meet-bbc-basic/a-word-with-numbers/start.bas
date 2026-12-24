@@ -1,0 +1,29 @@
+   10 MODE 1
+   20 PROCrails
+   30 PROCengine
+   40 PROCcarriage
+   50 PRINT TAB(0,24);
+   60 END
+   70 DEF PROCrails
+   80 FOR n%=0 TO 39
+   90 PRINT TAB(n%,20);"="
+  100 NEXT
+  110 ENDPROC
+  120 DEF PROCengine
+  130 COLOUR 129
+  140 PRINT TAB(5,15);"   "
+  150 PRINT TAB(5,16);"   "
+  160 PRINT TAB(2,16);" "
+  170 PRINT TAB(1,17);"       "
+  180 PRINT TAB(1,18);"       "
+  190 COLOUR 128
+  200 PRINT TAB(2,19);"O   O"
+  210 ENDPROC
+  220 DEF PROCcarriage
+  230 COLOUR 129
+  240 PRINT TAB(9,16);"       "
+  250 PRINT TAB(9,17);"       "
+  260 PRINT TAB(9,18);"       "
+  270 COLOUR 128
+  280 PRINT TAB(10,19);"O   O"
+  290 ENDPROC
