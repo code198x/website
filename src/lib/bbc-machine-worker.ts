@@ -2,21 +2,22 @@
  * The BBC Micro a learner sees and types into, for a course stage.
  *
  * It is in a worker because emulating a frame takes a good part of a frame's
- * time, which the page's thread can't spare. It starts a program exactly as a check does
- * (bbc-run.ts), except that RUN is typed where the learner can watch it. In a
- * prompt stage nothing is typed for them, and the check is given this machine.
+ * time, which the page's thread can't spare. The listing beside it and the
+ * program in its memory are kept the same: the page sends a changed listing
+ * here (`program`), and gets one back when the program is changed on the
+ * machine. A prompt stage has no listing, and its check is given this machine.
  */
 import initBuild198x, { buildBasic } from '@build198x/web';
 import initFleet, { Fleet } from '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js';
 import { KeyQueue } from './bbc-keyboard';
 import { bbcText, type Memory } from './bbc-memory';
-import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, changeBbcProgram, placeBbcProgram, type BbcRoms, type Stroke } from './bbc-run';
+import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, changeBbcProgram, type BbcRoms, type Stroke } from './bbc-run';
 import { listProgram, storedProgram } from './bbc-listing';
 import { BbcSession, type BbcSessionView, type BbcSnapshot, type RecorderPress } from './bbc-session';
 
 export type BbcMachineRequest = { id: number } & (
-  | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string }; share?: boolean }
-  | { do: 'program'; source: string }
+  | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string } }
+  | { do: 'program' | 'run'; source: string }
   | { do: 'frame'; elapsed: number; text: boolean }
   | { do: 'key'; key: string; down: boolean }
   | { do: 'type'; line: string }
@@ -40,13 +41,15 @@ const MOST_FRAMES = 4;
 let ready: Promise<unknown> | null = null;
 let create: (() => Fleet) | null = null;
 let machine: Fleet | null = null;
-/** The program last seen in a shared machine, by the page and the machine both. */
+/** The program the listing and the machine last agreed on. A prompt stage has no listing, so none. */
 let shared: Uint8Array | undefined;
+/** A program to run, once the machine is free for it. */
+let next: { program: Uint8Array; stopped?: boolean } | undefined;
 let owed = 0;
 let strokes: Stroke[] = [];
-/** A prompt stage's machine, with a note of what has been typed. `machine` is its machine. */
+/** The machine as the learner works it, with a note of what has been typed. `machine` is its machine. */
 let session: BbcSession<Fleet> | undefined;
-const press = (key: string, down: boolean) => (session ?? machine!).key(key, down);
+const press = (key: string, down: boolean) => session!.key(key, down);
 const newKeys = () => new KeyQueue(press);
 let keys = newKeys();
 let current: Stroke | undefined;
@@ -79,18 +82,39 @@ function clearKeys() {
   current = undefined;
 }
 
+/** Three frames down and three up, as a typed key has. */
+const ESCAPE: Stroke[] = [{ down: ['escape'], frames: 3 }, { down: [], frames: 3 }];
 /** An empty listing is a program too: BASIC's, after NEW. */
 const NOTHING = Uint8Array.of(0x0d, 0xff);
 const build = (source: string) => (source.trim() ? buildBbcBasic({ buildBasic }, source) : { program: NOTHING });
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, at) => byte === b[at]);
 
-/** A shared machine's program as a listing, if it has been changed there since the page last had it. */
+/** The machine's program as a listing, if it has been changed there since the page last had it. */
 function changedListing(): string | undefined {
-  if (!shared || !session?.atPrompt) return undefined;
+  if (!shared || next || !session?.atPrompt) return undefined;
   const program = storedProgram(memory);
   if (!program || same(program, shared)) return undefined;
   shared = program;
   return listProgram(memory, program);
+}
+
+/** Puts the program in at the prompt. */
+function change(program: Uint8Array) {
+  if (!same(program, shared!)) changeBbcProgram(machine!, program);
+  shared = program;
+}
+
+/** Runs what the page asked for: stops what is going, or a line half typed, then types RUN. */
+function runNext() {
+  if (!next || current || strokes.length || !keys.idle) return;
+  if (!next.stopped) {
+    next.stopped = true;
+    if (!session!.atPrompt || session!.line) strokes.push(...ESCAPE);
+  } else if (session!.atPrompt) {
+    change(next.program);
+    next = undefined;
+    typeLine('RUN');
+  }
 }
 
 async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
@@ -99,64 +123,61 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
     await (ready ??= Promise.all([initFleet(), initBuild198x()]));
     const program = request.prompt ? request.prompt.program : request.source;
     const built = program === undefined ? undefined : buildBbcBasic({ buildBasic }, program);
-    // A shared machine starts whatever its listing is like; the page then says what is wrong with it.
-    const refused = built && 'problem' in built;
-    if (refused && !request.share) return { id, problem: built.problem };
+    // The machine starts whatever its listing is like; the page then says what is wrong with it.
     const stored = built && 'program' in built ? built.program : undefined;
     const make = (create ??= bbcFactory(() => new Fleet('acorn-bbc-micro', 'acorn-bbc-micro-b'), request.roms));
     machine?.free();
     machine = null;
-    session = shared = undefined;
+    shared = next = undefined;
     clearKeys();
     owed = 0;
-    if (request.prompt) {
-      session = new BbcSession(make, stored);
-      machine = session.machine;
-    } else if (request.share) {
-      session = new BbcSession(make, stored);
-      machine = session.machine;
+    session = new BbcSession(make, stored);
+    machine = session.machine;
+    if (!request.prompt) {
       shared = stored ?? NOTHING;
       if (stored) typeLine('RUN');
-    } else {
-      machine = make();
-      placeBbcProgram(machine, stored!);
-      typeLine('RUN');
     }
     return { id, started: true };
   }
-  if (!machine) throw new Error('the BBC Micro has not started');
+  if (!machine || !session) throw new Error('the BBC Micro has not started');
   if (request.do === 'key') keys.add(request.key, request.down);
   if (request.do === 'type') return { id, typed: typeLine(request.line) };
   if (request.do === 'press') {
     if (request.button === 'off') clearKeys();
-    session?.press(request.button);
-    machine = session?.machine ?? machine;
+    session.press(request.button);
+    machine = session.machine;
   }
-  if (request.do === 'program') {
+  if (request.do === 'program' || request.do === 'run') {
     const built = build(request.source);
     if ('problem' in built) return { id, problem: built.problem };
-    if (!shared || !session?.atPrompt || strokes.length) return { id, placed: false };
-    if (!same(built.program, shared)) changeBbcProgram(machine, built.program);
-    shared = built.program;
+    if (request.do === 'run') {
+      next = { program: built.program };
+      return { id, placed: true };
+    }
+    // Nothing to put in, whatever the machine is doing.
+    if (same(built.program, next?.program ?? shared!)) return { id, placed: true };
+    if (!session.atPrompt || strokes.length || next) return { id, placed: false };
+    change(built.program);
     return { id, placed: true };
   }
   // Switched off, there is no machine to look at.
-  if (request.do === 'snapshot') return { id, snapshot: session && !session.off ? session.snapshot() : null };
+  if (request.do === 'snapshot') return { id, snapshot: !session.off ? session.snapshot() : null };
   if (request.do !== 'frame') return { id, typed: true };
   const each = machine.frame_ms();
   owed = Math.min(owed + request.elapsed, MOST_FRAMES * each);
   if (owed < each) return { id, frame: null };
   for (; owed >= each; owed -= each) {
+    runNext();
     typeOn();
     // A line being typed for the learner has the keyboard until it is in; their own keys wait their turn.
     if (!current && !strokes.length) keys.next();
-    (session ?? machine).step();
+    session.step();
   }
-  const off = !!session?.off;
+  const off = session.off;
   const pixels = machine.pixels();
   // A switched-off screen is black.
   if (off) pixels.forEach((_, at) => { pixels[at] = at % 4 === 3 ? 255 : 0; });
-  return { id, frame: { pixels, width: machine.width(), height: machine.height(), session: session?.view(), listing: request.text ? changedListing() : undefined, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
+  return { id, frame: { pixels, width: machine.width(), height: machine.height(), session: session.view(), listing: request.text ? changedListing() : undefined, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
 }
 
 // One at a time: a start waits for the WebAssembly, and nothing may overtake it.

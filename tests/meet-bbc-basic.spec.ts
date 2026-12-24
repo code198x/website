@@ -8,7 +8,8 @@ const arc = `${course}a-word-of-your-own/`;
 const verdict = (page: Page) => page.locator('.course-stage-verdict');
 const status = (page: Page) => page.locator('.basic-stage-status');
 const screenText = (page: Page) => page.locator('.basic-stage-transcript pre');
-const check = (page: Page) => page.getByRole('button', { name: 'Run and check' });
+const check = (page: Page) => page.getByRole('button', { name: 'Check', exact: true });
+const run = (page: Page) => page.getByRole('button', { name: 'Run', exact: true });
 
 test('without ROM files, a stage opens at its top and can still be read', async ({ page }) => {
   await page.goto(`${arc}say-something/`);
@@ -61,6 +62,7 @@ test.describe('with ROM files', () => {
     await expect(verdict(page)).toHaveText(/^Not yet: Nothing has been typed yet/, { timeout: 30_000 });
     // A mistake, put right, doesn't count.
     for (const line of ['MODE 1', 'COLOR 130']) await type(page, line);
+    await expect(screenText(page)).toHaveText(/Mistake\s+>$/, { timeout: 15_000 });
     await press.click();
     await expect(verdict(page)).toContainText('COLOUR is spelt with a U', { timeout: 30_000 });
     for (const line of ['COLOUR 130', 'CLS', 'COLOUR 1', 'PRINT "ADA"']) await type(page, line);
@@ -108,10 +110,8 @@ test.describe('with ROM files', () => {
     // While it runs, a change waits until it can go in.
     await listing.fill('10 PRINT "ONCE"');
     await expect(status(page)).toHaveText(/^The BBC is busy/, { timeout: 15_000 });
-    await page.locator('.sandbox-screen').focus();
-    await page.keyboard.press('Escape', { delay: 60 });
-    await expect(status(page)).toHaveText('Select the screen and type.', { timeout: 15_000 });
-    await type(page, 'RUN');
+    // Run stops what is going, and a line half typed, and then runs the listing.
+    await run(page).click();
     await expect(screenText(page)).toHaveText(/ONCE\s+>$/, { timeout: 15_000 });
 
     await listing.fill('PRINT');
@@ -133,22 +133,35 @@ test.describe('with ROM files', () => {
     await expect(screenText(page)).toHaveText(/>RUN\s+WET PAINT\s+Mistake at line 30\s+>20 CLS\s+>$/);
   });
 
+  test('Run brings the screen back into view from under a long listing', async ({ page }) => {
+    await open(page, 'ten-coins', 'shove');
+    await expect(status(page)).toHaveText(/^Running/, { timeout: 30_000 });
+    await run(page).scrollIntoViewIfNeeded();
+    await run(page).click();
+    await expect(page.locator('.sandbox-screen')).toBeInViewport({ ratio: 0.9 });
+    await expect(page.locator('.sandbox-screen')).toBeFocused();
+    await expect(screenText(page)).toContainText('Player 1: press a key to shove', { timeout: 15_000 });
+  });
+
   test('a new word can be typed on the screen, small letters and all', async ({ page }) => {
     await open(page, 'name-a-job');
     await expect(screenText(page)).toContainText('THANK YOU', { timeout: 30_000 });
     const typeSign = async () => {
       await page.locator('.sandbox-screen').focus();
-      await page.keyboard.press('CapsLock');
       for (const letter of 'PROC') await page.keyboard.press(`Shift+Key${letter}`, { delay: 90 });
       for (const letter of 'sign') await page.keyboard.press(letter, { delay: 90 });
       await page.keyboard.press('Enter', { delay: 90 });
     };
+    await page.locator('.sandbox-screen').focus();
+    await page.keyboard.press('CapsLock');
     await typeSign();
     await expect(screenText(page)).toContainText('>PROCsign\n\nNo such FN/PROC', { timeout: 30_000 });
     await page.locator('.sandbox-source').fill('10 PROCsign\n20 PROCsign\n30 END\n40 DEF PROCsign\n50 PRINT "WET PAINT"\n60 ENDPROC');
+    await run(page).click();
     await check(page).click();
     await expect(verdict(page)).toContainText('Passed', { timeout: 30_000 });
     await expect(screenText(page)).toHaveText(/(WET PAINT\s+){2}>$/, { timeout: 30_000 });
+    // It is the same machine, so its CAPS LOCK is still off.
     await typeSign();
     await expect(screenText(page)).toContainText('>PROCsign\nWET PAINT', { timeout: 30_000 });
   });
@@ -197,6 +210,7 @@ test.describe('with ROM files', () => {
   test('a question is answered on the screen, and the check gives answers of its own', async ({ page }) => {
     await open(page, 'how-many', 'night-train');
     await page.locator('.sandbox-source').fill(readFileSync(path.resolve('src/courses/acorn-bbc-micro/meet-bbc-basic/how-many/reference.bas'), 'utf8').replace('40 PROCengine', '40 PROCengine:REM mine'));
+    await run(page).click();
     await check(page).click();
     await expect(verdict(page)).toContainText('Passed: The check ran your program three times', { timeout: 30_000 });
     await expect(screenText(page)).toHaveText(/How many carriages\?$/, { timeout: 30_000 });
@@ -211,6 +225,7 @@ test.describe('with ROM files', () => {
     test.setTimeout(90_000);
     await open(page, 'knock-and-clatter', 'shove');
     await page.locator('.sandbox-source').fill(readFileSync(path.resolve('src/courses/acorn-bbc-micro/meet-bbc-basic/knock-and-clatter/reference.bas'), 'utf8'));
+    await run(page).click();
     await check(page).click();
     await expect(verdict(page)).toContainText('Passed: Five beds', { timeout: 40_000 });
     for (const player of [1, 2]) {
@@ -232,6 +247,7 @@ test.describe('with ROM files', () => {
         const source = document.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
         source.value = '10 PRINT "THE NEW ONE"';
         source.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector<HTMLButtonElement>('.course-stage-run')!.click();
         document.querySelector<HTMLButtonElement>('.course-stage-check')!.click();
       });
       watch.observe(status, { childList: true });

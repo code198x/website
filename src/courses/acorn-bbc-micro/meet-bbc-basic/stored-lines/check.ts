@@ -5,7 +5,7 @@ const SIGN = ['WET PAINT', 'DO NOT SIT HERE', 'THANK YOU'];
 const plain = (text: string) => text.toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 
 export default bbcCheck({
-  run: { frames: 50, share: true },
+  run: { frames: 50 },
   test(machine) {
     const report = machine.report();
     if (report?.message === 'Mistake') return fail(`The BBC Micro stopped and said Mistake at line ${report.line}. It doesn't know a command in that line, so look at how it's spelt.`);

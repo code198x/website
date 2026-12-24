@@ -1,11 +1,12 @@
 /**
  * The visible BBC Micro of a BASIC course stage (BbcBasicStage.astro).
  *
- * Its hidden `.sandbox-run` button, pressed by the stage's "Run and check",
- * starts the listing on a fresh Model B in a worker of its own. The check runs
- * elsewhere, on another. Neither can start until the learner has chosen their
- * ROM files, so the stage asks for those first. The machine runs only while
- * its stage is on screen.
+ * Its hidden `.sandbox-run` button starts a fresh Model B in a worker of its
+ * own, with the listing in memory and running. From then on the listing and
+ * the BBC hold one program, and either can be changed; the stage's "Run" types
+ * RUN. The check runs elsewhere, on another machine. Neither can start until
+ * the learner has chosen their ROM files, so the stage asks for those first.
+ * The machine runs only while its stage is on screen.
  */
 import { ROM_NAMES, addBbcRoms, bbcRoms, forgetBbcRoms, missingBbcRoms, onBbcRoms } from './bbc-firmware';
 import type { BbcSessionView, RecorderPress } from './bbc-session';
@@ -18,11 +19,15 @@ import BbcMachineWorker from './bbc-machine-worker.ts?worker';
 const TAP_MS = 80;
 /** How long the listing is left alone before a change to it goes into the machine: a pause in typing, not a gap between letters. */
 const SETTLE_MS = 700;
+/** Frames a program goes on for before the page says it is running. */
+const BUSY_FRAMES = 50;
 /** Frames drawn between updates of the screen's text. */
 const TEXT_EVERY = 10;
 
-/** What to say about a prompt stage's machine: what it is doing, or what it wants next. */
-function describe({ off, doing, key, rewinding, program, name, wound, last }: BbcSessionView): string {
+const RUNNING = 'Running. Select the screen to give it keys, or press Escape there to stop it.';
+
+/** What to say about the machine: what it is doing, or what it wants next. */
+function describe({ off, busy, doing, key, rewinding, program, name, wound, last }: BbcSessionView): string {
   if (off) return name ? 'Switched off. The memory is empty now, but the tape still has your program.' : 'Switched off. The memory is empty now.';
   if (doing === 'asking') return key === 'record' ? 'The recorder is recording. Press RETURN on the BBC.' : 'The BBC wants the recorder started. Press Record, then RETURN on the BBC.';
   if (doing === 'saving') return key === 'record' ? 'Recording. Your program is being copied from the memory to the tape.' : "The BBC is sending your program, but the recorder isn't recording.";
@@ -36,7 +41,7 @@ function describe({ off, doing, key, rewinding, program, name, wound, last }: Bb
   if (last?.missed) return "Nothing went on the tape, because the recorder wasn't recording. Save it again.";
   if (last?.off) return program ? 'Select the screen and type.' : 'Switched on again, with nothing in its memory.';
   if (last?.saved) return 'Saved. Your program is on the tape, and still in the memory too.';
-  return 'Select the screen and type.';
+  return busy ? RUNNING : 'Select the screen and type.';
 }
 
 /** What the recorder is doing, for the label under its tape. */
@@ -105,8 +110,8 @@ function initialise() {
     const roms = find<HTMLElement>('.basic-stage-roms');
     const tape = root.querySelector<HTMLElement>('.basic-stage-recorder');
     const prompt: { program?: string } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
-    /** The listing and the machine's memory are one program. */
-    const share = 'share' in root.dataset;
+    /** The stage's own Run button, where there is a listing to run. */
+    const go = root.closest('.course-stage')?.querySelector<HTMLButtonElement>('.course-stage-run');
     const context = canvas.getContext('2d')!;
 
     let runner: BbcRunner | null = null;
@@ -115,6 +120,7 @@ function initialise() {
     let frame = 0;
     let last = 0;
     let drawn = 0;
+    let busyFor = 0;
     /** A run was asked for before there were ROMs to run it with. */
     let wanted = false;
     let arriving = false;
@@ -158,27 +164,36 @@ function initialise() {
     let following = false;
 
     /** Puts the listing into the machine's memory. */
-    async function put() {
-      if (!share || !running) return;
+    async function put(how: 'program' | 'run' = 'program') {
+      if (!source || !running) return;
       const asked = runner!;
-      const text = source!.value;
-      const reply = await asked.ask({ do: 'program', source: text }).catch(() => null);
-      if (!reply || asked !== runner || text !== source!.value) return;
+      const text = source.value;
+      const reply = await asked.ask({ do: how, source: text }).catch(() => null);
+      if (!reply || asked !== runner || text !== source.value) return;
       const refused = 'problem' in reply ? reply.problem : '';
       waiting = 'placed' in reply && !reply.placed;
       ahead = waiting || !!refused;
       error!.hidden = !refused;
       error!.textContent = refused && `This isn't in the BBC yet. ${refused}`;
-      source!.toggleAttribute('aria-invalid', !!refused);
+      if (refused) source.setAttribute('aria-invalid', 'true');
+      else source.removeAttribute('aria-invalid');
     }
-    if (share) {
-      source!.addEventListener('input', () => {
-        if (following) return;
-        ahead = true;
-        clearTimeout(settling);
-        settling = setTimeout(() => void put(), SETTLE_MS);
-      }, { signal });
-    }
+    source?.addEventListener('input', () => {
+      if (following) return;
+      ahead = true;
+      clearTimeout(settling);
+      settling = setTimeout(() => void put(), SETTLE_MS);
+    }, { signal });
+    go?.addEventListener('click', (event) => {
+      clearTimeout(settling);
+      // With no machine yet, a new one runs it as it starts.
+      if (running) void put('run');
+      else run.click();
+      // Under a long listing the button is a long way from the screen, and the machine runs only in view.
+      if (!canvas.hidden) canvas.scrollIntoView({ block: 'nearest' });
+      // A program that is running wants keys. The keyboard's own focus stays where it was put.
+      if (event.detail && !canvas.hidden) canvas.focus({ preventScroll: true });
+    }, { signal });
     /** Shows a program changed on the machine, unless the learner is part of the way through changing it here. */
     function follow(listing: string) {
       if (ahead) return;
@@ -193,7 +208,7 @@ function initialise() {
       runner.dispose();
       runner = null;
       running = false;
-      if (!signal.aborted) say(`The BBC Micro stopped: ${message(reason)} ${prompt ? 'Start again gives you another.' : 'Run and check starts it again.'}`);
+      if (!signal.aborted) say(`The BBC Micro stopped: ${message(reason)} Start again gives you another.`);
     }
 
     /** Asks for the next picture only when the last has come, so a slow machine falls behind rather than piling up. */
@@ -212,11 +227,13 @@ function initialise() {
           if (session) {
             showTape(session);
             const now = waiting ? "The BBC is busy, so your change isn't in it yet. Press Escape on its screen." : describe(session);
-            if (now !== status.textContent && drawn % TEXT_EVERY === 0) say(now);
+            // A quick command is over before this is worth saying.
+            if (now === RUNNING) busyFor++;
+            else busyFor = 0;
+            if (now !== status.textContent && drawn % TEXT_EVERY === 0 && (now !== RUNNING || busyFor > BUSY_FRAMES)) say(now);
           }
           if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
           context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), width, height), 0, 0);
-          delete canvas.dataset.blank;
           if (text !== undefined) transcript.textContent = text;
           drawn++;
         }
@@ -251,10 +268,9 @@ function initialise() {
         runner.dispose();
         runner = null;
         running = false;
-        canvas.dataset.blank = '';
       }
       if (ready && wanted) void start();
-      else if (!running) say(ready ? prompt ? 'Start again switches the BBC Micro on.' : 'Run and check starts your listing here.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
+      else if (!running) say(ready ? 'Start again switches the BBC Micro on.' : missing.length < 3 ? `Still needed: ${missing.map((id) => ROM_NAMES[id]).join(' and ')}.` : '');
     }
 
     async function start() {
@@ -278,21 +294,12 @@ function initialise() {
       running = false;
       try {
         runner ??= new BbcRunner();
-        const reply = await runner.ask({ do: 'start', roms: own, source: source?.value ?? '', prompt, share });
+        const reply = await runner.ask({ do: 'start', roms: own, source: source?.value ?? '', prompt });
         if (signal.aborted) return;
-        if ('problem' in reply) {
-          if (!error || !source) throw new Error(reply.problem);
-          error.textContent = reply.problem;
-          error.hidden = false;
-          source.setAttribute('aria-invalid', 'true');
-          say("The BBC Micro can't run your listing yet. The reason is shown under it.");
-          return;
-        }
         running = true;
         carryOn();
         drawn = 0;
-        if (share) void put();
-        else if (!prompt) say('Running your listing. Select the screen to type into it.');
+        void put();
       } catch (reason) {
         stop(reason);
       } finally {
@@ -310,8 +317,7 @@ function initialise() {
     source?.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
-        // Here a run is the learner's to type, so this is only the check.
-        (share ? root.closest('.course-stage')!.querySelector<HTMLButtonElement>('.course-stage-check')! : run).click();
+        (go ?? run).click();
       }
     }, { signal });
 
@@ -335,7 +341,7 @@ function initialise() {
 
     find('.basic-stage-line').addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!running) { say(prompt ? "The BBC Micro isn't on yet." : 'Run your listing first, then type into it.'); return; }
+      if (!running) { say("The BBC Micro isn't on yet."); return; }
       const reply = await runner!.ask({ do: 'type', line: line.value }).catch(() => null);
       if (reply && 'typed' in reply && reply.typed !== true) say(`"${reply.typed.untypable}" isn't on a BBC Micro's keys.`);
       else line.value = '';
