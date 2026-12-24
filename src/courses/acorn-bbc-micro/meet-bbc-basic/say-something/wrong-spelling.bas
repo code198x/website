@@ -1,6 +1,3 @@
 REM expect: COLOUR is spelt with a U
 MODE 1
 COLOR 130
-CLS
-COLOUR 1
-PRINT "GRACE"

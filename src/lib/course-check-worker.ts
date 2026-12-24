@@ -12,7 +12,7 @@ import initAssembler, * as assembler from '@asm198x/z80';
 import { buildBasic } from '@build198x/web';
 import initFleet, { Fleet } from '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js';
 import initSpectrum, { Spectrum } from '@emu198x/zx-spectrum';
-import { bbcFactory, runBbcStage, type BbcRoms, type BbcTools } from './bbc-run';
+import { bbcFactory, checkBbcSnapshot, runBbcStage, type BbcRoms, type BbcTools } from './bbc-run';
 import type { ArtCheck, BbcCheck, Check } from './course-check';
 import { runArtStage } from './course-art';
 import { bootedFrom } from './spectrum-boot-snapshot';
@@ -49,7 +49,8 @@ self.onmessage = async ({ data }: MessageEvent<CheckRequest>) => {
     if ('kind' in check && check.kind === 'bbc-basic') {
       if ('art' in data) throw new Error(`${data.check} checks code, not art`);
       if (!data.roms) throw new Error('the BBC Micro needs your ROM files');
-      self.postMessage({ id: data.id, result: runBbcStage(await loadBbcTools(data.roms), data.source, check) } satisfies CheckReply);
+      const own = await loadBbcTools(data.roms);
+      self.postMessage({ id: data.id, result: data.snapshot ? checkBbcSnapshot(own, data.snapshot, check) : runBbcStage(own, data.source, check) } satisfies CheckReply);
       return;
     }
     const tools = await loadTools();

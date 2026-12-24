@@ -11,7 +11,8 @@
  * The editor starts with the folder's start program: start.asm for an
  * assembly stage, in the assembly sandbox, or start.bas for a BASIC stage,
  * in BasicStage, or BbcBasicStage for a BBC Micro check. A check with
- * `run.prompt` has lines to type at the prompt there instead.
+ * `run.prompt` has lines to type at the prompt there instead; on a BBC Micro
+ * the learner types into the machine, and "Check" judges it as it stands.
  * "Move on" goes to the next stage without
  * passing. Progress is kept by course and stage id (src/lib/course-progress.ts).
  * See the course specification in the docs repository, specifications/course.md.
@@ -57,13 +58,16 @@ if (!fs.existsSync(path.join(folder, 'check.ts'))) throw new Error(`CourseStage:
 const checks = import.meta.glob<{ default: Check | BbcCheck }>('../courses/**/check.ts', { eager: true });
 const definition = checks[`../courses/${check}/check.ts`]?.default;
 const bbc = !!definition && 'kind' in definition && definition.kind === 'bbc-basic';
+/** A BBC Micro the learner types into, with no listing. The answer is a script: lines to type, and buttons in brackets. */
+const live = bbc && !!(definition as BbcCheck).run.prompt;
+const steps = live ? reference.split('\n').map((step) => step.trim()).filter(Boolean) : [];
 const sound = !!definition && 'listen' in definition.run && !!definition.run.listen;
 /** The keys the check holds are the ones the learner's program is about. */
 const keys = [...new Set(definition && !bbc && 'keys' in definition.run ? definition.run.keys?.map(({ key }) => key) : [])].sort();
 const files = (definition && 'files' in definition && definition.files) || {};
 ---
 
-<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-machine={bbc ? 'acorn-bbc-micro' : undefined} data-next={next} data-mark={mark}>
+<section class="course-stage" data-course={course} data-stage={stage} data-check={check} data-dialect={dialect} data-machine={bbc ? 'acorn-bbc-micro' : undefined} data-next={next} data-mark={mark} data-live={live ? '' : undefined}>
   {/* Hints off: between frames the emulator can report a looping program's PC past its last byte (emu198x#2441).
       The sandbox's box dissolves into this grid, so the machine runs while this stage is on screen instead. */}
   {bbc
@@ -73,7 +77,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
     : <AssembleAndRun system="sinclair-zx-spectrum" src={`courses/${check}/start.asm`} source={start} dialect={dialect} executionHints={false} visibilityScope=".course-stage" companionSources={files} stage />}
 
   <div class="course-stage-controls">
-    <button type="button" class="course-stage-check course-lead control" disabled title="Run and check (Ctrl+Enter or Command+Enter)">Run and check</button>
+    <button type="button" class="course-stage-check course-lead control" disabled title={live ? undefined : 'Run and check (Ctrl+Enter or Command+Enter)'}>{live ? 'Check' : 'Run and check'}</button>
     <button type="button" class="course-stage-hint control" hidden>Hint</button>
     <button type="button" class="course-stage-show control">Show me</button>
     <button type="button" class="course-stage-again control" hidden>Start again</button>
@@ -95,7 +99,14 @@ const files = (definition && 'files' in definition && definition.files) || {};
   </div>
 
   <div class="course-stage-answer" hidden>
-    <p class="label">A working answer is now in the editor.</p>
+    {live
+      ? <>
+          <p class="label">One way to do it</p>
+          <ol class="course-stage-steps">
+            {steps.map((step) => /^\[.*\]$/.test(step) ? <li>Press {step.slice(1, -1)}</li> : <li>Type <code>{step}</code></li>)}
+          </ol>
+        </>
+      : <p class="label">A working answer is now in the editor.</p>}
     <slot name="answer" />
   </div>
 
@@ -104,7 +115,8 @@ const files = (definition && 'files' in definition && definition.files) || {};
 
 <script>
   import { bbcRoms } from '../lib/bbc-firmware';
-  import { checkInWorker } from '../lib/course-check-client';
+  import { bbcSnapshots } from '../lib/bbc-live';
+  import { checkInWorker, checkSnapshotInWorker } from '../lib/course-check-client';
   import { PROGRESS_EVENT, pageProgress, type StageState } from '../lib/course-progress';
   import { decorateEditor, markLine } from '../lib/course-editor';
 
@@ -123,6 +135,9 @@ const files = (definition && 'files' in definition && definition.files) || {};
     skipped: 'Skipped. You can come back to this stage at any time.',
   };
 
+  // A stage with no listing has nothing to run, only to check.
+  const forLive = (text: string | null) => text && text.replace('Run and check your program', 'Check').replace('Change it or write your own, then run and check', 'Do it your own way, then check');
+
   function initialiseStages() {
     const progress = pageProgress();
     for (const root of document.querySelectorAll<HTMLElement>('.course-stage')) {
@@ -138,12 +153,14 @@ const files = (definition && 'files' in definition && definition.files) || {};
       const moveButton = root.querySelector<HTMLButtonElement>('.course-stage-move')!;
       // Looked up on use: the syntax-highlighting editor may move the textarea once it loads.
       const source = () => root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
+      const live = 'live' in root.dataset;
 
       // The state this stage recorded on this visit, if its record stood.
       let here: StageState | undefined;
       const show = () => {
         const state = progress.stage(course, stage);
-        const text = !state ? null : state === here ? NOW[state] : EARLIER[state];
+        const words = !state ? null : state === here ? NOW[state] : EARLIER[state];
+        const text = live ? forLive(words) : words;
         status.hidden = !text;
         status.textContent = text ?? '';
         root.dataset.state = state ?? '';
@@ -213,6 +230,8 @@ const files = (definition && 'files' in definition && definition.files) || {};
       let setAside: string[] | null = null;
       let mine = false;
       const offer = () => {
+        // Here it is another machine, not other text.
+        if (live) return void (again.hidden = false);
         again.textContent = setAside ? 'Put my edits back' : 'Start again';
         again.hidden = !setAside && editors().every((editor) => editor.value === editor.defaultValue);
       };
@@ -221,6 +240,12 @@ const files = (definition && 'files' in definition && definition.files) || {};
         offer();
       });
       again.addEventListener('click', () => {
+        if (live) {
+          verdict.hidden = true;
+          show();
+          runButton.click();
+          return;
+        }
         mine = true;
         if (setAside) {
           editors().forEach((editor, place) => {
@@ -241,7 +266,9 @@ const files = (definition && 'files' in definition && definition.files) || {};
       // Line endings and trailing spaces aside, is this the answer "Show me" gave?
       // A learner who never asked for it can arrive at the same text, and has solved the stage.
       const tidy = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
-      const isShownAnswer = (text: string) => progress.stage(course, stage) === 'shown' && tidy(text) === tidy(reference);
+      // Typed at a machine, other lines may have come first.
+      const shownLines = tidy(reference.replace(/^\[.*\]$\n?/gm, ''));
+      const isShownAnswer = (text: string) => progress.stage(course, stage) === 'shown' && (live ? `\n${tidy(text)}`.endsWith(`\n${shownLines}`) : tidy(text) === tidy(reference));
 
       let checking = false;
       const runCheck = async () => {
@@ -252,20 +279,26 @@ const files = (definition && 'files' in definition && definition.files) || {};
         result.dataset.outcome = 'checking';
         say('Checking…');
         try {
-          const text = source().value;
           const roms = root.dataset.machine === 'acorn-bbc-micro' ? await bbcRoms() : undefined;
           if (roms === null) {
             // Not the program's fault, so no verdict on it.
             result.dataset.outcome = 'waiting';
-            say("Your program hasn't been checked. The BBC Micro needs your ROM files first: choose them where its screen will be.");
+            say(`${live ? 'Nothing has' : "Your program hasn't"} been checked. The BBC Micro needs your ROM files first: choose them where its screen will be.`);
             return;
           }
-          const outcome = await checkInWorker(check, text, dialect, roms);
+          const snapshot = live ? await bbcSnapshots.get(root.querySelector('.basic-stage')!)?.() : undefined;
+          if (live && !snapshot) {
+            result.dataset.outcome = 'waiting';
+            say("The BBC Micro isn't switched on, so there is nothing to check yet.");
+            return;
+          }
+          const text = snapshot ? snapshot.typed.filter(({ error }) => !error).map(({ line }) => line).join('\n') : source().value;
+          const outcome = snapshot ? await checkSnapshotInWorker(check, snapshot, roms!) : await checkInWorker(check, text, dialect, roms);
           if (outcome.passed && isShownAnswer(text)) {
             // The shown answer works, but running it isn't solving the stage,
             // and a progress file shown to a teacher must not say it was.
             result.dataset.outcome = 'shown';
-            say(`That's the answer from "Show me", and it works: ${outcome.message} To pass this stage, change it or write your own.`);
+            say(`That's the answer from "Show me", and it works: ${outcome.message} To pass this stage, ${live ? 'do it your own way' : 'change it or write your own'}.`);
             record('shown');
             return;
           }
@@ -290,7 +323,7 @@ const files = (definition && 'files' in definition && definition.files) || {};
       const before = root.querySelector<HTMLElement>('.course-stage-before')!;
       let kept = false;
       runButton.addEventListener('click', () => {
-        if (kept || 'arriving' in root.dataset) return;
+        if (live || kept || 'arriving' in root.dataset) return;
         const screen = root.querySelector<HTMLCanvasElement>('.sandbox-screen');
         const copy = before.querySelector('canvas')!.getContext('2d');
         // A BBC Micro has nothing on its screen until the first run, so that run's screen is the one to keep.
@@ -303,19 +336,21 @@ const files = (definition && 'files' in definition && definition.files) || {};
       }, { capture: true });
       runButton.addEventListener('click', () => {
         if ('arriving' in root.dataset) delete root.dataset.arriving;
-        else void runCheck();
+        else if (!live) void runCheck();
       });
       checkButton.addEventListener('click', () => {
-        if (runButton.disabled) void runCheck();
+        if (live || runButton.disabled) void runCheck();
         else runButton.click();
       });
 
       root.querySelector('.course-stage-show')!.addEventListener('click', () => {
-        const editor = source();
-        const drawer = editor.closest('details');
-        if (drawer) drawer.open = true;
-        editor.value = reference;
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        if (!live) {
+          const editor = source();
+          const drawer = editor.closest('details');
+          if (drawer) drawer.open = true;
+          editor.value = reference;
+          editor.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         answer.hidden = false;
         record('shown');
       });
@@ -382,9 +417,15 @@ const files = (definition && 'files' in definition && definition.files) || {};
       align-items: start;
     }
     .course-stage :global(.sandbox-editor) { align-self: stretch; }
+    /* No listing: the machine gets the room, and the rest stands beside it. */
+    .course-stage[data-live] {
+      grid-template-areas: "machine controls" "machine hints" "machine result" "machine answer" "machine .";
+      grid-template-rows: repeat(4, auto) 1fr;
+    }
   }
   .course-stage-controls { display: flex; flex-wrap: wrap; gap: 8px; }
   .course-stage-answer { padding: 16px 20px; border: 1px dashed var(--h-ink-muted); background: var(--h-page); font: 1.0625rem/1.55 var(--h-font-ui); }
+  .course-stage-steps { margin: 0 0 12px; padding-inline-start: 1.5rem; display: grid; gap: 4px; }
   /* Once the stage is passed, the way on leads and checking again is the quiet choice. */
   .course-stage[data-state='passed'] .course-stage-check { border-color: var(--h-line); background: var(--h-page); color: var(--h-ink); font-weight: 400; }
   .course-stage-move[hidden], .course-stage-again[hidden], .course-stage-hint[hidden], .course-stage-show[hidden], .course-stage-hints[hidden] { display: none; }

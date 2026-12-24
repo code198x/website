@@ -86,8 +86,8 @@ for (const [module, { default: stage }] of Object.entries(checks)) {
     const run = async (file: string) => {
       const source = await readFile(path.join(folder, file), 'utf8');
       if (art) return runArt(stage as ArtCheck, folder, source);
-      // A check that adds lines of its own takes the low numbers, and the comment is on one.
-      if (bbc) return runBbcStage(bbcTools, (stage as BbcCheck).run.before ? source.replace(/^\s*1 REM expect:.*\n/, '') : source, stage);
+      // A check that adds lines of its own takes the low numbers, and the comment is on one. At the prompt it would be typed.
+      if (bbc) return runBbcStage(bbcTools, (stage as BbcCheck).run.before || (stage as BbcCheck).run.prompt ? source.replace(/^\s*(?:1 )?REM expect:.*\n/, '') : source, stage);
       const code = stage as Check;
       // The Spectrum would type the comment too, a key at a time.
       if (code.run.prompt) return runBasicStage(tools, source.replace(/^REM expect:.*\n/, ''), code);

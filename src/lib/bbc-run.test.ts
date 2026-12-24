@@ -8,6 +8,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { bbcRoms, packageFile } from './bbc-roms.node';
 import { bbcFactory, runBbcStage, type BbcTools } from './bbc-run';
+import { BbcSession } from './bbc-session';
 import { bbcCheck, pass, type BbcCheck, type BbcStageMachine } from './course-check';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -37,6 +38,53 @@ describe.skipIf(!bbcRoms)('a BBC BASIC program on the real ROMs', () => {
     }));
     return { result, reading };
   }
+
+  describe('typed into by a learner', () => {
+    const start = () => {
+      const session = new BbcSession(tools.createBbc);
+      const press = (...keys: string[]) => {
+        for (const key of keys) {
+          session.key(key, true);
+          for (let frame = 0; frame < 3; frame++) session.step();
+          session.key(key, false);
+          for (let frame = 0; frame < 3; frame++) session.step();
+        }
+      };
+      return { session, press };
+    };
+
+    it('notes each line as it stood at RETURN, and only the errors it gave', () => {
+      const { session, press } = start();
+      press('c', 'l', 's', 'x', 'delete', 'enter');
+      press('enter');
+      press('p', 'q', 'enter');
+      press('c', 'l', 's', 'enter');
+      expect(session.typed).toEqual([{ line: 'CLS' }, { line: 'PQ', error: 'Mistake' }, { line: 'CLS' }]);
+      session.machine.free();
+    });
+
+    it('reads a line that runs over the edge of the screen, and drops one given up with Escape', () => {
+      const { session, press } = start();
+      press('c', 'l', 's', 'escape');
+      press('r', 'e', 'm', ...Array<string>(50).fill('a'), 'delete', 'delete', 'enter');
+      expect(session.typed).toEqual([{ line: `REM${'A'.repeat(48)}` }]);
+      session.machine.free();
+    });
+
+    it('counts a line as busy until the prompt is back', () => {
+      const { session, press } = start();
+      press('c', 'h', 'a', 'i', 'n');
+      session.key('shift', true);
+      press('2', '2');
+      session.key('shift', false);
+      press('enter');
+      expect(session.snapshot().typed).toEqual([{ line: 'CHAIN""', busy: true }]);
+      press('escape');
+      for (let frame = 0; frame < 20; frame++) session.step();
+      expect(session.snapshot().typed).toEqual([{ line: 'CHAIN""', error: 'Escape' }]);
+      session.machine.free();
+    });
+  });
 
   it.each([0, 1, 2, 3, 4, 5, 6, 7])('reads text off the screen in MODE %i', (mode) => {
     const { reading } = seen(`10 MODE ${mode}\n20 PRINT "First"\n30 PRINT TAB(3,9);"Hello, 198x!"`, {}, (machine) => [machine.mode(), machine.screenText()] as const);

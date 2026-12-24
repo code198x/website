@@ -195,10 +195,14 @@ export interface BbcTyped {
   line: string;
   /** The error it gave, such as `Mistake`; undefined if it gave none. */
   error?: string;
-  /** It saved a program, so the machine was then switched off and on with that tape in the recorder. */
+  /** It saved a program, and the recorder was recording. */
   saved?: boolean;
-  /** The machine was still busy with it when the check stopped waiting. No line was typed after it. */
+  /** It sent a program to the recorder, which wasn't recording. */
+  missed?: boolean;
+  /** The machine was still busy with it at the check. */
   busy?: boolean;
+  /** The machine was switched off after it, before anything else was typed. */
+  off?: boolean;
 }
 
 /** A BBC Micro after the learner's program has run, as a check sees it. */
@@ -265,11 +269,11 @@ export interface BbcCheck {
     /** What to say if the program is still going when it is time for a command, in place of the usual words. */
     unfinished?: string;
     /**
-     * Makes this a prompt stage: the editor holds lines for the prompt, not a
-     * listing, and each is typed there in turn. `program`, if given, is in
-     * memory first. When a line saves it, RETURN is pressed as the machine
-     * asks, then the machine is switched off and on with the tape still in
-     * the recorder. Only `frames` goes with it: the longest wait for a line.
+     * Makes this a prompt stage: there is no listing. The learner types into
+     * the BBC Micro itself, and the check judges that machine as it stands.
+     * `program`, if given, is in memory first. The fixtures are scripts: lines
+     * to type, and buttons such as `[Record]` (bbc-run.ts). `frames` is the
+     * longest wait after each.
      */
     prompt?: {
       program?: string;
@@ -318,10 +322,10 @@ export interface ArtCheck {
 export const check = (definition: Check): Check => definition;
 export const artCheck = (definition: Omit<ArtCheck, 'kind'>): ArtCheck => ({ kind: 'art', ...definition });
 export const bbcCheck = (definition: Omit<BbcCheck, 'kind'>): BbcCheck => ({ kind: 'bbc-basic', ...definition });
-/** In a prompt stage: the first error the BBC Micro answered a line with, as a failed result. `hint` says more about it. */
+/** In a prompt stage: the error the BBC Micro answered the latest line with, as a failed result. Earlier mistakes have been put right, or show in the outcome. `hint` says more about it. */
 export function bbcAnswered(machine: BbcStageMachine, hint: (typed: BbcTyped) => string = () => ''): Result | undefined {
-  const typed = machine.typed().find(({ error }) => error);
-  return typed && fail(`The BBC Micro answered ${typed.error} to this line: ${typed.line}. ${hint(typed)}`.trim());
+  const typed = machine.typed().at(-1);
+  return typed?.error ? fail(`The BBC Micro answered ${typed.error} to this line: ${typed.line}. ${hint(typed)}`.trim()) : undefined;
 }
 export const pass = (message: string): Result => ({ passed: true, message });
 export const fail = (message: string): Result => ({ passed: false, message });
