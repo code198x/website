@@ -8,7 +8,8 @@ const stage = (page: Page, name: string) => page.locator(`.course-stage[data-sta
 const job = (page: Page) => stage(page, 'name-a-job');
 const train = (page: Page) => stage(page, 'three-carriages');
 const result = (page: Page) => train(page).locator('.course-stage-result');
-const check = (page: Page) => train(page).getByRole('button', { name: 'Run and check' });
+const check = (page: Page) => train(page).getByRole('button', { name: 'Check', exact: true });
+const run = (page: Page) => train(page).getByRole('button', { name: 'Run', exact: true });
 
 test.describe('without ROM files', () => {
   test('a stage asks for them where the screen will be, and marks nothing wrong', async ({ page }) => {
@@ -52,15 +53,18 @@ test.describe('with ROM files', () => {
 
   test('finds the fault, passes the mended program, and runs both where the learner can see', async ({ page }) => {
     await choose(page);
+    await run(page).click();
     await check(page).click();
     await expect(result(page)).toContainText('Not yet: It was asked for 3 carriages, and drew 1.', { timeout: 30_000 });
     await expect(screenText(page)).toContainText('How many carriages', { timeout: 30_000 });
+    // The picture follows the text a moment behind.
+    await page.waitForTimeout(500);
 
     const source = train(page).locator('.sandbox-source');
     await source.fill((await source.inputValue()).replace(/(PROCcarriage\(x%,y%\)\n)/, '$1205 LOCAL n%\n'));
     await check(page).click();
     await expect(result(page)).toContainText('Passed: It was asked for 3 carriages, and drew 3', { timeout: 30_000 });
-    // Beside the pass is the screen from the first run, which had the question on it, not the blank one before it.
+    // Beside the pass is the screen from before the change, which had the question on it.
     const colours = await train(page).locator('.course-stage-before canvas').evaluate((canvas: HTMLCanvasElement) => new Set(new Uint32Array(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size);
     expect(colours).toBeGreaterThan(1);
   });
@@ -73,7 +77,8 @@ test.describe('with ROM files', () => {
     await expect(job(page).locator('.basic-stage-status')).toHaveText('Still needed: SAA5050 characters.');
     await expect(job(page).locator('.sandbox-screen')).toBeHidden();
     await files.setInputFiles(roms[2]);
-    await job(page).getByRole('button', { name: 'Run and check' }).click();
+    await job(page).getByRole('button', { name: 'Run', exact: true }).click();
+    await job(page).getByRole('button', { name: 'Check', exact: true }).click();
     await expect(job(page).locator('.basic-stage-transcript pre')).toContainText('WET PAINT', { timeout: 30_000 });
     // The picture itself, not the machine's memory: lit dots along the top row, where the sign is.
     await expect.poll(() => job(page).locator('.sandbox-screen').evaluate((canvas: HTMLCanvasElement) => {
@@ -85,7 +90,7 @@ test.describe('with ROM files', () => {
 
   test('the learner can answer the program by typing on the screen', async ({ page, isMobile }) => {
     await choose(page);
-    await check(page).click();
+    await run(page).click();
     await expect(screenText(page)).toContainText('How many carriages', { timeout: 30_000 });
     if (isMobile) {
       await train(page).getByText('Typing on a phone or tablet').click();
@@ -119,7 +124,8 @@ test.describe('with ROM files', () => {
   test('a space after PROC is caught before the program runs, beside the listing and in the verdict', async ({ page }) => {
     await choose(page);
     await job(page).locator('.sandbox-source').fill('10 CLS\n20 PROC sign');
-    await job(page).getByRole('button', { name: 'Run and check' }).click();
+    await job(page).getByRole('button', { name: 'Run', exact: true }).click();
+    await job(page).getByRole('button', { name: 'Check', exact: true }).click();
     await expect(job(page).locator('.course-stage-result')).toContainText('Not yet: The BBC Micro can\'t run your listing yet. Line 20:', { timeout: 30_000 });
     await expect(job(page).locator('.listing-error')).toContainText('Line 20:', { timeout: 30_000 });
   });
