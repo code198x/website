@@ -1,0 +1,47 @@
+    1 REM expect: speeds up
+   10 MODE 1
+   20 PROCboard
+   30 PROCslide
+   40 PRINT TAB(0,23);
+   50 END
+   60 DEF PROCslide
+   70 x%=2
+   80 REPEAT
+   90 PROCrow(10)
+  100 PROCcoin(x%,10)
+  110 PROCwait(27-x%)
+  120 x%=x%+1
+  130 UNTIL x%>25
+  140 ENDPROC
+  150 DEF PROCwait(t%)
+  160 TIME=0
+  170 REPEAT UNTIL TIME>=t%
+  180 ENDPROC
+  190 DEF PROCboard
+  200 PRINT TAB(12,1);"SHOVE HA'PENNY"
+  210 FOR x%=1 TO 5
+  220 PRINT TAB(10+5*x%,5);x%
+  230 NEXT
+  240 FOR y%=7 TO 16
+  250 PROCrow(y%)
+  260 NEXT
+  270 ENDPROC
+  280 DEF PROCrow(y%)
+  290 LOCAL x%
+  300 COLOUR 130
+  310 PRINT TAB(2,y%);"           "
+  320 FOR x%=14 TO 34 STEP 5
+  330 PRINT TAB(x%,y%);"    "
+  340 NEXT
+  350 COLOUR 128
+  360 FOR x%=13 TO 38 STEP 5
+  370 PRINT TAB(x%,y%);" "
+  380 NEXT
+  390 ENDPROC
+  400 DEF PROCcoin(x%,y%)
+  410 COLOUR 130
+  420 COLOUR 0
+  430 PRINT TAB(x%,y%);"O"
+  440 COLOUR 128
+  450 COLOUR 3
+  460 ENDPROC

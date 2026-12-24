@@ -1,0 +1,40 @@
+    1 REM expect: No REPEAT at line
+   10 MODE 1
+   20 PROCboard
+   30 PROCslide
+   40 PRINT TAB(0,23);
+   50 END
+   60 DEF PROCslide
+   70 x%=2
+   80 PROCcoin(x%,10)
+   90 x%=x%+1
+  100 UNTIL x%>25
+  110 ENDPROC
+  120 DEF PROCboard
+  130 PRINT TAB(12,1);"SHOVE HA'PENNY"
+  140 FOR x%=1 TO 5
+  150 PRINT TAB(10+5*x%,5);x%
+  160 NEXT
+  170 FOR y%=7 TO 16
+  180 PROCrow(y%)
+  190 NEXT
+  200 ENDPROC
+  210 DEF PROCrow(y%)
+  220 LOCAL x%
+  230 COLOUR 130
+  240 PRINT TAB(2,y%);"           "
+  250 FOR x%=14 TO 34 STEP 5
+  260 PRINT TAB(x%,y%);"    "
+  270 NEXT
+  280 COLOUR 128
+  290 FOR x%=13 TO 38 STEP 5
+  300 PRINT TAB(x%,y%);" "
+  310 NEXT
+  320 ENDPROC
+  330 DEF PROCcoin(x%,y%)
+  340 COLOUR 130
+  350 COLOUR 0
+  360 PRINT TAB(x%,y%);"O"
+  370 COLOUR 128
+  380 COLOUR 3
+  390 ENDPROC

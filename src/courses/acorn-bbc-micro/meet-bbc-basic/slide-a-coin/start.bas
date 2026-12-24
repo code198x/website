@@ -1,0 +1,37 @@
+   10 MODE 1
+   20 PROCboard
+   30 PROCslide
+   40 PRINT TAB(0,23);
+   50 END
+   60 DEF PROCslide
+   70 x%=2
+   80 PROCcoin(x%,10)
+   90 ENDPROC
+  100 DEF PROCboard
+  110 PRINT TAB(12,1);"SHOVE HA'PENNY"
+  120 FOR x%=1 TO 5
+  130 PRINT TAB(10+5*x%,5);x%
+  140 NEXT
+  150 FOR y%=7 TO 16
+  160 PROCrow(y%)
+  170 NEXT
+  180 ENDPROC
+  190 DEF PROCrow(y%)
+  200 LOCAL x%
+  210 COLOUR 130
+  220 PRINT TAB(2,y%);"           "
+  230 FOR x%=14 TO 34 STEP 5
+  240 PRINT TAB(x%,y%);"    "
+  250 NEXT
+  260 COLOUR 128
+  270 FOR x%=13 TO 38 STEP 5
+  280 PRINT TAB(x%,y%);" "
+  290 NEXT
+  300 ENDPROC
+  310 DEF PROCcoin(x%,y%)
+  320 COLOUR 130
+  330 COLOUR 0
+  340 PRINT TAB(x%,y%);"O"
+  350 COLOUR 128
+  360 COLOUR 3
+  370 ENDPROC
