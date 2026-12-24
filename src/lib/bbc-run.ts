@@ -9,7 +9,7 @@
  * can't differ.
  */
 import { CheckProblem, fail, type BbcCheck, type BbcNote, type BbcStageMachine, type BbcTyped, type Result } from './course-check';
-import { FAULT_POINTER, bbcFault, bbcMode, bbcReport, bbcScreen, bbcStopped, bbcText, bbcTones, bbcVariable, type Memory } from './bbc-memory';
+import { FAULT_POINTER, bbcFault, bbcMode, bbcReport, bbcScreen, bbcStopped, bbcText, bbcTones, bbcVariable, type BbcReport, type Memory } from './bbc-memory';
 import { bbcKeyFor } from './bbc-typing';
 import { bootedFrom } from './spectrum-boot-snapshot';
 
@@ -123,13 +123,18 @@ export function bbcStrokes(line: string, locked: boolean): Stroke[] | { untypabl
   return [...strokes, ...ENTER];
 }
 
-function typeLine(machine: BbcFleet, line: string, beforeEnter?: () => void) {
+/** `afterEnter` is called on each frame from RETURN going down: a command can start, or finish, before the key is up. */
+function typeLine(machine: BbcFleet, line: string, beforeEnter?: () => void, afterEnter?: () => void) {
   const strokes = bbcStrokes(line, capsLocked((address, length) => machine.readMemory(address, length)));
   if ('untypable' in strokes) throw new Error(`a check can't type "${strokes.untypable}" on a BBC Micro`);
   for (const [at, { down, frames }] of strokes.entries()) {
+    const entering = at >= strokes.length - ENTER.length;
     if (at === strokes.length - ENTER.length) beforeEnter?.();
     down.forEach((key) => machine.key(key, true));
-    for (let frame = 0; frame < frames; frame++) machine.step();
+    for (let frame = 0; frame < frames; frame++) {
+      machine.step();
+      if (entering) afterEnter?.();
+    }
     [...down].reverse().forEach((key) => machine.key(key, false));
   }
 }
@@ -231,23 +236,35 @@ function runBbcPrompt(tools: BbcTools, source: string, stage: BbcCheck, program:
   }
 }
 
+/** The lowest line number a learner may use where a check adds lines of its own. */
+const FIRST_LINE = 10;
+
 /** Runs a listing on a fresh machine, typing the check's answers at each INPUT, then asks the check about it. */
 export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): Result {
   if (stage.run.prompt) return runBbcPrompt(tools, source, stage, stage.run.prompt.program);
   const built = buildBbcBasic(tools, source);
   if ('problem' in built) return fail(`The BBC Micro can't run your listing yet. ${built.problem}`);
+  let { program } = built;
+  if (stage.run.before) {
+    const first = Math.min(...[...source.matchAll(/^\s*(\d+)/gm)].map(([, number]) => Number(number)));
+    if (first < FIRST_LINE) return fail(`The check needs the lines below ${FIRST_LINE} for itself. Start your program at line ${FIRST_LINE}.`);
+    const both = buildBbcBasic(tools, `${stage.run.before}\n${source}`);
+    if ('problem' in both) throw new Error(`the check's own lines: ${both.problem}`);
+    program = both.program;
+  }
   const machine = tools.createBbc();
   const memory: Memory = (address, length) => machine.readMemory(address, length);
   try {
     if (!waitingForLine(memory, PROMPT_BUFFER)) throw new Error("the BBC Micro didn't reach its prompt");
-    placeBbcProgram(machine, built.program);
+    placeBbcProgram(machine, program);
     const moments: BbcStageMachine[] = [];
     /** Keeps the machine as it is now, for a check to look back at. */
-    const keep = (notes: BbcNote[], report = bbcReport(memory)) => {
+    const now = (notes: BbcNote[], report = bbcReport(memory)): BbcStageMachine => {
       const kept = machine.readMemory(0, 0x10000);
-      const then = view((address, length) => kept.slice(address, address + length), stage.run.frames, notes);
-      moments.push({ ...then, report: () => report });
+      return { ...view((address, length) => kept.slice(address, address + length), stage.run.frames, notes), report: () => report };
     };
+    const keep = (notes: BbcNote[], report?: BbcReport) => moments.push(now(notes, report));
+    let film: BbcStageMachine[] = [];
     let ear = listen(memory);
     const runWith = (answers: string[]) => {
       typeLine(machine, 'RUN', () => forgetLine(machine));
@@ -260,7 +277,11 @@ export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): R
         typeLine(machine, answer, () => forgetLine(machine));
       });
       ear = listen(memory);
-      play(machine, stage, ear.hear);
+      film = [];
+      play(machine, stage, (frame) => {
+        ear.hear();
+        if (stage.run.film && frame % stage.run.film === 0) film.push(now([]));
+      });
       keep(ear.notes());
     };
     runWith(stage.run.answers ?? []);
@@ -271,12 +292,16 @@ export function runBbcStage(tools: BbcTools, source: string, stage: BbcCheck): R
     // A command that fails would put its own error in the place of the program's.
     const report = bbcReport(memory);
     for (const command of stage.run.commands ?? []) {
-      if (!bbcStopped(memory)) throw new CheckProblem('This stage types a command when your program has finished, but your program is still running.');
-      typeLine(machine, command, () => forgetLine(machine));
-      for (let frame = 0; frame < stage.run.frames && !waitingForLine(memory, PROMPT_BUFFER); frame++) machine.step();
-      keep(ear.notes(), report);
+      if (!bbcStopped(memory)) throw new CheckProblem(stage.run.unfinished ?? 'This stage types a command when your program has finished, but your program is still running.');
+      const heard = listen(memory);
+      typeLine(machine, command, () => forgetLine(machine), heard.hear);
+      for (let frame = 0; frame < stage.run.frames && !waitingForLine(memory, PROMPT_BUFFER); frame++) {
+        machine.step();
+        heard.hear();
+      }
+      keep(heard.notes(), report);
     }
-    return stage.test({ ...view(memory, stage.run.frames, ear.notes()), moments: () => moments, ...(stage.run.commands && { report: () => report }) });
+    return stage.test({ ...view(memory, stage.run.frames, ear.notes()), moments: () => moments, film: () => film, ...(stage.run.commands && { report: () => report }) });
   } catch (error) {
     if (error instanceof CheckProblem) return fail(error.message);
     throw error;
@@ -310,7 +335,7 @@ function neverAsked(memory: Memory, asked: number, wanted: number): string {
 }
 
 /** Runs the check's frames, pressing and letting go of its held keys on theirs. */
-function play(machine: BbcFleet, stage: BbcCheck, hear: () => void) {
+function play(machine: BbcFleet, stage: BbcCheck, after: (frame: number) => void) {
   const held = (stage.run.keys ?? []).map((hold) => {
     const chord = hold.key === 'enter' ? { key: 'enter', shift: false } : bbcKeyFor(hold.key);
     if (!chord) throw new Error(`a check can't hold "${hold.key}" on a BBC Micro`);
@@ -322,7 +347,7 @@ function play(machine: BbcFleet, stage: BbcCheck, hear: () => void) {
       if (frame === hold.at + hold.frames) [...hold.names].reverse().forEach((name) => machine.key(name, false));
     }
     machine.step();
-    hear();
+    after(frame);
   }
 }
 
@@ -370,6 +395,7 @@ function view(memory: Memory, frames: number, notes: BbcNote[], typed: BbcTyped[
     report: () => bbcReport(memory),
     sound: () => notes,
     moments: () => [],
+    film: () => [],
     typed: () => typed,
     holdsProgram: () => !!program && memory(PAGE, program.length).every((byte, at) => byte === program[at]),
   };

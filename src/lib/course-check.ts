@@ -229,6 +229,8 @@ export interface BbcStageMachine {
    * first. Fewer than the check asked for if a run didn't end cleanly.
    */
   moments(): BbcStageMachine[];
+  /** The machine as it was during the last run, a moment every `run.film` frames. */
+  film(): BbcStageMachine[];
   /** In a prompt stage, each line typed, up to one the machine never finished. */
   typed(): BbcTyped[];
   /** In a prompt stage, whether the program in memory is the one the stage started with. */
@@ -250,8 +252,18 @@ export interface BbcCheck {
     again?: string[][];
     /** Keys held during the run, for a program that uses INKEY or GET. They act after any answers. */
     keys?: HeldKey[];
+    /**
+     * Lines put in front of the learner's program, numbered from 0, to deal it
+     * known events: BASIC uses the first DEF of a name it finds, and steps over
+     * a one-line DEF when it runs into it. The visible machine doesn't have them.
+     */
+    before?: string;
+    /** Keeps the machine every so many frames of the run, for `machine.film()`. */
+    film?: number;
     /** Commands typed at the prompt, in order, once the program has finished. */
     commands?: string[];
+    /** What to say if the program is still going when it is time for a command, in place of the usual words. */
+    unfinished?: string;
     /**
      * Makes this a prompt stage: the editor holds lines for the prompt, not a
      * listing, and each is typed there in turn. `program`, if given, is in

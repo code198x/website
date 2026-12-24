@@ -160,6 +160,28 @@ describe.skipIf(!bbcRoms)('a BBC BASIC program on the real ROMs', () => {
     expect(second.frames).toBeLessThanOrEqual(14);
   });
 
+  it("puts a check's own lines in front, and uses its procedure instead of the program's", () => {
+    const before = '    0 DEF PROCthrow:throw%=6:ENDPROC';
+    const source = '10 PROCthrow\n20 END\n30 DEF PROCthrow\n40 throw%=1\n50 ENDPROC';
+    expect(seen(source, { before }, (machine) => machine.variable('throw%')).reading).toBe(6);
+    expect(seen(source, {}, (machine) => machine.variable('throw%')).reading).toBe(1);
+    expect(seen('5 PROCthrow', { before }, () => 0).result.message).toContain('Start your program at line 10');
+  });
+
+  it('films a run, a moment every so many frames', () => {
+    const { reading } = seen('10 CLS\n20 FOR n%=1 TO 9\n30 TIME=0\n40 REPEAT UNTIL TIME>=20\n50 NEXT', { frames: 60, film: 20 }, (machine) =>
+      machine.film().map((then) => Number(then.variable('n%'))));
+    expect(reading).toHaveLength(3);
+    expect(reading![0]).toBeLessThan(reading![1]);
+    expect(reading![1]).toBeLessThan(reading![2]);
+  });
+
+  it('hears what each typed command played, apart from the run', () => {
+    const { reading } = seen('10 END\n20 DEF PROCping(p%)\n30 SOUND 1,-15,p%,2\n40 TIME=0\n50 REPEAT UNTIL TIME>=30\n60 ENDPROC', { commands: ['PROCping(50)', 'PROCping(90)'] }, (machine) =>
+      machine.moments().map((then) => then.sound().map(({ pitch }) => pitch)));
+    expect(reading).toEqual([[], [50], [90]]);
+  });
+
   it('takes a listing however it is laid out, and in any order', () => {
     const { reading } = seen('20 b%=a%+1\n\n  10 a%=1\n   30 P."done"', {}, (machine) => [machine.variable('b%'), machine.screenText().some((line) => line.startsWith('done'))]);
     expect(reading).toEqual([2, true]);
