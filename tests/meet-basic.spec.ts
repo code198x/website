@@ -57,6 +57,17 @@ test('K lists the program on the Spectrum, as the lesson says', async ({ page, i
   await expect(screen(page)).toContainText('10 PRINT "The sea', { timeout: 15_000 });
 });
 
+test('Start again puts the starting program back, and can be undone', async ({ page }) => {
+  await arrive(page, `${arc}stored-lines/`, '0 OK');
+  const source = page.locator('textarea.sandbox-source');
+  const original = await source.inputValue();
+  await source.fill('10 PRINT "mine"');
+  await page.getByRole('button', { name: 'Start again' }).click();
+  await expect(source).toHaveValue(original);
+  await page.getByRole('button', { name: 'Put my edits back' }).click();
+  await expect(source).toHaveValue('10 PRINT "mine"');
+});
+
 test('a title card is saved, survives the Spectrum being switched off, and can be kept as a tape', async ({ page }) => {
   test.setTimeout(150_000);
   await arrive(page, `${arc}keep-it/`, 'Ada Lovelace');
