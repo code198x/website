@@ -92,6 +92,15 @@ export function placeBbcProgram(machine: Pick<BbcFleet, 'writeMemory'>, program:
   for (const address of ENDS) machine.writeMemory(address, Uint8Array.of(end & 0xff, end >> 8));
 }
 
+/** Where BASIC keeps the start of each list of variables and procedures. */
+const LISTS = { from: 0x0480, length: 0x80 };
+
+/** Changes the program at the prompt. As when a line is typed, its variables are forgotten. */
+export function changeBbcProgram(machine: Pick<BbcFleet, 'writeMemory'>, program: Uint8Array) {
+  placeBbcProgram(machine, program);
+  machine.writeMemory(LISTS.from, new Uint8Array(LISTS.length));
+}
+
 /** One step of typing: the keys to hold, and how many frames for. Three are enough for the MOS to see a key or its release. */
 export interface Stroke { down: string[]; frames: number }
 const KEY_FRAMES = 3;

@@ -280,6 +280,8 @@ export interface BbcCheck {
       /** The stage is about the tape, so the page shows the recorder beside the screen. */
       tape?: true;
     };
+    /** The listing on the page is the program in the visible BBC's memory: a change to either shows in the other. The check still runs it on a machine of its own. */
+    share?: true;
   };
   test(machine: BbcStageMachine): Result;
 }

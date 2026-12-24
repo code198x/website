@@ -82,6 +82,57 @@ test.describe('with ROM files', () => {
     await expect(verdict(page)).toBeHidden();
   });
 
+  test('a line typed on the BBC goes into the listing, and a change to the listing goes into the BBC', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, 'stored-lines');
+    const listing = page.locator('.sandbox-source');
+    const press = page.getByRole('button', { name: 'Check', exact: true });
+    await expect(screenText(page)).toHaveText(/WET PAINT\s+Mistake at line 30\s+>$/, { timeout: 30_000 });
+    await type(page, '20 PRINT "DO NOT SIT HERE"');
+    await expect(listing).toHaveValue('   10 PRINT "WET PAINT"\n   20 PRINT "DO NOT SIT HERE"\n   30 PRITN "THANK YOU"');
+    await press.click();
+    await expect(verdict(page)).toContainText('Not yet: The BBC Micro stopped and said Mistake at line 30', { timeout: 30_000 });
+    await type(page, '30 P."THANK YOU"');
+    await expect(listing).toHaveValue(/\n   30 PRINT"THANK YOU"$/);
+    await type(page, 'RUN');
+    await expect(screenText(page)).toHaveText(/WET PAINT\s+DO NOT SIT HERE\s+THANK YOU\s+>$/, { timeout: 15_000 });
+    await press.click();
+    await expect(verdict(page)).toContainText('Passed: Three lines, in order', { timeout: 30_000 });
+    // Checking leaves the machine alone.
+    await expect(screenText(page)).toHaveText(/THANK YOU\s+>$/);
+
+    await listing.fill('10 PRINT "FROM THE BOX"\n20 GOTO 10');
+    await page.waitForTimeout(1500);
+    await type(page, 'RUN');
+    await expect(screenText(page)).toHaveText(/(FROM THE BOX\s+){5}/, { timeout: 15_000 });
+    // While it runs, a change waits until it can go in.
+    await listing.fill('10 PRINT "ONCE"');
+    await expect(status(page)).toHaveText(/^The BBC is busy/, { timeout: 15_000 });
+    await page.locator('.sandbox-screen').focus();
+    await page.keyboard.press('Escape', { delay: 60 });
+    await expect(status(page)).toHaveText('Select the screen and type.', { timeout: 15_000 });
+    await type(page, 'RUN');
+    await expect(screenText(page)).toHaveText(/ONCE\s+>$/, { timeout: 15_000 });
+
+    await listing.fill('PRINT');
+    await expect(page.locator('.listing-error')).toHaveText(/^This isn't in the BBC yet\./, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Start again' }).click();
+    await expect(listing).toHaveValue(/PRITN "THANK YOU"$/);
+    await expect(screenText(page)).toHaveText(/Mistake at line 30\s+>$/, { timeout: 15_000 });
+    await expect(page.locator('.listing-error')).toBeHidden();
+  });
+
+  test('keys pressed while the page is still typing RUN wait their turn', async ({ page }) => {
+    await page.goto(`${arc}stored-lines/`);
+    await page.locator('.basic-stage-files').setInputFiles(roms);
+    // The machine runs only on screen, so this brings the page's RUN and the learner's line together.
+    await page.waitForTimeout(3000);
+    await page.locator('.sandbox-screen').focus();
+    for (const key of ['2', '0', 'Space', 'c', 'l', 's', 'Enter']) await page.keyboard.press(key, { delay: 40 });
+    await expect(page.locator('.sandbox-source')).toHaveValue(/\n   20 CLS\n/, { timeout: 15_000 });
+    await expect(screenText(page)).toHaveText(/>RUN\s+WET PAINT\s+Mistake at line 30\s+>20 CLS\s+>$/);
+  });
+
   test('a new word can be typed on the screen, small letters and all', async ({ page }) => {
     await open(page, 'name-a-job');
     await expect(screenText(page)).toContainText('THANK YOU', { timeout: 30_000 });

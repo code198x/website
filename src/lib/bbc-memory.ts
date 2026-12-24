@@ -204,7 +204,7 @@ export function bbcFault(memory: Memory): { code: number; message: string } {
 }
 
 /** BASIC's keywords by token, from the ROM: its messages are stored with their keywords shortened. */
-function keywordNames(memory: Memory): Map<number, string> {
+export function keywordNames(memory: Memory): Map<number, string> {
   const table = memory(KEYWORDS, 0x300);
   const names = new Map<number, string>();
   let at = 0;

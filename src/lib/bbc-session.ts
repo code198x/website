@@ -192,6 +192,9 @@ export class BbcSession<M extends BbcFleet> {
     if (tape) this.#insert();
   }
 
+  /** At its prompt, so what is in its memory can be read or changed. */
+  get atPrompt(): boolean { return !this.off && !this.#open; }
+
   /** Nothing will change until the learner does something. */
   waiting(): boolean {
     return this.off || !this.#open || this.#doing === 'asking' || (this.#doing === 'searching' && !(this.#key === 'play' && this.#wound));
