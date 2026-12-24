@@ -19,6 +19,14 @@ test('without ROM files, a stage opens at its top and can still be read', async 
   await expect(page.getByRole('textbox', { name: 'What to type at the prompt' })).toHaveValue(/^MODE 1\nCOLOUR 1\n/);
 });
 
+test('the panel that asks for ROM files leads to the page about them', async ({ page }) => {
+  await page.goto(`${arc}say-something/`);
+  await page.getByRole('link', { name: 'Which files, and how to add them' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Getting started with the BBC Micro');
+  await page.getByRole('link', { name: 'Start Meet BBC BASIC' }).click();
+  await expect(page.getByRole('link', { name: 'Get your BBC Micro ready' })).toBeVisible();
+});
+
 // The machine itself. CI can't have the ROMs, so these run only where they are.
 const folder = process.env.EMU198X_BBC_ROM_DIR ?? path.join(homedir(), '.emu198x/roms/acorn-bbc-micro');
 const roms = ['os.rom', 'basic.rom', 'saa5050.rom'].map((file) => path.join(folder, file));

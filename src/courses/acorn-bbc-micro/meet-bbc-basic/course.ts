@@ -1,5 +1,6 @@
 /** Meet BBC BASIC: the course's page data. The brief is in the docs repository. */
 import type { CourseData } from '../../../lib/course-data';
+import { SETUP } from '../setup';
 
 export const course: CourseData = {
   id: 'basic/meet-bbc-basic',
@@ -21,7 +22,8 @@ export const course: CourseData = {
     'Write a function that works out an answer.',
     'Finish a game for two players, with scores and sound.',
   ],
-  facts: 'Every stage is checked in your browser by a real BBC Micro Model B. There is nothing to install, but you need three ROM files of your own.',
+  facts: 'Every stage is checked in your browser, on an emulated BBC Micro Model B. There is nothing to install, but you need three ROM files of your own.',
+  setup: SETUP,
   assumes: 'Nothing. You can start here if you have never programmed before.',
   feeds: 'Fairway, a golf game.',
   pictures: false,
