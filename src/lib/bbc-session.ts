@@ -1,5 +1,5 @@
 /**
- * A BBC Micro the learner types into, for a stage with no listing.
+ * A BBC Micro the learner types into.
  *
  * It notes each line entered at the prompt and what came of it, and works a
  * cassette recorder the way a real one is worked: nothing is saved unless
@@ -20,6 +20,8 @@ export type RecorderPress = 'record' | 'play' | 'rewind' | 'off' | 'on';
 /** The machine, its memory and its recorder, for the page to show. */
 export interface BbcSessionView {
   off: boolean;
+  /** A line it was given is still going, such as a RUN. */
+  busy: boolean;
   doing?: TapeState;
   key: RecorderKey;
   rewinding: boolean;
@@ -195,13 +197,16 @@ export class BbcSession<M extends BbcFleet> {
   /** At its prompt, so what is in its memory can be read or changed. */
   get atPrompt(): boolean { return !this.off && !this.#open; }
 
+  /** What has been typed at the prompt since the last RETURN. */
+  get line(): string { return this.#line; }
+
   /** Nothing will change until the learner does something. */
   waiting(): boolean {
     return this.off || !this.#open || this.#doing === 'asking' || (this.#doing === 'searching' && !(this.#key === 'play' && this.#wound));
   }
 
   view(): BbcSessionView {
-    return { off: this.off, doing: this.#doing, key: this.#key, rewinding: this.#rewinding > 0, program: !this.off && holdsAnyProgram(this.#memory), name: this.#tape?.name, wound: this.#wound, last: this.typed.at(-1) };
+    return { off: this.off, busy: !!this.#open, doing: this.#doing, key: this.#key, rewinding: this.#rewinding > 0, program: !this.off && holdsAnyProgram(this.#memory), name: this.#tape?.name, wound: this.#wound, last: this.typed.at(-1) };
   }
 
   snapshot(): BbcSnapshot {

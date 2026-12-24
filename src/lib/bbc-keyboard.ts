@@ -41,6 +41,9 @@ export class KeyQueue {
     this.#events.push({ key, down });
   }
 
+  /** Nothing is on its way, and nothing is waiting to be let go. */
+  get idle(): boolean { return !this.#events.length; }
+
   /** Call before each frame. */
   next(): void {
     this.#frame++;
