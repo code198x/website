@@ -17,6 +17,9 @@ export const course: CourseData = {
     'Draw with coloured blocks, anywhere on the screen.',
     'Repeat a job with a loop, and tell it where to work.',
     'Ask a question, and make the program choose.',
+    'Move something across the screen, and time a key press.',
+    'Write a function that works out an answer.',
+    'Finish a game for two players, with scores and sound.',
   ],
   facts: 'Every stage is checked in your browser by a real BBC Micro Model B. There is nothing to install, but you need three ROM files of your own.',
   assumes: 'Nothing. You can start here if you have never programmed before.',
@@ -25,6 +28,7 @@ export const course: CourseData = {
   arcs: [
     { id: 'a-word-of-your-own', title: 'A word of your own', summary: 'From one command to a word the BBC Micro didn’t know, kept on tape.' },
     { id: 'night-train', title: 'Night train', summary: 'An engine, as many carriages as you ask for, and windows that light by chance.' },
+    { id: 'shove', title: 'Shove', summary: 'A game for two: stop the bar, slide the coin, and hope it misses the line.' },
   ],
   stages: [
     { id: 'say-something', arc: 'a-word-of-your-own', title: 'Say something', summary: 'Type a command, press RETURN, and it happens at once.', challenge: 'code', minutes: 5, level: 1 },
@@ -38,5 +42,14 @@ export const course: CourseData = {
     { id: 'keep-it-to-yourself', arc: 'night-train', title: 'Keep it to yourself', summary: 'Ask for three carriages and get one. Find out why.', challenge: 'code', minutes: 7, level: 3 },
     { id: 'lit-or-dark', arc: 'night-train', title: 'Lit or dark', summary: 'Let the machine decide which windows are lit.', challenge: 'code', minutes: 7, level: 2 },
     { id: 'a-picture-of-your-own', arc: 'night-train', practice: true, title: 'A picture of your own', summary: 'One word of your own, used again and again to make a scene.', challenge: 'code', minutes: 12, level: 3 },
+    { id: 'slide-a-coin', arc: 'shove', title: 'Slide a coin', summary: 'Move a coin along the board until it gets where it’s going.', challenge: 'code', minutes: 7, level: 2 },
+    { id: 'take-your-time', arc: 'shove', title: 'Take your time', summary: 'Use the clock to slow the coin down, and get rid of its trail.', challenge: 'code', minutes: 9, level: 3 },
+    { id: 'a-bar-that-moves', arc: 'shove', title: 'A bar that moves', summary: 'Watch for a key without stopping to wait for one.', challenge: 'code', minutes: 7, level: 2 },
+    { id: 'the-queue', arc: 'shove', title: 'The queue', summary: 'One press shoves two coins. Find out why.', challenge: 'code', minutes: 6, level: 2 },
+    { id: 'how-far', arc: 'shove', title: 'How far?', summary: 'Write a word that works out an answer: how far the coin goes.', challenge: 'code', minutes: 9, level: 3 },
+    { id: 'which-bed', arc: 'shove', title: 'Which bed?', summary: 'Share out the columns to find what a coin has scored.', challenge: 'code', minutes: 10, level: 3 },
+    { id: 'ten-coins', arc: 'shove', title: 'Ten coins', summary: 'Two players, two scores and a winner.', challenge: 'code', minutes: 12, level: 3 },
+    { id: 'knock-and-clatter', arc: 'shove', title: 'Knock and clatter', summary: 'A high note for a good shove, and a clatter for a bad one.', challenge: 'code', minutes: 7, level: 2 },
+    { id: 'against-the-board', arc: 'shove', practice: true, title: 'Against the board', summary: 'A game for one: reach 15 in as few coins as you can.', challenge: 'code', minutes: 15, level: 3 },
   ],
 };

@@ -95,6 +95,20 @@ test.describe('with ROM files', () => {
     await expect(screenText(page)).toHaveText(/How many carriages\?2\s+O   O   O   O   O   O\s+={40}/, { timeout: 30_000 });
   });
 
+  test('the finished game of Shove takes a coin from each player', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, 'knock-and-clatter', 'shove');
+    await page.locator('.sandbox-source').fill(readFileSync(path.resolve('src/courses/acorn-bbc-micro/meet-bbc-basic/knock-and-clatter/reference.bas'), 'utf8'));
+    await check(page).click();
+    await expect(verdict(page)).toContainText('Passed: Five beds', { timeout: 40_000 });
+    for (const player of [1, 2]) {
+      await expect(screenText(page)).toContainText(`Player ${player}: press a key to shove`, { timeout: 40_000 });
+      await page.locator('.sandbox-screen').focus();
+      await page.keyboard.press('Space', { delay: 90 });
+      await expect(screenText(page)).toContainText(/Bed \d!|No score|Off the end/, { timeout: 30_000 });
+    }
+  });
+
   test('a press while the machine is still starting runs the new listing, not the old one', async ({ page }) => {
     await page.goto(`${arc}name-a-job/`);
     // Written and pressed the moment the first run starts, before it can finish.

@@ -1,0 +1,49 @@
+    1 REM expect: line
+   10 MODE 1
+   20 PROCboard
+   30 PROCslide
+   40 PRINT TAB(0,23);
+   50 END
+   60 DEF PROCslide
+   70 x%=2
+   80 REPEAT
+   90 COLOUR 130
+  100 PRINT TAB(x%-1,10);" "
+  110 COLOUR 128
+  120 PROCcoin(x%,10)
+  130 PROCwait(x%)
+  140 x%=x%+1
+  150 UNTIL x%>25
+  160 ENDPROC
+  170 DEF PROCwait(t%)
+  180 TIME=0
+  190 REPEAT UNTIL TIME>=t%
+  200 ENDPROC
+  210 DEF PROCboard
+  220 PRINT TAB(12,1);"SHOVE HA'PENNY"
+  230 FOR x%=1 TO 5
+  240 PRINT TAB(10+5*x%,5);x%
+  250 NEXT
+  260 FOR y%=7 TO 16
+  270 PROCrow(y%)
+  280 NEXT
+  290 ENDPROC
+  300 DEF PROCrow(y%)
+  310 LOCAL x%
+  320 COLOUR 130
+  330 PRINT TAB(2,y%);"           "
+  340 FOR x%=14 TO 34 STEP 5
+  350 PRINT TAB(x%,y%);"    "
+  360 NEXT
+  370 COLOUR 128
+  380 FOR x%=13 TO 38 STEP 5
+  390 PRINT TAB(x%,y%);" "
+  400 NEXT
+  410 ENDPROC
+  420 DEF PROCcoin(x%,y%)
+  430 COLOUR 130
+  440 COLOUR 0
+  450 PRINT TAB(x%,y%);"O"
+  460 COLOUR 128
+  470 COLOUR 3
+  480 ENDPROC
