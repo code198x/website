@@ -271,7 +271,11 @@ export interface BbcCheck {
      * asks, then the machine is switched off and on with the tape still in
      * the recorder. Only `frames` goes with it: the longest wait for a line.
      */
-    prompt?: { program?: string };
+    prompt?: {
+      program?: string;
+      /** The stage is about the tape, so the page shows the recorder beside the screen. */
+      tape?: true;
+    };
   };
   test(machine: BbcStageMachine): Result;
 }
