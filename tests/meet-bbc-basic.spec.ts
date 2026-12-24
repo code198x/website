@@ -94,4 +94,25 @@ test.describe('with ROM files', () => {
     // The engine and two carriages: three pairs of wheels.
     await expect(screenText(page)).toHaveText(/How many carriages\?2\s+O   O   O   O   O   O\s+={40}/, { timeout: 30_000 });
   });
+
+  test('a press while the machine is still starting runs the new listing, not the old one', async ({ page }) => {
+    await page.goto(`${arc}name-a-job/`);
+    // Written and pressed the moment the first run starts, before it can finish.
+    await page.evaluate(() => {
+      const status = document.querySelector('.basic-stage-status')!;
+      const watch = new MutationObserver(() => {
+        if (!status.textContent!.startsWith('Starting')) return;
+        watch.disconnect();
+        const source = document.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
+        source.value = '10 PRINT "THE NEW ONE"';
+        source.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector<HTMLButtonElement>('.course-stage-check')!.click();
+      });
+      watch.observe(status, { childList: true });
+    });
+    await page.locator('.basic-stage-files').setInputFiles(roms);
+    await page.locator('.sandbox-screen').scrollIntoViewIfNeeded();
+    await expect(verdict(page)).toContainText("didn't show the sign", { timeout: 30_000 });
+    await expect(screenText(page)).toContainText('THE NEW ONE', { timeout: 15_000 });
+  });
 });

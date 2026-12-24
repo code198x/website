@@ -94,6 +94,9 @@ function initialise() {
     /** A run was asked for before there were ROMs to run it with. */
     let wanted = false;
     let arriving = false;
+    let starting = false;
+    /** Run was pressed while a start was under way: the listing may have changed since, so start again after it. */
+    let pressed = false;
     const say = (text: string) => { status.textContent = text; };
     const send = (request: WithoutId<BbcMachineRequest>) => { if (running) void runner!.ask(request).catch(stop); };
     const keyboard = new BbcKeyboard((key, down) => send({ do: 'key', key, down }));
@@ -171,8 +174,11 @@ function initialise() {
         if (!arriving) choose.focus();
         return;
       }
-      if (run.disabled) return;
-      run.disabled = true;
+      if (starting) {
+        pressed = true;
+        return;
+      }
+      starting = true;
       error.hidden = true;
       source.removeAttribute('aria-invalid');
       say('Starting the BBC Micro…');
@@ -196,7 +202,11 @@ function initialise() {
       } catch (reason) {
         stop(reason);
       } finally {
-        run.disabled = false;
+        starting = false;
+        if (pressed && !signal.aborted) {
+          pressed = false;
+          void start();
+        }
       }
     }
 
