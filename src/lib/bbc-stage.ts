@@ -9,7 +9,7 @@
  */
 import { ROM_NAMES, addBbcRoms, bbcRoms, forgetBbcRoms, missingBbcRoms, onBbcRoms } from './bbc-firmware';
 import { BbcKeyboard } from './bbc-keyboard';
-import type { BbcMachineReply, BbcMachineRequest } from './bbc-machine-worker';
+import type { BbcMachineReply, BbcMachineRequest, BbcTapeView } from './bbc-machine-worker';
 import BbcMachineWorker from './bbc-machine-worker.ts?worker';
 
 /** How long a key button is held, in milliseconds: long enough for the MOS to see it, short of its repeat. */
@@ -21,10 +21,18 @@ const TEXT_EVERY = 10;
 const PROMPT_STATUS = {
   typing: 'Typing your lines.',
   waiting: 'Typing your lines.',
-  saving: 'Saving to the tape, at the speed a real one takes.',
-  off: 'Switched off, then on again with the same tape in the recorder.',
+  asking: 'It wants the recorder started. The page starts it recording, then presses RETURN.',
+  saving: 'Recording. Your program is being copied from the memory to the tape.',
+  rewinding: 'Saved. The page winds the tape back to the start.',
+  off: 'Switched off. The memory is empty now, but the tape still has your program.',
+  on: 'Switched on again, with nothing in its memory.',
+  searching: 'Playing the tape, to look for your program.',
+  loading: 'Found it. Your program is being copied from the tape to the memory.',
   done: 'Your lines are typed. Select the screen to type more.',
 } as const;
+
+/** What the recorder is doing, for the label under its tape. Anything else is `Stopped`. */
+const RECORDER: Partial<Record<string, string>> = { asking: 'Ready to record', saving: 'Recording', rewinding: 'Winding back', searching: 'Playing', loading: 'Playing' };
 
 type WithoutId<T> = T extends { id: number } ? Omit<T, 'id'> : never;
 
@@ -81,7 +89,8 @@ function initialise() {
     const files = find<HTMLInputElement>('.basic-stage-files');
     const problem = find<HTMLElement>('.basic-stage-firmware-problem');
     const roms = find<HTMLElement>('.basic-stage-roms');
-    const prompt: { program?: string } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
+    const tape = root.querySelector<HTMLElement>('.basic-stage-recorder');
+    const prompt: { program?: string; tape?: true } | undefined = root.dataset.prompt ? JSON.parse(root.dataset.prompt) : undefined;
     const context = canvas.getContext('2d')!;
 
     let runner: BbcRunner | null = null;
@@ -90,7 +99,8 @@ function initialise() {
     let frame = 0;
     let last = 0;
     let drawn = 0;
-    let done = false;
+    /** What was said once every line was typed, which is said once: the learner may be somewhere else on the page. */
+    let done: string | undefined;
     /** A run was asked for before there were ROMs to run it with. */
     let wanted = false;
     let arriving = false;
@@ -100,6 +110,23 @@ function initialise() {
     const say = (text: string) => { status.textContent = text; };
     const send = (request: WithoutId<BbcMachineRequest>) => { if (running) void runner!.ask(request).catch(stop); };
     const keyboard = new BbcKeyboard((key, down) => send({ do: 'key', key, down }));
+
+    /** Draws the memory, the tape and the recorder as they are. */
+    function showTape({ doing, program, name }: BbcTapeView, finished: boolean) {
+      if (!tape) return;
+      const part = (selector: string) => tape.querySelector<HTMLElement>(selector)!;
+      tape.dataset.doing = doing ?? 'stopped';
+      const set = (selector: string, text: string) => { if (part(selector).textContent !== text) part(selector).textContent = text; };
+      set('.recorder-memory-holds', doing === 'off' ? 'Switched off' : program ? 'Your program' : 'Empty');
+      part('.recorder-memory').toggleAttribute('data-full', program);
+      set('.recorder-label', name ?? 'Blank');
+      set('.recorder-doing', RECORDER[doing ?? ''] ?? 'Stopped');
+      part('.recorder-buttons').hidden = !finished;
+      part('.recorder-rewind').toggleAttribute('disabled', !name || !!doing);
+      part('.recorder-power').toggleAttribute('disabled', doing === 'off');
+    }
+    tape?.querySelector('.recorder-rewind')!.addEventListener('click', () => send({ do: 'rewind' }), { signal });
+    tape?.querySelector('.recorder-power')!.addEventListener('click', () => send({ do: 'power' }), { signal });
 
     function stop(reason: unknown) {
       if (!runner) return;
@@ -119,9 +146,13 @@ function initialise() {
         last = now;
         if (asked !== runner) return;
         if ('frame' in reply && reply.frame) {
-          const { pixels, width, height, text, prompt: state } = reply.frame;
-          if (state && status.textContent !== PROMPT_STATUS[state] && !(state === 'done' && done)) say(PROMPT_STATUS[state]);
-          done = state === 'done';
+          const { pixels, width, height, text, prompt: state, tape: shown } = reply.frame;
+          if (shown) showTape(shown, state === 'done');
+          // Once the page's typing is over, only the learner's own work with the tape changes the message.
+          const doing = state === 'done' && shown ? shown.doing : undefined;
+          const now = doing === 'asking' ? 'Press RETURN to start recording.' : doing === 'off' ? PROMPT_STATUS.off : doing ? PROMPT_STATUS[doing] : state && PROMPT_STATUS[state];
+          if (now && now !== status.textContent && !(state === 'done' && done === now)) say(now);
+          done = state === 'done' ? now : undefined;
           if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
           context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), width, height), 0, 0);
           // A prompt stage's picture isn't one to keep until every line is typed.
@@ -152,6 +183,7 @@ function initialise() {
       const leaving = (ready ? firmware : roms).contains(document.activeElement);
       firmware.hidden = ready;
       canvas.hidden = !ready;
+      if (tape) tape.hidden = !ready;
       roms.hidden = !ready;
       if (leaving) (ready ? canvas : choose).focus();
       for (const item of firmware.querySelectorAll<HTMLElement>('[data-rom]')) item.toggleAttribute('data-here', !missing.includes(item.dataset.rom as never));
@@ -197,7 +229,7 @@ function initialise() {
         }
         running = true;
         carryOn();
-        done = false;
+        done = undefined;
         say(prompt ? PROMPT_STATUS.typing : 'Running your listing. Select the screen to type into it.');
       } catch (reason) {
         stop(reason);

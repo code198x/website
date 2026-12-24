@@ -149,16 +149,50 @@ export function promptLines(text: string): string[] | { problem: string } {
   return lines;
 }
 
+/** What the machine and its tape recorder are doing with a file. `asking` is the MOS waiting for RETURN. */
+export type TapeState = 'asking' | 'saving' | 'searching' | 'loading';
 /** What a prompt stage's machine is doing, frame by frame. While it is `off` there is nothing to step. */
-export type PromptState = 'typing' | 'saving' | 'off' | 'waiting';
-/** The machine a prompt stage types at, which changes when it is switched off and on. */
-export interface PromptHost<M extends BbcFleet> { machine: M; create(): M }
+export type PromptState = 'typing' | 'waiting' | TapeState | 'rewinding' | 'off' | 'on';
+/** The machine a prompt stage types at, which changes when it is switched off and on, and the tape in its recorder. */
+export interface PromptHost<M extends BbcFleet> { machine: M; tape?: BbcTape; create(): M }
+/** A saved tape, and the name of the file last saved on it. */
+export interface BbcTape { bytes: Uint8Array; name: string }
 
 const TAPE = 'tape-1';
-/** Frames the machine stays off: long enough to see. */
-const OFF_FRAMES = 40;
+/** Frames given to each thing that happens after a save: long enough to see it, and to read what the page says about it. */
+const REWIND_FRAMES = 100;
+const OFF_FRAMES = 125;
+const ON_FRAMES = 75;
+const ASKING_FRAMES = 90;
+/** The MOS's text cursor row. */
+const CURSOR_ROW = 0x0319;
 /** Frames between looks for the MOS's request for RETURN. */
 const LOOK_EVERY = 10;
+
+/** What the screen says is happening with the tape: undefined if the machine is back at its prompt. */
+export function tapeState(memory: Memory): TapeState | undefined {
+  const rows = bbcText(memory);
+  const at = rows.findLastIndex((row) => /^(>|RECORD then RETURN|Searching|Loading)/.test(row));
+  if (at < 0 || rows[at].startsWith('>')) return undefined;
+  if (rows[at].startsWith('RECORD')) return memory(CURSOR_ROW, 1)[0] > at ? 'saving' : 'asking';
+  return rows[at].startsWith('Loading') ? 'loading' : 'searching';
+}
+
+/** The tape in the recorder after a save. The MOS shows a file's name, last block and length as it goes. */
+export function savedTape(machine: BbcFleet): BbcTape {
+  const shown = bbcText((address, length) => machine.readMemory(address, length)).map((row) => /^(\S{1,10}) +[0-9A-F]{2} [0-9A-F]{4}/.exec(row)?.[1]);
+  return { bytes: machine.export_media(TAPE), name: shown.findLast(Boolean) ?? '' };
+}
+
+/** Whether BASIC has a program in memory. PAGE is at &18, and an empty program is a RETURN and &FF. */
+export const holdsAnyProgram = (memory: Memory) => memory((memory(0x18, 1)[0] << 8) + 1, 1)[0] < 0x80;
+
+/** The machine after it has been switched off and on, with the tape wound back. */
+export function switchedOn<M extends BbcFleet>(create: () => M, tape?: BbcTape): M {
+  const machine = create();
+  if (tape) machine.load(TAPE, tape.bytes);
+  return machine;
+}
 
 /**
  * Types lines at the prompt, each when the machine is ready for it, for the
@@ -168,11 +202,11 @@ const LOOK_EVERY = 10;
 export function* typeAtPrompt<M extends BbcFleet>(host: PromptHost<M>, lines: string[], patience: number): Generator<PromptState, BbcTyped[]> {
   const memory: Memory = (address, length) => host.machine.readMemory(address, length);
   const typed: BbcTyped[] = [];
-  function* press(strokes: Stroke[], beforeEnter?: () => void): Generator<PromptState> {
+  function* press(strokes: Stroke[], beforeEnter?: () => void, doing: PromptState = 'typing'): Generator<PromptState> {
     for (const [at, { down, frames }] of strokes.entries()) {
       if (at === strokes.length - ENTER.length) beforeEnter?.();
       down.forEach((key) => host.machine.key(key, true));
-      for (let frame = 0; frame < frames; frame++) yield 'typing';
+      for (let frame = 0; frame < frames; frame++) yield doing;
       [...down].reverse().forEach((key) => host.machine.key(key, false));
     }
   }
@@ -184,29 +218,30 @@ export function* typeAtPrompt<M extends BbcFleet>(host: PromptHost<M>, lines: st
     host.machine.writeMemory(FAULT_POINTER, Uint8Array.of(0, 0));
     yield* press(strokes, () => forgetLine(host.machine));
     let saving = false;
+    let doing: TapeState | undefined;
     for (let waited = 0; !waitingForLine(memory, PROMPT_BUFFER); waited++) {
       if (waited >= patience) {
         entry.busy = true;
         return typed;
       }
-      if (!saving && waited % LOOK_EVERY === 0 && bbcText(memory).findLast((row) => row.trim())?.startsWith('RECORD then RETURN')) {
+      if (waited % LOOK_EVERY === 0) doing = tapeState(memory);
+      if (!saving && doing === 'asking') {
         saving = true;
         // Long enough to be read before it is answered.
-        for (let frame = 0; frame < 50; frame++) yield 'saving';
-        yield* press(ENTER);
+        for (let frame = 0; frame < ASKING_FRAMES; frame++) yield 'asking';
+        yield* press(ENTER, undefined, 'asking');
       }
-      yield saving ? 'saving' : 'waiting';
+      yield saving ? 'saving' : doing ?? 'waiting';
     }
     if (memory(FAULT_POINTER, 2).some(Boolean)) entry.error = bbcFault(memory).message;
     else if (saving) {
       entry.saved = true;
-      const tape = host.machine.export_media(TAPE);
-      for (let frame = 0; frame < OFF_FRAMES; frame++) yield 'waiting';
+      host.tape = savedTape(host.machine);
+      for (let frame = 0; frame < REWIND_FRAMES; frame++) yield 'rewinding';
       for (let frame = 0; frame < OFF_FRAMES; frame++) yield 'off';
       host.machine.free();
-      host.machine = host.create();
-      host.machine.load(TAPE, tape);
-      for (let frame = 0; frame < OFF_FRAMES; frame++) yield 'waiting';
+      host.machine = switchedOn(host.create, host.tape);
+      for (let frame = 0; frame < ON_FRAMES; frame++) yield 'on';
     }
   }
   return typed;

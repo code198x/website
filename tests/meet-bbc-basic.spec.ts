@@ -84,10 +84,23 @@ test.describe('with ROM files', () => {
     await page.locator('.sandbox-source').fill('SAVE "SIGN"\nCHAIN "SIGN"');
     await check(page).click();
     await expect(verdict(page)).toContainText('Passed: Your sign was saved', { timeout: 30_000 });
-    await expect(status(page)).toHaveText(/^Saving to the tape/, { timeout: 30_000 });
-    await expect(status(page)).toHaveText(/^Switched off/, { timeout: 30_000 });
+    const memory = page.locator('.recorder-memory-holds');
+    const tape = page.locator('.recorder-label');
+    const recorder = page.locator('.recorder-doing');
+    await expect(recorder).toHaveText('Recording', { timeout: 30_000 });
+    await expect(status(page)).toHaveText(/^Recording/);
+    await expect(tape).toHaveText('Blank');
+    await expect(recorder).toHaveText('Winding back', { timeout: 30_000 });
+    await expect(tape).toHaveText('SIGN');
+    await expect(memory).toHaveText('Switched off', { timeout: 30_000 });
+    await expect(memory).toHaveText('Empty', { timeout: 30_000 });
+    await expect(recorder).toHaveText('Playing', { timeout: 30_000 });
+    await expect(memory).toHaveText('Your program', { timeout: 30_000 });
     await expect(status(page)).toHaveText(/^Your lines are typed/, { timeout: 30_000 });
     await expect(screenText(page)).toHaveText(/CHAIN "SIGN"[\s\S]*Loading[\s\S]*(WET PAINT[\s\S]*){2}>$/);
+    await page.getByRole('button', { name: 'Switch off and on' }).click();
+    await expect(memory).toHaveText('Empty', { timeout: 30_000 });
+    await expect(tape).toHaveText('SIGN');
   });
 
   test('a question is answered on the screen, and the check gives answers of its own', async ({ page }) => {

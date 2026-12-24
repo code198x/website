@@ -10,15 +10,19 @@ import initBuild198x, { buildBasic } from '@build198x/web';
 import initFleet, { Fleet } from '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js';
 import { KeyQueue } from './bbc-keyboard';
 import { bbcText, type Memory } from './bbc-memory';
-import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, placeBbcProgram, promptLines, typeAtPrompt, type BbcRoms, type PromptHost, type PromptState, type Stroke } from './bbc-run';
+import { bbcFactory, bbcStrokes, buildBbcBasic, capsLocked, holdsAnyProgram, placeBbcProgram, promptLines, savedTape, switchedOn, tapeState, typeAtPrompt, type BbcRoms, type BbcTape, type PromptHost, type PromptState, type Stroke } from './bbc-run';
 
 export type BbcMachineRequest = { id: number } & (
-  | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string } }
+  | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string; tape?: true } }
   | { do: 'frame'; elapsed: number; text: boolean }
   | { do: 'key'; key: string; down: boolean }
   | { do: 'type'; line: string }
+  | { do: 'rewind' }
+  | { do: 'power' }
 );
-export interface BbcFrame { pixels: Uint8Array; width: number; height: number; text?: string; prompt?: PromptState | 'done' }
+export interface BbcFrame { pixels: Uint8Array; width: number; height: number; text?: string; prompt?: PromptState | 'done'; tape?: BbcTapeView }
+/** A tape stage's memory, tape and recorder, for the picture of them under the screen. */
+export interface BbcTapeView { doing?: PromptState; program: boolean; name?: string }
 export type BbcMachineReply = { id: number } & (
   | { started: true }
   | { problem: string }
@@ -41,6 +45,11 @@ let current: Stroke | undefined;
 /** A prompt stage's lines being typed, and what that is up to. */
 let typing: ReturnType<typeof typeAtPrompt> | undefined;
 let prompt: PromptState | 'done' | undefined;
+/** A tape stage's recorder: the tape in it, and what it was last seen doing. */
+let recorder: { tape?: BbcTape; doing?: PromptState } | undefined;
+/** Frames left of being switched off, or of being switched on again. */
+let power = 0;
+const OFF_FRAMES = 60;
 
 const memory: Memory = (address, length) => machine!.readMemory(address, length);
 const typeLine = (line: string) => {
@@ -71,6 +80,14 @@ function promptOn(): boolean {
   return prompt === 'off';
 }
 
+/** What the learner's own typing has the recorder doing, once the page's typing is over. */
+function watchTape() {
+  if (!recorder || typing) return;
+  const was = recorder.doing;
+  recorder.doing = tapeState(memory);
+  if (was === 'saving' && !recorder.doing) recorder.tape = savedTape(machine!);
+}
+
 async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   const { id } = request;
   if (request.do === 'start') {
@@ -90,10 +107,14 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
     owed = 0;
     if (built) placeBbcProgram(machine, built.program);
     typing = prompt = undefined;
+    power = 0;
+    recorder = request.prompt?.tape ? {} : undefined;
     if (lines) {
       const host: PromptHost<Fleet> = {
         get machine() { return machine!; },
         set machine(next) { machine = next; },
+        set tape(next) { if (recorder) recorder.tape = next; },
+        get tape() { return recorder?.tape; },
         create: make,
       };
       typing = typeAtPrompt(host, lines, Infinity);
@@ -103,6 +124,13 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   if (!machine) throw new Error('the BBC Micro has not started');
   if (request.do === 'key') keys.add(request.key, request.down);
   if (request.do === 'type') return { id, typed: typeLine(request.line) };
+  if (request.do === 'rewind' && recorder?.tape && !typing) machine.load('tape-1', recorder.tape.bytes);
+  if (request.do === 'power' && !typing && !power) {
+    power = OFF_FRAMES;
+    strokes = [];
+    keys = newKeys();
+    current = undefined;
+  }
   if (request.do !== 'frame') return { id, typed: true };
   const each = machine.frame_ms();
   owed = Math.min(owed + request.elapsed, MOST_FRAMES * each);
@@ -110,6 +138,14 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   let off = false;
   for (; owed >= each; owed -= each) {
     if (typing) off = promptOn();
+    if (power) {
+      off = --power > 0;
+      if (!off) {
+        machine.free();
+        machine = null;
+        machine = switchedOn(create!, recorder?.tape);
+      }
+    }
     if (off) continue;
     // The lines being typed have the keyboard until they are done.
     if (typing) {
@@ -120,10 +156,12 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
     keys.next();
     machine.step();
   }
+  if (request.text && !off) watchTape();
   const pixels = machine.pixels();
+  const tape = recorder && { doing: off ? 'off' as const : typing ? prompt as PromptState : recorder.doing, program: !off && holdsAnyProgram(memory), name: recorder.tape?.name };
   // A switched-off screen is black.
   if (off) pixels.forEach((_, at) => { pixels[at] = at % 4 === 3 ? 255 : 0; });
-  return { id, frame: { pixels, width: machine.width(), height: machine.height(), prompt, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
+  return { id, frame: { pixels, width: machine.width(), height: machine.height(), prompt, tape, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
 }
 
 // One at a time: a start waits for the WebAssembly, and nothing may overtake it.
