@@ -6,7 +6,8 @@ import MeteorStormCollision from '../components/MeteorStormCollision.astro';
 import ColourClash from '../components/ColourClash.astro';
 import ColourClashFeedback from '../components/ColourClashFeedback.astro';
 import CourseQuestion from '../components/CourseQuestion.astro';
-import { courseAddress, courses } from '../courses';
+import { courseAddress, courses, type Course } from '../courses';
+import { stagePath } from '../lib/course-data';
 import { getAllGamesEntries, getModules } from '../lib/modules';
 import { getPlatformBySlug } from '../lib/platforms';
 import { getUnitsAvailableCount, unitSlug } from '../lib/units';
@@ -38,6 +39,7 @@ projects.sort((a,b)=>a.name.localeCompare(b.name));
 const LANGUAGE: Record<string, string> = {assembly:'assembly',basic:'BASIC',amos:'AMOS',blitz:'Blitz BASIC 2',machine:'the machine'};
 const courseCards: {name:string,image?:string,label:string,prompt:string,href:string}[] = [];
 const openings: {name:string,label:string,prompt:string,href:string,order:number}[] = [];
+const publishedCourses = new Map<string, Course>();
 if (activity === 'learn') for (const {data} of await getAllGamesEntries()) {
   if (!data.platform || !data.track) continue;
   const machine = await getPlatformBySlug(data.platform);
@@ -52,6 +54,7 @@ if (activity === 'learn') for (const {data} of await getAllGamesEntries()) {
     if (module.kind === 'course') {
       const course = courses[key as keyof typeof courses];
       if (!course) throw new Error('Learn lists '+key+', which src/courses/index.ts does not have');
+      publishedCourses.set(key, course);
       const minutes = course.stages.reduce((total,stage)=>total+stage.minutes,0);
       if (module === opening) openings.push({name:system+' '+LANGUAGE[data.track],label:module.name+' · '+course.stages.length+' stages',prompt:module.tagline,href:courseAddress(key),order:machine?.data.navOrder ?? 99});
       else courseCards.push({name:module.name,image:module.thumbnail,label:label+' · '+course.stages.length+' stages · about '+minutes+' minutes',prompt:module.tagline,href:courseAddress(key)});
@@ -61,6 +64,36 @@ if (activity === 'learn') for (const {data} of await getAllGamesEntries()) {
     }
   }
 }
+const skillQuestions = [
+  {
+    question: 'How do I draw a picture?',
+    stages: [
+      ['sinclair-zx-spectrum/basic/meet-basic', 'block-graphics'],
+      ['bbc-micro/basic/meet-bbc-basic', 'a-place-on-the-screen'],
+    ],
+  },
+  {
+    question: 'How does a program choose?',
+    stages: [
+      ['sinclair-zx-spectrum/basic/meet-basic', 'bust-or-bank'],
+      ['bbc-micro/basic/meet-bbc-basic', 'lit-or-dark'],
+    ],
+  },
+] as const;
+const skills = skillQuestions.map(({question, stages}) => ({
+  question,
+  lessons: stages.flatMap(([key, id]) => {
+    const course = publishedCourses.get(key);
+    const stage = course?.stages.find(stage => stage.id === id);
+    if (!course || !stage) return [];
+    return [{
+      title: stage.title,
+      href: courseAddress(key) + stagePath(stage),
+      label: `${course.system} · ${course.track} · about ${stage.minutes} minutes`,
+      needsSetup: Boolean(course.setup),
+    }];
+  }),
+})).filter(({lessons}) => lessons.length > 0);
 // BASIC comes before assembly on a machine that has both; neither requires the other.
 const basicFirst = (href: string) => href.includes('/basic/') ? 0 : 1;
 openings.sort((a,b)=>a.order-b.order || basicFirst(a.href)-basicFirst(b.href));
@@ -156,6 +189,22 @@ const more = {
       <a href={meetBasic+'colours-everywhere/'}>Change the Spectrum’s colours →</a>
       <p>Rather not pick a machine yet? <a href="/foundations/basics/">The Basics</a> covers instructions, values and input without one.</p>
     </section>}
+    {skills.length > 0 && <section class="skills" aria-labelledby="learn-skills">
+      <h2 id="learn-skills">Start with a question</h2>
+      <div class="skill-questions">
+        {skills.map(({question, lessons}) => <div class="skill-question">
+          <h3>{question}</h3>
+          <ul>
+            {lessons.map(lesson => <li>
+              <a href={lesson.href}>
+                <strong>{lesson.title}</strong>
+                <span>{lesson.label}{lesson.needsSetup && ' · setup needed'}</span>
+              </a>
+            </li>)}
+          </ul>
+        </div>)}
+      </div>
+    </section>}
     <h2>{{play:'Choose another game',learn:'Take a short course',build:'Build a game',understand:'Follow a question'}[activity]}</h2>
     <div class="games">
       {cards.map(p=>
@@ -216,10 +265,18 @@ const more = {
   .beginner {background:color-mix(in srgb,var(--h-spot-ink) 7%,transparent);border-left:4px solid var(--h-spot-ink);padding:1.5rem;margin:2rem 0 3rem}
   .beginner p {max-width:64ch}
   .beginner p a {display:inline;padding:0}
+  .skills {margin-bottom:3rem}
+  .skill-questions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 2rem;margin-top:1.25rem}
+  .skill-question {border-top:1px solid var(--h-line);padding-top:1rem}
+  .skill-question h3 {margin:0;font:italic 900 1.65rem/1.15 var(--h-font-mag)}
+  .skill-question ul {margin:.5rem 0 0;padding-inline-start:1.25rem}
+  .skill-question a {text-decoration:none}
+  .skill-question a strong {text-decoration:underline;text-underline-offset:.2em}
+  .skill-question a span {margin:0;color:var(--h-ink);font-weight:400}
   .games strong {font-size:1.75rem;text-decoration:underline;color:var(--h-spot-ink)}
   span {display:block;font-size:.95rem;margin:.4rem 0}
   @media(max-width:850px){
-    .opening,.opening:is(.play,.understand),.games{grid-template-columns:minmax(0,1fr);gap:1rem}
+    .opening,.opening:is(.play,.understand),.games,.skill-questions{grid-template-columns:minmax(0,1fr);gap:1rem}
     .opening {grid-template-rows:none}
     .opening :is(.doing,.onward) {grid-area:auto;margin:0}
     .opening p {margin-block:.5rem}
