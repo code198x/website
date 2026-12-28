@@ -39,6 +39,30 @@ test('four first experiences work from the homepage',async({page})=>{
   }
 });
 
+test('Learn shows the exact stage earned and saves it across a refresh', async ({ page }) => {
+  await page.goto('/learn/');
+  const quiz = page.locator('.course-question');
+  const progress = quiz.getByText(/Stage passed: Two colours per square/);
+  await expect(quiz).toHaveAttribute('data-ready', '');
+  await expect(progress).toBeHidden();
+
+  await quiz.getByRole('radio', { name: /It would take three colours/ }).check();
+  await quiz.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(progress).toBeVisible();
+  await expect(progress).toContainText('Your progress is saved in this browser.');
+  const course = '/systems/sinclair-zx-spectrum/machine/meet-the-machine/';
+  await expect(quiz.getByRole('link', { name: 'Continue to one bit of sound' })).toHaveAttribute('href', course + 'one-bit-of-sound/');
+  await expect(quiz.getByRole('link', { name: 'Review this stage' })).toHaveAttribute('href', course + 'two-colours-per-square/');
+  await expect(quiz.getByRole('link', { name: 'Try changing the Spectrum yourself' })).toHaveAttribute('href', '/build/');
+
+  await page.reload();
+  await expect(progress).toBeVisible();
+  await page.getByRole('link', { name: 'See all of Meet the Machine' }).click();
+  const passed = page.locator('.course-contents li[data-state=passed]');
+  await expect(passed).toHaveCount(1);
+  await expect(passed).toHaveAttribute('data-stage', 'two-colours-per-square');
+});
+
 for (const { answer, explanation, diagram } of [
   { answer: 'White is brighter than red', explanation: 'Brightness does not decide it', diagram: 'the same square can use either ink' },
   { answer: "The Spectrum can't show white and red", explanation: 'as long as they are in different squares', diagram: 'White ghost on the left, red bricks on the right' },
@@ -295,6 +319,42 @@ test('each opening puts the thing to do before the links away',async({page})=>{
     if(page.viewportSize()!.width<850)expect((await onward.first().boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
     else await expect(page.locator('.opening .doing '+thing)).toBeInViewport();
   }
+});
+
+test('Understand accepts different puzzle solutions and can hint or reset', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/understand/');
+  const experiment = page.locator('meteor-storm-collision');
+  const scene = experiment.getByRole('application');
+  const rock = experiment.locator('[data-rock]');
+  const message = experiment.locator('[data-puzzle-message]');
+  await expect(experiment).toHaveAttribute('data-ready', '');
+  await expect(message).toHaveAttribute('aria-live', 'polite');
+  await expect(rock).toHaveCSS('touch-action', 'none');
+
+  await scene.focus();
+  for (let step = 0; step < 2; step++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect(experiment.locator('.verdict')).toHaveText(['Hit', 'Hit', 'Miss']);
+  await expect(message).toBeEmpty(); // The nearest pixels still touch.
+  await page.keyboard.press('ArrowRight');
+  await expect(message).toContainText('Solved');
+  await expect(rock).toHaveAttribute('transform', 'translate(14 -6)');
+  await page.keyboard.press('ArrowRight');
+  await expect(message).toContainText('Solved');
+  await expect(rock).toHaveAttribute('transform', 'translate(15 -6)');
+
+  await experiment.getByRole('button', { name: 'Reset' }).click();
+  await expect(message).toBeEmpty();
+  await expect(rock).toHaveAttribute('transform', 'translate(11 -7)');
+  await experiment.getByRole('button', { name: 'Get a hint' }).click();
+  await expect(message).toContainText('Look for a gap');
+  await expect(rock).toHaveAttribute('transform', 'translate(11 -7)');
+  const nudge = experiment.getByRole('button', { name: 'Nudge the rock' });
+  await nudge.click();
+  await expect(rock).toHaveAttribute('transform', 'translate(12 -7)');
+  await expect(message).toContainText('Look for a gap');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('the collision experiment fits one screen, with its controls and verdicts',async({page})=>{
