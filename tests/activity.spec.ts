@@ -39,6 +39,53 @@ test('four first experiences work from the homepage',async({page})=>{
   }
 });
 
+for (const { answer, explanation, diagram } of [
+  { answer: 'White is brighter than red', explanation: 'Brightness does not decide it', diagram: 'the same square can use either ink' },
+  { answer: "The Spectrum can't show white and red", explanation: 'as long as they are in different squares', diagram: 'White ghost on the left, red bricks on the right' },
+  { answer: 'Whatever is drawn last', explanation: 'The bricks are not rubbed out', diagram: 'keep the same lit pixels' },
+]) {
+  test(`Learn illustrates why “${answer}” is wrong and offers a fresh question`, async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/learn/');
+    const quiz = page.locator('.course-question');
+    await expect(quiz).toHaveAttribute('data-ready', '');
+    const choice = quiz.getByRole('radio', { name: new RegExp(answer, 'i') });
+    const check = quiz.getByRole('button', { name: 'Check my answer' });
+    const status = quiz.getByRole('status');
+    await expect(status).toHaveAttribute('aria-live', 'polite');
+    await expect(quiz.getByRole('figure')).toHaveCount(0);
+
+    if (isMobile) {
+      await quiz.locator('label').filter({ hasText: answer }).tap();
+      await check.tap();
+    } else {
+      await choice.focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      await expect(check).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+
+    await expect(status).toContainText(explanation);
+    await expect(quiz.getByRole('figure')).toHaveCount(1);
+    await expect(quiz.getByRole('figure')).toContainText(new RegExp(diagram, 'i'));
+    await expect(choice).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    const retry = quiz.getByRole('button', { name: 'Try another question' });
+    if (isMobile) await retry.tap();
+    else {
+      await page.keyboard.press('Tab');
+      await expect(retry).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(quiz.getByRole('group', { name: /A red figure walks/ })).toBeVisible();
+    await expect(quiz.getByRole('radio').first()).toBeFocused();
+    await expect(quiz.getByRole('figure')).toHaveCount(0);
+    await expect(status).toBeEmpty();
+  });
+}
+
 test('arcade pages offer controls and routes back to the game collection',async({page})=>{
   for(const game of ['safe-cracker','meteor-storm','locksmith','dash','flock']){
     const response=await page.goto('/play/'+game+'/');
