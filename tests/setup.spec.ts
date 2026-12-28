@@ -58,7 +58,7 @@ test('browser starts lead to working lesson tools', async ({ page }) => {
 
 test('setup manuals remain readable and expose local installation', async ({ page }, info) => {
   test.setTimeout(90000);
-  const routes = ['/setup/', '/setup/roms/', ...machines.flatMap(machine => [`/systems/${machine}/getting-started/`, `/setup/${machine}/native/`]), '/systems/commodore-amiga/amos/getting-started/', '/systems/commodore-amiga/blitz/getting-started/'];
+  const routes = ['/setup/', '/setup/roms/', '/systems/bbc-micro/getting-started/', ...machines.flatMap(machine => [`/systems/${machine}/getting-started/`, `/setup/${machine}/native/`]), '/systems/commodore-amiga/amos/getting-started/', '/systems/commodore-amiga/blitz/getting-started/'];
   const output = '.impeccable/review/setup';
   await mkdir(output, { recursive: true });
   for (const route of routes) {

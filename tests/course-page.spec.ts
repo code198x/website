@@ -346,3 +346,19 @@ test('a passed stage with no saved program offers the solution instead', async (
   // Looking at the answer does not undo the pass.
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('code198x-courses')!).courses['assembly/pixel-sprites']['screen-address'])).toBe('passed');
 });
+
+for (const [name, address, title] of [
+  ['Spectrum', '/systems/sinclair-zx-spectrum/basic/meet-basic/keep-moving/polling/', 'Meet BASIC: '],
+  ['BBC', '/systems/bbc-micro/basic/meet-bbc-basic/a-word-of-your-own/keep-it/', 'Meet BBC BASIC: Keep it'],
+]) {
+  test(`a ${name} stage asks for feedback, and names itself in the report`, async ({ page }) => {
+    await page.goto(address);
+    const line = page.locator('.course-feedback');
+    await expect(line).toBeVisible();
+    const report = new URL((await line.getByRole('link', { name: 'Report it on GitHub' }).getAttribute('href'))!);
+    expect(report.origin + report.pathname).toBe('https://github.com/code198x/website/issues/new');
+    expect(report.searchParams.get('title')).toContain(title);
+    expect(report.searchParams.get('body')).toContain(address);
+    await expect(line.getByRole('link', { name: 'tell us on Discord' })).toBeVisible();
+  });
+}
