@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
-const course = '/catalogue/course/meet-bbc-basic/';
+const course = '/systems/bbc-micro/basic/meet-bbc-basic/';
 const arc = `${course}a-word-of-your-own/`;
 const verdict = (page: Page) => page.locator('.course-stage-verdict');
 const status = (page: Page) => page.locator('.basic-stage-status');

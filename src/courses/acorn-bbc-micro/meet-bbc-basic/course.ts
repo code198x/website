@@ -25,7 +25,7 @@ export const course: CourseData = {
   facts: 'Every stage is checked in your browser, on an emulated BBC Micro Model B. There is nothing to install, but you need three ROM files of your own.',
   setup: SETUP,
   assumes: 'Nothing. You can start here if you have never programmed before.',
-  feeds: 'Fairway, a golf game.',
+  feeds: 'Fairway, a golf game. We haven’t made its lessons yet.',
   pictures: false,
   arcs: [
     { id: 'a-word-of-your-own', title: 'A word of your own', summary: 'From one command to a word the BBC Micro didn’t know, kept on tape.' },

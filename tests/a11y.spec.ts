@@ -68,6 +68,8 @@ const PAGES: Record<string, string> = {
   'gate: sonar 4': '/systems/sinclair-zx-spectrum/basic/sonar/unit-04-read-the-sonar',
   'course contents: meet basic': '/systems/sinclair-zx-spectrum/basic/meet-basic/',
   'course stage: meet basic polling': '/systems/sinclair-zx-spectrum/basic/meet-basic/keep-moving/polling/',
+  'course contents: meet bbc basic': '/systems/bbc-micro/basic/meet-bbc-basic/',
+  'course stage: meet bbc basic': '/systems/bbc-micro/basic/meet-bbc-basic/a-word-of-your-own/keep-it/',
   'first session: basic': '/try/spectrum-basic/',
   'lesson strip amiga': '/systems/commodore-amiga/assembly/meet-the-machine/unit-02/',
 };

@@ -68,4 +68,11 @@ export const sameJob: Record<string, SameJob> = {
       },
     },
   },
+  'bbc-micro': {
+    red: '#ff0000', fill: 'screen',
+    note: 'Adding 128 to a colour puts it behind the text, and CLS fills the screen with it.',
+    langs: {
+      basic: { label: 'BBC BASIC', code: 'MODE 1\nCOLOUR 129\nCLS' },
+    },
+  },
 };
