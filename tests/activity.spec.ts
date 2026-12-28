@@ -63,6 +63,37 @@ test('Learn shows the exact stage earned and saves it across a refresh', async (
   await expect(passed).toHaveAttribute('data-stage', 'two-colours-per-square');
 });
 
+test('Learn lets readers choose a skill and see the lesson details before opening it', async ({ page, isMobile }) => {
+  await page.goto('/learn/');
+  await expect(page.getByRole('link', { name: 'Change the Spectrum’s colours' })).toBeVisible();
+  const skills = page.getByRole('region', { name: 'Start with a question' });
+  const choices = [
+    ['How do I draw a picture?', 'Building pictures from blocks', 'ZX Spectrum · BASIC · about 7 minutes'],
+    ['How do I draw a picture?', 'A place on the screen', 'BBC Micro · BASIC · about 6 minutes · setup needed'],
+    ['How does a program choose?', 'Making a decision', 'ZX Spectrum · BASIC · about 6 minutes'],
+    ['How does a program choose?', 'Lit or dark', 'BBC Micro · BASIC · about 7 minutes · setup needed'],
+  ];
+  await expect(skills.getByRole('heading', { level: 3 })).toHaveCount(2);
+  await expect(skills.getByRole('link')).toHaveCount(choices.length);
+
+  for (const [question, title, details] of choices) {
+    const group = skills.locator('.skill-question').filter({ has: page.getByRole('heading', { name: question }) });
+    const link = group.getByRole('link', { name: `${title} ${details}`, exact: true });
+    await expect(link).toBeVisible();
+    if (isMobile) {
+      await link.tap();
+    } else {
+      await link.focus();
+      await expect(link).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(skills).toBeVisible();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 for (const { answer, explanation, diagram } of [
   { answer: 'White is brighter than red', explanation: 'Brightness does not decide it', diagram: 'the same square can use either ink' },
   { answer: "The Spectrum can't show white and red", explanation: 'as long as they are in different squares', diagram: 'White ghost on the left, red bricks on the right' },
