@@ -13,7 +13,7 @@ test('system and Vault openings use static hardware illustrations', async ({ pag
     if (!withoutVaultArticle.has(system)) paths.push(`/vault/systems/${['atari-800', 'atari-400'].includes(system) ? 'atari-8-bit' : system}/`);
     for (const path of paths) {
       await page.goto(path);
-      const opening = page.locator(system === 'atari-400' ? 'article' : path.startsWith('/vault') ? '.vault-reading-header' : ['commodore-amiga', 'commodore-64', 'sinclair-zx-spectrum', 'nintendo-entertainment-system'].includes(system) ? '.machine-masthead' : '.intro');
+      const opening = page.locator(system === 'atari-400' ? 'article' : path.startsWith('/vault') ? '.vault-reading-header' : ['commodore-amiga', 'commodore-64', 'sinclair-zx-spectrum', 'nintendo-entertainment-system', 'bbc-micro'].includes(system) ? '.machine-masthead' : '.intro');
       const figure = opening.locator(`[data-model-illustration="${system}"]`);
       await expect(figure).toBeVisible();
       await expect.poll(() => figure.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
