@@ -7,6 +7,7 @@
  * are on the page.
  */
 import { gameRockBox, gameShipBox, inspect, pixelPath, rock, rockBox, ship, shipBox, walk } from '../lib/meteor-storm-collision';
+const { puzzle = false } = Astro.props as { puzzle?: boolean };
 const [dx, dy] = walk[0];
 const initial = inspect(dx, dy);
 type Box = typeof shipBox;
@@ -77,6 +78,14 @@ const rules = [
     <p class="hint" data-hint hidden><span>Drag the rock, or choose a rule to draw it on the picture.</span><span class="chosen"></span><span class="reason" data-reason></span></p>
     <p class="spoken" data-result aria-live="polite" aria-atomic="true"></p>
   </div>
+  {puzzle && <div class="puzzle" data-puzzle hidden>
+    <p><strong>Find a hit where nothing touches.</strong> Move the rock until the game calls it a hit with a gap between the ship and the rock.</p>
+    <div class="puzzle-actions">
+      <button type="button" class="control" data-puzzle-hint>Get a hint</button>
+      <button type="button" class="control" data-puzzle-reset>Reset</button>
+    </div>
+    <p data-puzzle-message aria-live="polite" aria-atomic="true"></p>
+  </div>}
 </meteor-storm-collision>
 
 <style>
@@ -148,6 +157,11 @@ const rules = [
   /* One font for all four arrows; the interface face has only two of them. */
   .nudges .control { font-family: system-ui, sans-serif; }
   .spoken { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .puzzle { margin-block-start: .75rem; }
+  .puzzle p { margin: 0 0 .5rem; }
+  .puzzle p:empty { margin: 0; }
+  .puzzle-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block-end: .5rem; }
+  .puzzle-actions .control { min-height: 44px; }
 </style>
 
 <script>
@@ -162,9 +176,13 @@ const rules = [
       const next = this.querySelector<HTMLButtonElement>('[data-next]')!;
       const hint = this.querySelector<HTMLElement>('[data-hint]')!;
       const spoken = this.querySelector<HTMLElement>('[data-result]')!;
+      const puzzle = this.querySelector<HTMLElement>('[data-puzzle]');
+      const puzzleHint = this.querySelector<HTMLButtonElement>('[data-puzzle-hint]');
+      const puzzleMessage = this.querySelector<HTMLElement>('[data-puzzle-message]');
       const rules = [...this.querySelectorAll<HTMLButtonElement>('[data-rule]')];
       let [x, y]: [number, number] = [...walk[0]];
       let shown = '';
+      let hinted = false;
 
       const step = () => walk.findIndex(([wx, wy]) => wx === x && wy === y);
       const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, value));
@@ -175,6 +193,15 @@ const rules = [
         for (const part of this.querySelectorAll<SVGElement>('[data-draws]')) part.setAttribute('visibility', part.dataset.draws === shown ? 'visible' : 'hidden');
         this.querySelector('[data-shared]')!.setAttribute('d', pixelPath(shared));
         const why = reasons(x, y);
+        if (puzzleMessage && puzzleHint) {
+          const gap = why.pixels.gap;
+          const solved = game && !!gap && (gap.across > 0 || gap.down > 0);
+          const message = solved ? 'Solved. The game calls it a hit even though there is a gap.'
+            : hinted ? 'Compare the game’s rule with Shared pixels. Look for a gap as well as a miss.' : '';
+          if (puzzleMessage.textContent !== message) puzzleMessage.textContent = message;
+          puzzleHint.setAttribute('aria-disabled', String(solved));
+          puzzleHint.textContent = hinted ? 'Nudge the rock' : 'Get a hint';
+        }
         for (const [rule, { meet, gap }] of Object.entries(why)) {
           const group = this.querySelector(`[data-draws="${rule}"]`)!;
           const box = group.querySelector('[data-meet]');
@@ -215,6 +242,24 @@ const rules = [
         const at = step();
         const [toX, toY] = walk[at >= 0 && at < walk.length - 1 ? at + 1 : 0];
         place(toX, toY);
+      });
+      puzzleHint?.addEventListener('click', () => {
+        if (puzzleHint.getAttribute('aria-disabled') === 'true') return;
+        if (!hinted) {
+          hinted = true;
+          draw();
+          return;
+        }
+        // One pixel beyond the walk's last position leaves a gap and still hits.
+        const [lastX, lastY] = walk[walk.length - 1];
+        const dx = Math.sign(lastX + 1 - x);
+        const dy = Math.sign(lastY - y);
+        place(x + dx, y + (dx === 0 ? dy : 0));
+      });
+      this.querySelector('[data-puzzle-reset]')?.addEventListener('click', () => {
+        hinted = false;
+        shown = '';
+        place(...walk[0]);
       });
       controls.addEventListener('click', (event) => {
         const move = (event.target as HTMLElement).closest<HTMLElement>('[data-move]')?.dataset.move;
@@ -264,6 +309,7 @@ const rules = [
       rock.addEventListener('pointercancel', drop);
 
       controls.hidden = hint.hidden = false;
+      if (puzzle) puzzle.hidden = false;
       scene.tabIndex = 0;
       scene.setAttribute('role', 'application');
       scene.setAttribute('aria-label', 'A ship and a rock. Move the rock with the arrow keys.');
