@@ -236,6 +236,40 @@ test.describe('with ROM files', () => {
     }
   });
 
+  test('the finished game is silent until Sound is ticked, and then can be heard', async ({ page }) => {
+    test.setTimeout(90_000);
+    // Listens to whatever the page sends to the speakers.
+    await page.addInitScript(() => {
+      const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+      AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+        if (to === this.context.destination) {
+          const ear = new AnalyserNode(this.context, { fftSize: 2048 });
+          connect.call(this, ear);
+          Object.assign(window, { ear });
+        }
+        return connect.call(this, to);
+      } as typeof AudioNode.prototype.connect;
+    });
+    const loudness = () => page.evaluate(() => {
+      const { ear } = window as unknown as { ear?: AnalyserNode };
+      if (!ear) return 0;
+      const samples = new Float32Array(ear.fftSize);
+      ear.getFloatTimeDomainData(samples);
+      return Math.max(...samples) - Math.min(...samples);
+    });
+    await open(page, 'knock-and-clatter', 'shove');
+    await page.locator('.sandbox-source').fill('10 REPEAT:SOUND 1,-15,100,20:UNTIL FALSE');
+    await run(page).click();
+    await expect(status(page)).toHaveText(/^Running/, { timeout: 30_000 });
+    expect(await loudness()).toBe(0);
+    const sound = page.getByLabel('Sound', { exact: true });
+    await sound.check();
+    await expect.poll(loudness, { timeout: 15_000 }).toBeGreaterThan(0.02);
+    await sound.uncheck();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { ear: AnalyserNode }).ear.context.state)).toBe('closed');
+  });
+
   test('a press while the machine is still starting runs the new listing, not the old one', async ({ page }) => {
     await page.goto(`${arc}name-a-job/`);
     // Written and pressed the moment the first run starts, before it can finish.

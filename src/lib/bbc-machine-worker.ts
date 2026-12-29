@@ -18,13 +18,13 @@ import { BbcSession, type BbcSessionView, type BbcSnapshot, type RecorderPress }
 export type BbcMachineRequest = { id: number } & (
   | { do: 'start'; roms: BbcRoms; source: string; prompt?: { program?: string } }
   | { do: 'program' | 'run'; source: string }
-  | { do: 'frame'; elapsed: number; text: boolean }
+  | { do: 'frame'; elapsed: number; text: boolean; /** Samples a second of sound, or null for none. */ rate: number | null }
   | { do: 'key'; key: string; down: boolean }
   | { do: 'type'; line: string }
   | { do: 'press'; button: RecorderPress }
   | { do: 'snapshot' }
 );
-export interface BbcFrame { pixels: Uint8Array; width: number; height: number; text?: string; session?: BbcSessionView; /** The program, if it was changed on the machine. */ listing?: string }
+export interface BbcFrame { /** Left and right in turn, while the page wants sound. */ audio?: Float32Array; pixels: Uint8Array; width: number; height: number; text?: string; session?: BbcSessionView; /** The program, if it was changed on the machine. */ listing?: string }
 export type BbcMachineReply = { id: number } & (
   | { started: true }
   | { problem: string }
@@ -49,6 +49,8 @@ let owed = 0;
 let strokes: Stroke[] = [];
 /** The machine as the learner works it, with a note of what has been typed. `machine` is its machine. */
 let session: BbcSession<Fleet> | undefined;
+/** The machine whose sound the page is taking, and its rate. Switching off and on makes another machine. */
+let heard: { machine: Fleet; rate: number } | undefined;
 const press = (key: string, down: boolean) => session!.key(key, down);
 const newKeys = () => new KeyQueue(press);
 let keys = newKeys();
@@ -163,6 +165,14 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   // Switched off, there is no machine to look at.
   if (request.do === 'snapshot') return { id, snapshot: !session.off ? session.snapshot() : null };
   if (request.do !== 'frame') return { id, typed: true };
+  const { rate } = request;
+  if (rate === null) heard = undefined;
+  else if (heard?.machine !== machine || heard.rate !== rate) {
+    machine.configure_audio(rate);
+    // Anything it made before now belongs to another moment.
+    machine.audio();
+    heard = { machine, rate };
+  }
   const each = machine.frame_ms();
   owed = Math.min(owed + request.elapsed, MOST_FRAMES * each);
   if (owed < each) return { id, frame: null };
@@ -177,7 +187,7 @@ async function handle(request: BbcMachineRequest): Promise<BbcMachineReply> {
   const pixels = machine.pixels();
   // A switched-off screen is black.
   if (off) pixels.forEach((_, at) => { pixels[at] = at % 4 === 3 ? 255 : 0; });
-  return { id, frame: { pixels, width: machine.width(), height: machine.height(), session: session.view(), listing: request.text ? changedListing() : undefined, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
+  return { id, frame: { audio: heard && !off ? machine.audio() : undefined, pixels, width: machine.width(), height: machine.height(), session: session.view(), listing: request.text ? changedListing() : undefined, text: request.text ? off ? '' : bbcText(memory).map((row) => row.trimEnd()).join('\n').trimEnd() : undefined } };
 }
 
 // One at a time: a start waits for the WebAssembly, and nothing may overtake it.
@@ -185,7 +195,7 @@ let last = Promise.resolve();
 self.onmessage = ({ data }: MessageEvent<BbcMachineRequest>) => {
   last = last.then(async () => {
     const reply = await handle(data).catch((error): BbcMachineReply => ({ id: data.id, error: String(error).replace(/^Error:\s*/, '') }));
-    if ('frame' in reply && reply.frame) self.postMessage(reply, { transfer: [reply.frame.pixels.buffer] });
+    if ('frame' in reply && reply.frame) self.postMessage(reply, { transfer: [reply.frame.pixels.buffer, ...(reply.frame.audio ? [reply.frame.audio.buffer] : [])] });
     else if ('snapshot' in reply && reply.snapshot) self.postMessage(reply, { transfer: [reply.snapshot.state.buffer] });
     else self.postMessage(reply);
   });
