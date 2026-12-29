@@ -352,6 +352,40 @@ test('each opening puts the thing to do before the links away',async({page})=>{
   }
 });
 
+test('each activity links directly to C64, NES and Amiga after its opening', async ({ page, isMobile }) => {
+  const destinations = [
+    ['Commodore 64', 'commodore-64', /Commodore 64/i],
+    ['NES', 'nintendo-entertainment-system', /Nintendo Entertainment System/i],
+    ['Amiga', 'commodore-amiga', /Amiga/i],
+  ];
+  const shortcuts = page.getByRole('navigation', { name: 'Other machines' });
+  for (const activity of ['learn', 'build', 'understand', 'play']) {
+    await page.goto(`/${activity}/`);
+    await expect(shortcuts.getByRole('link')).toHaveCount(destinations.length);
+    for (const [name, slug] of destinations) {
+      await expect(shortcuts.getByRole('link', { name, exact: true })).toHaveAttribute('href', `/systems/${slug}/`);
+    }
+    const opening = await page.locator('.opening').boundingBox();
+    const machineLinks = await shortcuts.boundingBox();
+    expect(machineLinks!.y).toBeGreaterThanOrEqual(opening!.y + opening!.height);
+  }
+
+  await expect(page.locator('.opening .game-play-button')).toBeInViewport();
+  for (const [name, slug, heading] of destinations) {
+    const link = shortcuts.getByRole('link', { name, exact: true });
+    if (isMobile) {
+      await link.tap();
+    } else {
+      await link.focus();
+      await expect(link).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page).toHaveURL(`/systems/${slug}/`);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await page.goBack();
+  }
+});
+
 test('Understand accepts different puzzle solutions and can hint or reset', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/understand/');
