@@ -62,13 +62,15 @@ interface Props {
    * the folded part until the visitor asks for it.
    */
   play?: boolean;
+  /** Offer opt-in automatic builds in a lesson editor. */
+  liveAssembly?: boolean;
   /** The starting source itself, for a caller that keeps it outside code-samples; `src` then only names it. */
   source?: string;
   /** Companion files given as their text, by name, for a caller that keeps them outside code-samples. */
   companionSources?: Record<string, string>;
 }
 
-const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, play = false, source: givenSource, companionSources = {} } = Astro.props;
+const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, play = false, liveAssembly = false, source: givenSource, companionSources = {} } = Astro.props;
 
 const codeSamplesPath =
   process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
@@ -122,6 +124,10 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
 
   <div class="sandbox-controls">
     {!play && <button type="button" class="sandbox-run control" disabled title="Assemble and run (Ctrl+Enter or Command+Enter)">Assemble and run</button>}
+    {liveAssembly && <>
+      <button type="button" class="sandbox-check control" disabled>Check assembly</button>
+      <label class="sandbox-live"><input type="checkbox" class="sandbox-live-input" disabled /> Live assembly</label>
+    </>}
     <button type="button" class="sandbox-revert control" disabled title="Put the original source back">Revert</button>
     <button type="button" class="sandbox-download-source control">Download source</button>
     {companions.map(file => <button class="control" type="button" data-download-companion={file.name}>Download {file.name}</button>)}
@@ -129,6 +135,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     {!play && <><label class="sandbox-sound"><input type="checkbox" class="sandbox-sound-input" /> Sound</label>
     <p class="sandbox-status" role="status">Edit the source, then assemble.</p></>}
   </div>
+
+  {liveAssembly && <p class="sandbox-live-help">Check assembly tests your draft without restarting the Spectrum. With live assembly on, a successful edit starts a fresh machine.</p>}
 
   <!--
     Two outcomes, two boxes. A source that will not assemble and a program that
@@ -203,6 +211,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   // page load. A source that makes it run away cannot freeze the page.
   const assemblerClient = () => import('../lib/z80-assembler-client');
 
+  const LIVE_DELAY_MS = 500;
+  type BuildMode = 'manual' | 'live' | 'check';
   const cleanups = new Set<() => void>();
   function initialiseSandboxes() {
     for (const root of document.querySelectorAll<HTMLElement>('.sandbox')) {
@@ -215,6 +225,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       }
       const runButton = root.querySelector<HTMLButtonElement>('.sandbox-run')!;
       const revert = root.querySelector<HTMLButtonElement>('.sandbox-revert')!;
+      const checkButton = root.querySelector<HTMLButtonElement>('.sandbox-check');
+      const liveInput = root.querySelector<HTMLInputElement>('.sandbox-live-input');
       const status = root.querySelector<HTMLParagraphElement>('.sandbox-status')!;
       const buildBox = root.querySelector<HTMLElement>('.sandbox-message--build')!;
       const runBox = root.querySelector<HTMLElement>('.sandbox-message--run')!;
@@ -305,7 +317,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       }) as EventListener);
 
       const say = (message: string, state?: string) => {
-        status.textContent = message;
+        if (status.textContent !== message) status.textContent = message;
         if (state) status.dataset.state = state;
         else delete status.dataset.state;
       };
@@ -354,124 +366,171 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
 
       // Only run while on screen: a page may hold several of these, and a
       // machine nobody can see should not be burning a core.
+      let visible = true;
       const observer = new IntersectionObserver((entries) => {
-        const visible = entries.some((entry) => entry.isIntersecting);
+        visible = entries.some((entry) => entry.isIntersecting);
         if (runner) runner.visible = visible;
       });
       observer.observe(root.closest(root.dataset.visibilityScope ?? ".sandbox") ?? root);
       let disposed = false;
+      let buildId = 0;
+      let buildMode: BuildMode | null = null;
+      let liveTimer: ReturnType<typeof setTimeout> | undefined;
+      let runningDraft: { text: string; files: Record<string, string> } | null = null;
       cleanups.add(() => {
         disposed = true;
+        clearTimeout(liveTimer);
         observer.disconnect();
         runner?.dispose();
         sound.dispose();
       });
 
-      async function assembleAndRun() {
-        runButton.disabled = true;
-        clearMessages();
-        // Before any await, while the click still counts as the reader's.
-        sound.prepare();
-        try {
-          say(play ? 'Starting…' : 'Assembling…');
-          const { assembleInWorker, tapeInWorker } = await assemblerClient();
-          if (disposed) return;
-          const text = source.value;
+      function matchesRun() {
+        const draft = runningDraft;
+        return draft !== null && draft.text === source.value &&
+          companionEditors.every(editor => editor.value === draft.files[editor.dataset.filename!]);
+      }
+      const syncBuildControls = () => {
+        const locked = !play && source.readOnly;
+        runButton.disabled = locked || buildMode === 'manual';
+        if (checkButton) checkButton.disabled = locked || buildMode === 'manual';
+        if (liveInput) liveInput.disabled = locked;
+      };
+      function cancelBuild() {
+        clearTimeout(liveTimer);
+        buildId++;
+        buildMode = null;
+        syncBuildControls();
+      }
 
-          const project = expandAssemblyProject(source.value, files());
+      const sayBuild = (message: string, state?: string) => {
+        if (liveInput && runner && !matchesRun()) {
+          say(`${message} The screen still shows the last successful build.`, 'stale');
+        } else {
+          say(message, state);
+        }
+      };
+
+      async function assembleAndRun(mode: BuildMode) {
+        clearTimeout(liveTimer);
+        const id = ++buildId;
+        const current = () => !disposed && id === buildId;
+        buildMode = mode;
+        syncBuildControls();
+        showDiagnostics(null);
+        // Capture one draft before waiting for the worker. The tape and watches
+        // must belong to the same source as the assembled bytes.
+        const text = source.value;
+        const executedFiles = files();
+        let candidate: SpectrumRunner | null = null;
+        try {
+          // Only an explicit run can unlock browser audio.
+          if (mode === 'manual') sound.prepare();
+          sayBuild(play ? 'Starting…' : mode === 'check' ? 'Checking assembly…' : 'Assembling…');
+          const { assembleInWorker, tapeInWorker } = await assemblerClient();
+          if (!current()) return;
+          const project = expandAssemblyProject(text, executedFiles);
           const resultJson = await assembleInWorker(dialect, project.source);
-          if (disposed) return;
+          if (!current()) return;
           const result = resultJson ? JSON.parse(resultJson) : null;
           if (!result || Array.isArray(result)) {
             showDiagnostics(result ?? 'The source did not assemble.', project.locations);
-            say('Nothing to run.', 'error');
+            sayBuild(liveInput ? 'The draft did not assemble.' : 'Nothing to run.', 'error');
             return;
           }
           if (result.origin == null || result.start == null) {
             showDiagnostics('Set an origin with ORG and an entry point with END label.');
-            say('Nothing to run.', 'error');
+            sayBuild(liveInput ? 'The draft needs an origin and entry point.' : 'Nothing to run.', 'error');
             return;
           }
+
           const bytes = new Uint8Array(result.bytes);
-          const extent = {origin: result.origin, length: bytes.length};
-
-          // A fresh machine every time. The Spectrum has no reset in this API,
-          // and re-loading a tape into a machine that is already running the last
-          // program would be loading into a running program — which is also how
-          // a reader gets themselves out of having hung it. Disposed rather than
-          // stopped, so the old one's memory goes with it.
-          runner?.dispose();
-          emitInspection=null;
-          debugPaused=false;root.dispatchEvent(new CustomEvent('sandbox:debug-reset',{bubbles:true}));
-          say('Loading…');
-          runner = await SpectrumRunner.create(canvas, (message) => say(message, 'error'));
-          if (disposed) { runner.dispose(); return; }
-          runner.setAudio(sound.sink);
-          if (root.dataset.traceRoutine === 'true') {
-            if (!Number.isInteger(result.symbols?.hold)) throw Error('Keep a hold label so the recording has a stopping point.');
-            runner.enableRoutineTrace(result.symbols.hold);
+          const symbolNames: string[] = JSON.parse(root.dataset.inspectSymbols ?? '[]');
+          const wordNames: string[] = JSON.parse(root.dataset.inspectWords ?? '[]');
+          const ranges: Record<string, number> = JSON.parse(root.dataset.inspectRanges ?? '{}');
+          const symbols: Record<string, number> = result.symbols;
+          for (const name of [...symbolNames, ...wordNames, ...Object.keys(ranges)]) {
+            if (!Number.isInteger(symbols[name])) throw Error(`Inspection needs the ${name} label.`);
           }
-          if (root.dataset.traceWrites === 'true') runner.enableScreenWriteTrace();
-          if (!runner.runCode(bytes, result.origin, result.start)) {
-            const tape = await tapeInWorker(dialect, assembledSource(), tapeName, 'tap');
+          const traceRoutine = root.dataset.traceRoutine === 'true';
+          if (traceRoutine && !Number.isInteger(symbols.hold)) {
+            throw Error('Keep a hold label so the recording has a stopping point.');
+          }
+          if (mode === 'check') {
+            sayBuild(`Assembly passed — ${bytes.length} bytes. Choose Assemble and run to try the draft.`);
+            return;
+          }
+
+          const addresses: number[] = [
+            ...JSON.parse(root.dataset.inspectBytes ?? '[]'),
+            ...symbolNames.map(name => symbols[name]),
+          ];
+          sayBuild('Loading…');
+          const machine: SpectrumRunner = candidate = await SpectrumRunner.create(canvas, (message) => {
+            if (runner === machine && !buildMode) sayBuild(message, 'error');
+          });
+          if (!current()) return;
+          if (traceRoutine) machine.enableRoutineTrace(symbols.hold);
+          if (root.dataset.traceWrites === 'true') machine.enableScreenWriteTrace();
+          if (!machine.runCode(bytes, result.origin, result.start)) {
+            const tape = await tapeInWorker(dialect, project.source, tapeName, 'tap');
+            if (!current()) return;
             if (!tape) throw Error('Could not build the program tape.');
-            runner.load(tape, 'tape');
+            machine.load(tape, 'tape');
           }
 
-          // Watch what the reader's code does once it has control, so the page
-          // can say why it stopped rather than offering a reset and moving on.
+          // Commit the machine and its source and symbol snapshot together.
+          runner?.dispose();
+          runner = machine;
+          candidate = null;
+          runningDraft = { text, files: executedFiles };
+          emitInspection = null;
+          debugPaused = false;
+          debugSymbols = symbols;
+          debugSource = text;
+          showVerdict(null);
+          root.dispatchEvent(new CustomEvent('sandbox:debug-reset', { bubbles: true }));
+          runner.setAudio(sound.sink);
+
           if (root.dataset.executionHints !== 'false') {
-            runner.watch(extent, (verdict) => {
+            runner.watch({ origin: result.origin, length: bytes.length }, (verdict) => {
               showVerdict(EXPLAIN[verdict.kind](verdict));
-              say('Stopped running your program.', 'error');
+              if (!buildMode) sayBuild('Stopped running your program.', 'error');
             });
           }
 
-          if (root.dataset.traceRoutine === 'true') {
+          if (traceRoutine) {
             root.dispatchEvent(new CustomEvent('sandbox:routine', {bubbles: true, detail: {
-              source: text, symbols: result.symbols, trace: runner.routineTrace(),
+              source: text, symbols, trace: machine.routineTrace(),
             }}));
           }
           if (root.dataset.traceWrites === 'true') {
-            const trace = runner.screenWriteTrace();
+            const trace = machine.screenWriteTrace();
             root.dispatchEvent(new CustomEvent('sandbox:trace', {bubbles: true, detail: {
               source: text, full: trace.full,
               writes: trace.writes.filter(write => write.pc >= result.origin && write.pc <= result.origin + bytes.length),
             }}));
           }
 
-          const symbolNames: string[] = JSON.parse(root.dataset.inspectSymbols ?? '[]');
-          const symbolAddresses = symbolNames.map(name => {
-            const address = result.symbols[name];
-            if (!Number.isInteger(address)) throw Error(`Inspection needs the ${name} label.`);
-            return address;
-          });
-          const addresses: number[] = [...JSON.parse(root.dataset.inspectBytes ?? '[]'), ...symbolAddresses];
-          const wordNames: string[] = JSON.parse(root.dataset.inspectWords ?? '[]');
-          const ranges: Record<string, number> = JSON.parse(root.dataset.inspectRanges ?? '{}');
-          for (const name of [...wordNames, ...Object.keys(ranges)]) {
-            if (!Number.isInteger(result.symbols[name])) throw Error(`Inspection needs the ${name} label.`);
-          }
-          const executedFiles = files();
           if (addresses.length || wordNames.length || Object.keys(ranges).length) {
-            const active = runner;
             let frames = 0;
             emitInspection = () => {
-              const values = addresses.map(address => active.readMemory(address, 1)?.[0] ?? null);
+              const values = addresses.map(address => machine.readMemory(address, 1)?.[0] ?? null);
               root.dispatchEvent(new CustomEvent('sandbox:memory', {
-                bubbles: true, detail: {addresses, values, source: text, files: executedFiles, symbols: result.symbols,
-                  words: Object.fromEntries(wordNames.map(name => { const bytes = active.readMemory(result.symbols[name], 2); return [name, bytes ? bytes[0] + 256 * bytes[1] : null]; })),
-                  ranges: Object.fromEntries(Object.entries(ranges).map(([name, length]) => [name, Array.from(active.readMemory(result.symbols[name], length) ?? [])])),
+                bubbles: true, detail: {addresses, values, source: text, files: executedFiles, symbols,
+                  words: Object.fromEntries(wordNames.map(name => { const bytes = machine.readMemory(symbols[name], 2); return [name, bytes ? bytes[0] + 256 * bytes[1] : null]; })),
+                  ranges: Object.fromEntries(Object.entries(ranges).map(([name, length]) => [name, Array.from(machine.readMemory(symbols[name], length) ?? [])])),
                   named: Object.fromEntries(symbolNames.map((name, index) => [name, values[values.length - symbolNames.length + index]]))},
               }));
             };
-            active.observeFrame(() => { if (++frames % 6 === 0) emitInspection?.(); });
+            machine.observeFrame(() => { if (++frames % 6 === 0) emitInspection?.(); });
           }
 
-          debugSymbols=result.symbols;debugSource=text;
-          if(root.dataset.debugger==='true')root.dispatchEvent(new CustomEvent('sandbox:debug-ready',{bubbles:true,detail:{source:text}}));
-          runner.visible = true;
-          runner.wanted = true;
+          if (root.dataset.debugger === 'true') {
+            root.dispatchEvent(new CustomEvent('sandbox:debug-ready', { bubbles: true, detail: { source: text, files: executedFiles } }));
+          }
+          machine.visible = mode === 'live' ? visible : true;
+          machine.wanted = true;
 
           if (play) {
             runButton.textContent = 'Start again';
@@ -483,23 +542,57 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
             const bottom = root.querySelector('.game-tools')!.getBoundingClientRect().top;
             if (top < 0 || bottom > innerHeight) (bottom - top <= innerHeight ? row : canvas).scrollIntoView({block: 'start'});
           } else say(`Running — ${bytes.length} bytes.`);
-          // A stage keeps focus on its own button or the editor; the screen is a Tab away.
-          if (root.dataset.stage === undefined) canvas.focus({ preventScroll: true });
+          if (mode === 'manual' && root.dataset.stage === undefined) canvas.focus({ preventScroll: true });
         } catch (error) {
-          say(`Could not run it: ${error}`, 'error');
+          if (!current()) return;
+          if (liveInput) {
+            showDiagnostics(String(error));
+            sayBuild(mode === 'check' ? 'Could not check assembly.' : 'Could not run the draft.', 'error');
+          } else {
+            say(`Could not run it: ${error}`, 'error');
+          }
         } finally {
-          runButton.disabled = false;
+          candidate?.dispose();
+          if (current()) {
+            buildMode = null;
+            syncBuildControls();
+          }
         }
       }
 
-      runButton.addEventListener('click', () => void assembleAndRun());
+      runButton.addEventListener('click', () => void assembleAndRun('manual'));
+      if (liveInput && checkButton) {
+        syncBuildControls();
+        checkButton.addEventListener('click', () => void assembleAndRun('check'));
+        root.querySelector('.sandbox-draft-discard')?.addEventListener('click', syncBuildControls);
+        for (const editor of [source, ...companionEditors]) {
+          editor.addEventListener('input', () => {
+            cancelBuild();
+            showDiagnostics(null);
+            if (matchesRun()) {
+              say('Running the current source.');
+            } else if (liveInput.checked) {
+              sayBuild('Waiting to assemble…');
+              liveTimer = setTimeout(() => void assembleAndRun('live'), LIVE_DELAY_MS);
+            } else {
+              sayBuild('Draft changed. Assemble and run to try it.');
+            }
+          });
+        }
+        liveInput.addEventListener('change', () => {
+          if (liveInput.checked) return;
+          clearTimeout(liveTimer);
+          if (buildMode === 'live') cancelBuild();
+          if (!buildMode && !matchesRun()) sayBuild('Live assembly is off.');
+        });
+      }
       revert.addEventListener('click', () => {
         source.value = original;
         companionEditors.forEach((editor, index) => { editor.value = originalFiles[index]; });
         companionEditors.forEach(editor => editor.dispatchEvent(new Event('input')));
         source.dispatchEvent(new Event('input'));
         clearMessages();
-        say('Original source restored.');
+        if (!liveInput?.checked) sayBuild('Original source restored.');
       });
     }
   }
@@ -606,8 +699,10 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     gap: 0.5rem;
   }
 
+  .sandbox-live-help { margin: 0; color: var(--h-ink-muted); }
+
   /* The site player's Sound control: a plain checkbox with a touch-sized row. */
-  .sandbox-sound {
+  .sandbox-sound, .sandbox-live {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -617,7 +712,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     cursor: pointer;
   }
 
-  .sandbox-sound input {
+  .sandbox-sound input, .sandbox-live input {
     width: 1rem;
     height: 1rem;
     margin: 0;
@@ -625,7 +720,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
     cursor: pointer;
   }
 
-  .sandbox-sound input:focus-visible {
+  .sandbox-sound input:focus-visible, .sandbox-live input:focus-visible {
     outline: 2px solid var(--h-spot);
     outline-offset: 2px;
   }
