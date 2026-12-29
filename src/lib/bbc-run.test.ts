@@ -7,7 +7,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { bbcRoms, packageFile } from './bbc-roms.node';
-import { bbcFactory, runBbcStage, type BbcTools } from './bbc-run';
+import { buildBbcBasic, bbcFactory, runBbcStage, type BbcTools } from './bbc-run';
 import { BbcSession } from './bbc-session';
 import { bbcCheck, pass, type BbcCheck, type BbcStageMachine } from './course-check';
 
@@ -61,6 +61,30 @@ describe.skipIf(!bbcRoms)('a BBC BASIC program on the real ROMs', () => {
       press('c', 'l', 's', 'enter');
       expect(session.typed).toEqual([{ line: 'CLS' }, { line: 'PQ', error: 'Mistake' }, { line: 'CLS' }]);
       session.machine.free();
+    });
+
+    it('keeps what was typed while the last line was still going', () => {
+      const built = buildBbcBasic(tools, '10 FOR I%=1 TO 1500:NEXT');
+      if (!('program' in built)) throw new Error('the program should build');
+      // Each delay lands the letters at a different moment as the prompt comes back.
+      for (let delay = 0; delay < 8; delay++) {
+        const session = new BbcSession(tools.createBbc, built.program);
+        const press = (...keys: string[]) => {
+          for (const key of keys) {
+            session.key(key, true);
+            for (let frame = 0; frame < 3; frame++) session.step();
+            session.key(key, false);
+            for (let frame = 0; frame < 2; frame++) session.step();
+          }
+        };
+        press('r', 'u', 'n', 'enter');
+        for (let frame = 0; frame < delay; frame++) session.step();
+        expect(session.atPrompt, `the program should still be going ${delay} frames on`).toBe(false);
+        press('c', 'o', 'l', 'o', 'r', '1', 'enter');
+        for (let frame = 0; frame < 20; frame++) session.step();
+        expect(session.typed, `${delay} frames after RETURN`).toEqual([{ line: 'RUN' }, { line: 'COLOR1', error: 'Mistake' }]);
+        session.machine.free();
+      }
     });
 
     it('reads a line that runs over the edge of the screen, and drops one given up with Escape', () => {

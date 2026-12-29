@@ -131,13 +131,16 @@ export class BbcSession<M extends BbcFleet> {
     else this.machine.load(TAPE, BLANK);
   }
 
-  /** The machine is waiting for a line. Clears where it goes, so that what is typed can be told from what was there. */
-  #ready() {
+  /**
+   * The machine is waiting for a line. Clears where it goes, so that what is typed can be told from what was there.
+   * `ahead` is how much of the line is already in: keys pressed while the last one was still going.
+   */
+  #ready(ahead = 0) {
     this.#open = this.#doing = undefined;
     this.#saving = this.#missed = false;
     this.#line = '';
-    this.#column = this.#memory(CURSOR, 1)[0];
-    this.machine.writeMemory(LINE, new Uint8Array(LINE_LENGTH));
+    this.#column = this.#memory(CURSOR, 1)[0] - ahead;
+    this.machine.writeMemory(LINE + ahead, new Uint8Array(LINE_LENGTH - ahead));
     this.machine.writeMemory(FAULT_POINTER, Uint8Array.of(0, 0));
   }
 
@@ -190,8 +193,15 @@ export class BbcSession<M extends BbcFleet> {
       }
     } else if (this.#doing === 'loading') this.#wound = false;
     const tape = this.#saving || this.#doing === 'loading';
-    this.#ready();
+    this.#ready(this.#typedAhead());
     if (tape) this.#insert();
+  }
+
+  /** How many characters the cursor is past the prompt. */
+  #typedAhead(): number {
+    const [column, row] = this.#memory(CURSOR, 2);
+    if (!bbcText(this.#memory)[row]?.startsWith('>')) return 0;
+    return Math.max(0, column - this.#memory(WINDOW_LEFT, 1)[0] - 1);
   }
 
   /** At its prompt, so what is in its memory can be read or changed. */
