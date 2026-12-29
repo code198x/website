@@ -1,4 +1,5 @@
 import type { SourceLocation } from './assembly-diagnostics';
+import type { Analysis } from './pasmonext-analysis-client';
 
 type Span = { file?: number; line: number; offset: number; length: number };
 type Cycle = Omit<Span, 'length'> & {
@@ -58,6 +59,7 @@ export function installLineDetails(root: HTMLElement, editors: HTMLTextAreaEleme
   const buttons = root.querySelectorAll<HTMLButtonElement>('[data-line-details]');
   let selected: SourceLocation | undefined;
   let rows: Map<string, Row[]> | undefined;
+  let help: Analysis | undefined;
 
   function render() {
     if (!selected) return;
@@ -82,6 +84,30 @@ export function installLineDetails(root: HTMLElement, editors: HTMLTextAreaEleme
       list.append(item);
     }
     output.append(list);
+    const uri = selected.file ?? rootFile;
+    const file = help?.files.find(item => item.uri === uri);
+    const source = editors.find(editor => (editor.dataset.filename ?? rootFile) === uri);
+    if (!file || !source) return;
+    const encoder = new TextEncoder();
+    const lines = source.value.split('\n');
+    const prefix = lines.slice(0, selected.line - 1).join('\n') + (selected.line > 1 ? '\n' : '');
+    const start = encoder.encode(prefix).length;
+    const end = start + encoder.encode(lines[selected.line - 1] ?? '').length;
+    for (const hover of file.hovers) {
+      if (hover.bytes.start < start || hover.bytes.start >= end) continue;
+      const note = document.createElement('p');
+      const syntax = document.createElement('code');
+      syntax.textContent = hover.syntax;
+      note.append(syntax, document.createTextNode(` · ${hover.summary} `));
+      const match = hover.reference.match(/^(.*): (https:\/\/\S+)$/);
+      if (match) {
+        const link = document.createElement('a');
+        link.textContent = match[1];
+        link.href = match[2];
+        note.append(link);
+      } else note.append(hover.reference);
+      output.append(note);
+    }
   }
 
   for (const button of buttons) {
@@ -98,6 +124,11 @@ export function installLineDetails(root: HTMLElement, editors: HTMLTextAreaEleme
   return {
     update(result?: Listing, locations: SourceLocation[] = []) {
       rows = result && listingRows(result, locations);
+      help = undefined;
+      render();
+    },
+    setHelp(analysis: Analysis) {
+      help = analysis;
       render();
     },
   };

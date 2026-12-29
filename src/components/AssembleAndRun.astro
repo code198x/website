@@ -148,6 +148,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   <div class="sandbox-message sandbox-message--build" hidden>
     <p class="sandbox-message-label label">The assembler found a problem</p>
     <pre class="sandbox-diagnostics"></pre>
+    {liveAssembly && <div class="sandbox-diagnostic-help" aria-live="polite"></div>}
     <div class="sandbox-diagnostic-links"></div>
   </div>
 
@@ -243,6 +244,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const diagnostics = root.querySelector<HTMLPreElement>('.sandbox-diagnostics')!;
       const verdictText = root.querySelector<HTMLParagraphElement>('.sandbox-verdict')!;
       const diagnosticLinks = root.querySelector<HTMLElement>('.sandbox-diagnostic-links')!;
+      const diagnosticHelp = root.querySelector<HTMLElement>('.sandbox-diagnostic-help');
 
       const play = root.dataset.play !== undefined;
       const dialect = root.dataset.dialect ?? 'pasmonext';
@@ -251,6 +253,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const original = source.defaultValue;
       const companionEditors = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
       const lineDetails = installLineDetails(root, [source, ...companionEditors], sourceName);
+      let lastAssembledSymbols: Record<string, number> = {};
       const originalFiles = companionEditors.map(editor => editor.defaultValue);
       const files = () => Object.fromEntries(companionEditors.map(editor => [editor.dataset.filename!, editor.value]));
       const assembledSource = () => expandAssemblyIncludes(source.value, files());
@@ -337,8 +340,9 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const showDiagnostics = (value: unknown, locations: SourceLocation[] = []) => {
         buildBox.hidden = value === null;
         diagnosticLinks.replaceChildren();
+        diagnosticHelp?.replaceChildren();
         if (value === null) { diagnostics.textContent = ''; return; }
-        const messages = formatAssemblyDiagnostics(value, locations);
+        const messages = formatAssemblyDiagnostics(value, locations, lineDetails ? sourceName : undefined);
         diagnostics.textContent = messages.map(message => message.text).join('\n\n');
         const seen = new Set<string>();
         for (const { location } of messages) {
@@ -434,6 +438,28 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         // must belong to the same source as the assembled bytes.
         const text = source.value;
         const executedFiles = files();
+        async function updateLanguageHelp(failure?: { raw: unknown[]; locations: SourceLocation[] }) {
+          if (!lineDetails) return;
+          try {
+            const { analyzeDraft, suggestKnownLabel } = await import('../lib/pasmonext-analysis-client');
+            if (!current()) return;
+            const analysis = await analyzeDraft(id, { ...executedFiles, [sourceName]: text }, sourceName, failure);
+            if (!current() || analysis?.revision !== id) return;
+            lineDetails.setHelp(analysis);
+            for (const report of analysis.assembly ?? []) {
+              if (!report.explanation) continue;
+              const note = document.createElement('p');
+              note.textContent = report.explanation;
+              const suggestion = suggestKnownLabel(report.message, lastAssembledSymbols,
+                analysis.files.flatMap(file => file.symbols.map(symbol => symbol.name)));
+              if (suggestion) note.append(document.createTextNode(` A nearby label in your source is ${suggestion}.`));
+              diagnosticHelp?.append(note);
+            }
+          } catch (error) {
+            // The assembler's result and source navigation are usable if help fails.
+            console.debug('PasmoNext language help unavailable', error);
+          }
+        }
         let candidate: SpectrumRunner | null = null;
         try {
           // Only an explicit run can unlock browser audio.
@@ -448,10 +474,13 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           if (!result || Array.isArray(result)) {
             lineDetails?.update();
             showDiagnostics(result ?? 'The source did not assemble.', project.locations);
+            if (Array.isArray(result)) void updateLanguageHelp({ raw: result, locations: project.locations });
             sayBuild(liveInput ? 'The draft did not assemble.' : 'Nothing to run.', 'error');
             return;
           }
           lineDetails?.update(result, project.locations);
+          lastAssembledSymbols = result.symbols;
+          void updateLanguageHelp();
           if (result.origin == null || result.start == null) {
             showDiagnostics('Set an origin with ORG and an entry point with END label.');
             sayBuild(liveInput ? 'The draft needs an origin and entry point.' : 'Nothing to run.', 'error');
