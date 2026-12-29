@@ -6,7 +6,7 @@ import AssemblerWorker from './z80-assembler-worker.ts?worker';
 import { workerJobs } from './worker-jobs';
 
 type Job =
-  | { kind: 'assemble'; dialect: string; source: string }
+  | { kind: 'assemble'; dialect: string; source: string; debugFile?: string }
   | { kind: 'tape'; dialect: string; source: string; name: string; format: string };
 export type AssemblerRequest = Job & { id: number };
 export type AssemblerReply =
@@ -23,8 +23,8 @@ const send = workerJobs<Job, AssemblerReply>({
 });
 
 /** The assembler's JSON result for `source`, as `assemble` returns it. */
-export async function assembleInWorker(dialect: string, source: string): Promise<string | null> {
-  const reply = await send({ kind: 'assemble', dialect, source });
+export async function assembleInWorker(dialect: string, source: string, debugFile?: string): Promise<string | null> {
+  const reply = await send({ kind: 'assemble', dialect, source, debugFile });
   return 'json' in reply ? reply.json : null;
 }
 

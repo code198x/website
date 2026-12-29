@@ -40,6 +40,7 @@ interface Props {
   inspectBytes?: number[];
   inspectSymbols?: string[];
   debuggerControls?: boolean;
+  sourceDebugger?: boolean;
   /** Keep running while an associated inspector or controls are visible. */
   visibilityScope?: string;
   traceWrites?: boolean;
@@ -70,7 +71,7 @@ interface Props {
   companionSources?: Record<string, string>;
 }
 
-const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, play = false, liveAssembly = false, source: givenSource, companionSources = {} } = Astro.props;
+const { system, src, dialect = 'pasmonext', rows = 16, executionHints = true, inspectBytes = [], inspectSymbols = [], debuggerControls = false, sourceDebugger = false, visibilityScope = ".sandbox", traceWrites = false, traceRoutine = false, includes = {}, inspectWords = [], inspectRanges = {}, downloads = false, stage = false, play = false, liveAssembly = false, source: givenSource, companionSources = {} } = Astro.props;
 
 const codeSamplesPath =
   process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
@@ -98,7 +99,7 @@ const tapeName = path.basename(src).replace(/\.asm$/, '.tap');
 const draftRevision = createHash('sha256').update(JSON.stringify({ source, companions, dialect })).digest('hex');
 ---
 
-<div class:list={['sandbox', { 'game-stage': play }]} data-play={play ? '' : undefined} data-draft-id={src} data-draft-revision={draftRevision} data-inspect-words={JSON.stringify(inspectWords)} data-inspect-ranges={JSON.stringify(inspectRanges)} data-debugger={String(debuggerControls)} data-visibility-scope={visibilityScope} data-inspect-symbols={JSON.stringify(inspectSymbols)} data-trace-routine={String(traceRoutine)} data-trace-writes={String(traceWrites)} data-inspect-bytes={JSON.stringify(inspectBytes)} data-system={system} data-dialect={dialect} data-tape-name={tapeName} data-execution-hints={String(executionHints)} data-stage={stage ? '' : undefined}>
+<div class:list={['sandbox', { 'game-stage': play }]} data-play={play ? '' : undefined} data-draft-id={src} data-draft-revision={draftRevision} data-inspect-words={JSON.stringify(inspectWords)} data-inspect-ranges={JSON.stringify(inspectRanges)} data-debugger={String(debuggerControls)} data-source-debugger={String(sourceDebugger)} data-visibility-scope={visibilityScope} data-inspect-symbols={JSON.stringify(inspectSymbols)} data-trace-routine={String(traceRoutine)} data-trace-writes={String(traceWrites)} data-inspect-bytes={JSON.stringify(inspectBytes)} data-system={system} data-dialect={dialect} data-tape-name={tapeName} data-execution-hints={String(executionHints)} data-stage={stage ? '' : undefined}>
   {play && <div class="game-play">
     <button type="button" class="sandbox-run game-play-button" disabled>Play</button>
     <label class="sandbox-sound"><input type="checkbox" class="sandbox-sound-input" /> Sound</label>
@@ -193,7 +194,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
 <script>
   import { expandAssemblyIncludes, expandAssemblyProject } from '../lib/assembly-includes';
   import { formatAssemblyDiagnostics, type SourceLocation } from '../lib/assembly-diagnostics';
-  import { SpectrumRunner, type Verdict } from '../lib/spectrum-runner';
+  import { SpectrumRunner, type DebugSourcePosition, type Verdict } from '../lib/spectrum-runner';
   import { watchCanvas } from '../lib/screen-canvas';
   import { SoundControl } from '../lib/lesson-audio';
   import { installAssemblyDraft } from '../lib/assembly-draft';
@@ -250,6 +251,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const dialect = root.dataset.dialect ?? 'pasmonext';
       const tapeName = root.dataset.tapeName ?? 'program.tap';
       const sourceName = tapeName.replace(/\.tap$/, '.asm');
+      const sourceDebugger = root.dataset.sourceDebugger === 'true';
       const original = source.defaultValue;
       const companionEditors = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
       const lineDetails = installLineDetails(root, [source, ...companionEditors], sourceName);
@@ -295,37 +297,79 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         attach: (sink) => runner?.setAudio(sink),
         unavailable: (message) => say(message, 'error'),
       });
-      let debugSymbols: Record<string,number> = {}, debugSource = '';
+      let debugSymbols: Record<string, number> = {}, debugSource = '';
+      type DebugMap = { lines: Map<number, number | null>; locations: SourceLocation[] };
+      let debugMap: DebugMap | undefined;
+      let debugMapError: string | undefined;
       let debugPaused = false;
       let emitInspection: (() => void) | null = null;
       root.addEventListener('sandbox:debug', ((event: CustomEvent<{action:string;label?:string;key?:string;attempts?:number}>) => {
-        if(root.dataset.debugger!=='true'||!runner)return;
-        const {action,label,key}=event.detail;
-        const attempts=Math.max(1,Math.min(8,Math.trunc(event.detail.attempts??1)));
+        if (root.dataset.debugger !== 'true' || !runner) return;
+        const { action, label, key } = event.detail;
+        const attempts = Math.max(1, Math.min(8, Math.trunc(event.detail.attempts ?? 1)));
         try {
-          let reached=true;
-          if(action==='break'){
-            const address=debugSymbols[label??''];
-            if(!Number.isInteger(address))throw Error('The assembled source needs that breakpoint label.');
+          if (sourceDebugger && action !== 'resume' && runningDraft &&
+              (source.value !== runningDraft.text || companionEditors.some(editor =>
+                editor.value !== runningDraft?.files[editor.dataset.filename!]))) {
+            throw Error('The draft has changed. Assemble and run to update the source map.');
+          }
+          let reached = true;
+          let position: DebugSourcePosition | undefined;
+          if (action === 'break') {
+            const name = label ?? '';
+            const address = debugSymbols[name];
+            if (!Number.isInteger(address)) throw Error('The assembled source needs that breakpoint label.');
+            const line = debugMap?.lines.get(address);
+            if (sourceDebugger && !line) {
+              throw Error(debugMapError ?? (line === null
+                ? 'The breakpoint address maps to more than one source line.'
+                : 'The breakpoint label has no mapped instruction.'));
+            }
             runner.releaseKeys();
-            if(key)runner.setKey(key,true);
-            try{for(let attempt=0;attempt<attempts;attempt++){reached=runner.debugRunTo(address);if(reached)break;}}finally{runner.releaseKeys()}
-            debugPaused=true;
-          }else if(action==='step'){
-            if(!debugPaused)throw Error('Reach a breakpoint before stepping.');
-            runner.debugStep();
-          }else if(action==='resume'){
-            debugPaused=false;runner.wanted=true;
-          }else return;
+            if (key) runner.setKey(key, true);
+            debugPaused = true;
+            try {
+              for (let attempt = 0; attempt < attempts; attempt++) {
+                reached = line ? runner.debugRunToLine(sourceName, line) : runner.debugRunTo(address);
+                if (reached) break;
+              }
+            } finally {
+              runner.releaseKeys();
+            }
+          } else if (action === 'step' || action === 'step-source') {
+            if (!debugPaused) throw Error('Reach a breakpoint before stepping.');
+            if (action === 'step-source') position = runner.debugStepSource();
+            else runner.debugStep();
+          } else if (action === 'resume') {
+            debugPaused = false;
+            runner.wanted = true;
+          } else return;
+
           emitInspection?.();
-          const state=runner.debugState() as {cpu:{hl:string}};
-          const pointer=parseInt(state.cpu.hl.slice(1),16);
-          root.dispatchEvent(new CustomEvent('sandbox:debug-state',{bubbles:true,detail:{
-            action,reached,paused:debugPaused,source:debugSource,symbols:debugSymbols,
-            state,position:Number.isInteger(debugSymbols.position)?runner.readMemory(debugSymbols.position,1)?.[0]:undefined,
-            pointerBytes:Array.from(runner.readMemory(pointer,Math.min(8,65536-pointer))??[]),
-          }}));
-        }catch(error){root.dispatchEvent(new CustomEvent('sandbox:debug-error',{bubbles:true,detail:String(error)}))}
+          const state = runner.debugState() as { cpu: { hl: string; ix: string } };
+          const pointer = parseInt(state.cpu.hl.slice(1), 16);
+          const index = parseInt(state.cpu.ix.slice(1), 16);
+          if (debugMap && debugPaused && reached) position ??= runner.debugSource();
+          const location = position?.source?.file === sourceName
+            ? debugMap?.locations[position.source.line - 1] : undefined;
+          const file = location?.file ?? sourceName;
+          const text = location && (location.file ? runningDraft?.files[location.file] : debugSource)
+            ?.split('\n')[location.line - 1];
+          root.dispatchEvent(new CustomEvent('sandbox:debug-state', { bubbles: true, detail: {
+            action, reached, paused: debugPaused, source: debugSource, symbols: debugSymbols, state,
+            location: location && { file, line: location.line, text },
+            sourceStatus: position?.status,
+            position: Number.isInteger(debugSymbols.position) ? runner.readMemory(debugSymbols.position, 1)?.[0] : undefined,
+            indexBytes: sourceDebugger && action === 'break' && reached
+              ? Array.from(runner.readMemory(index, Math.min(3, 65536 - index)) ?? []) : undefined,
+            pointerBytes: Array.from(runner.readMemory(pointer, Math.min(8, 65536 - pointer)) ?? []),
+          } }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          root.dispatchEvent(new CustomEvent('sandbox:debug-error', {
+            bubbles: true, detail: sourceDebugger ? { message, paused: debugPaused } : message,
+          }));
+        }
       }) as EventListener);
       root.addEventListener('sandbox:key', ((event: CustomEvent<{codes: string[]; down: boolean}>) => {
         for (const code of event.detail.codes) runner?.setKey(code, event.detail.down);
@@ -468,7 +512,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           const { assembleInWorker, tapeInWorker } = await assemblerClient();
           if (!current()) return;
           const project = expandAssemblyProject(text, executedFiles);
-          const resultJson = await assembleInWorker(dialect, project.source);
+          const resultJson = await assembleInWorker(dialect, project.source,
+            sourceDebugger && mode !== 'check' ? sourceName : undefined);
           if (!current()) return;
           const result = resultJson ? JSON.parse(resultJson) : null;
           if (!result || Array.isArray(result)) {
@@ -522,6 +567,25 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
             machine.load(tape, 'tape');
           }
 
+          let nextDebugMap: DebugMap | undefined;
+          let nextDebugError: string | undefined;
+          if (sourceDebugger) {
+            try {
+              if (typeof result.debug198x !== 'string') throw Error('The assembler did not return a source map.');
+              machine.loadDebugInfo(result.debug198x, result.origin, bytes);
+              const lines = new Map<number, number | null>();
+              for (const { file, line, offset, length } of result.debug.lines) {
+                if (file || length <= 0) continue;
+                const address = result.origin + offset - (result.reserved_prefix ?? 0);
+                const previous = lines.get(address);
+                lines.set(address, previous === undefined || previous === line ? line : null);
+              }
+              nextDebugMap = { lines, locations: project.locations };
+            } catch (error) {
+              nextDebugError = error instanceof Error ? error.message : String(error);
+            }
+          }
+
           // Commit the machine and its source and symbol snapshot together.
           runner?.dispose();
           runner = machine;
@@ -531,6 +595,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           debugPaused = false;
           debugSymbols = symbols;
           debugSource = text;
+          debugMap = nextDebugMap;
+          debugMapError = nextDebugError;
           showVerdict(null);
           root.dispatchEvent(new CustomEvent('sandbox:debug-reset', { bubbles: true }));
           runner.setAudio(sound.sink);
@@ -570,7 +636,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           }
 
           if (root.dataset.debugger === 'true') {
-            root.dispatchEvent(new CustomEvent('sandbox:debug-ready', { bubbles: true, detail: { source: text, files: executedFiles } }));
+            root.dispatchEvent(new CustomEvent('sandbox:debug-ready', { bubbles: true, detail: { source: text, files: executedFiles, sourceError: nextDebugError } }));
           }
           machine.visible = mode === 'live' ? visible : true;
           machine.wanted = true;
