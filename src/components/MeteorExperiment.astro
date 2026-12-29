@@ -18,6 +18,7 @@ interface Props {
 const {checkpoint, bytes = [], words = [], poolStride = 0, slots = 20, shiftRows = 0, controls = 'none', breakpoint, play = false} = Astro.props;
 const base = `sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/${checkpoint}`;
 const samples = process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
+const liveAssembly = checkpoint === 'loading-screen' && !play;
 const hasAssets = fs.existsSync(path.join(samples, base, 'assets.inc'));
 // 'early' programs have no title: R restarts. From unit 11 every program starts
 // at a title, where Space launches and Q returns; 'course' has no boost yet.
@@ -34,7 +35,7 @@ const poolText = ({3:'three records',20:'twenty-slot pool'} as Record<number,str
 const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d+i*256]).flat();
 ---
 <section class="meteor-experiment" data-stride={poolStride} data-slots={slots} data-shift-rows={shiftRows} aria-label={play ? 'Play Meteor Storm' : 'Run and inspect this Meteor Storm experiment'}>
-  <AssembleAndRun system="sinclair-zx-spectrum" dialect="pasmonext" src={`${base}/meteor-storm.asm`} includes={hasAssets ? {'assets.inc': `${base}/assets.inc`} : {}} executionHints={false} downloads={true} inspectBytes={addresses} inspectSymbols={bytes} inspectWords={words} inspectRanges={poolStride ? {objects:slots*poolStride} : {}} debuggerControls={Boolean(breakpoint)} visibilityScope=".meteor-experiment" play={play}>
+  <AssembleAndRun system="sinclair-zx-spectrum" dialect="pasmonext" src={`${base}/meteor-storm.asm`} includes={hasAssets ? {'assets.inc': `${base}/assets.inc`} : {}} executionHints={false} downloads={true} inspectBytes={addresses} inspectSymbols={bytes} inspectWords={words} inspectRanges={poolStride ? {objects:slots*poolStride} : {}} debuggerControls={Boolean(breakpoint)} visibilityScope=".meteor-experiment" play={play} liveAssembly={liveAssembly}>
   <Fragment slot="keys">{keys.length > 0 && <>{!play && <p>Focus the Spectrum screen to use the keyboard, or hold these buttons. Assemble again for a fresh machine.</p>}
   {play ? <>
   <div class="meteor-keys">
@@ -43,7 +44,7 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
     <div class="meteor-controls meteor-session" role="group" aria-label="Retry or return to the title">{session.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>
   </div>
   </> : <div class="meteor-controls" role="group" aria-label="Spectrum keyboard">{keys.map(([code,label]) => <button class="control" type="button" data-key={code}>{label}</button>)}</div>}</>}</Fragment>
-  <Fragment slot="readings"><p class="meteor-reading" role="status">Run the program to inspect it. Editing source does not change the running machine.</p>
+  <Fragment slot="readings"><p class="meteor-reading" role="status">Run the program to inspect it.</p>
   {(bytes.length > 0 || words.length > 0) && <dl class="meteor-values">{[...bytes,...words].map(name => <div><dt><code>{name}</code></dt><dd data-value={name}>—</dd></div>)}</dl>}</Fragment>
   <a slot="explore" class="meteor-collision-link" href="/understand/#meteor-storm-collision">Was that really a hit?</a>
   </AssembleAndRun>
@@ -63,7 +64,10 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       let executed: string | null = null, executedFiles: Record<string,string> = {}, ready = false, paused = false;
       const changed = () => executed !== editor.value || companions.some(file => file.value !== executedFiles[file.dataset.filename!]);
       const update = () => {
-        reading.textContent = executed === null ? 'Run the program to inspect it. Editing source does not change the running machine.' : changed() ? 'Source changed. These readings belong to the previous run; assemble again to apply your edit.' : 'Readings from Spectrum RAM. Byte counters wrap after 255; word counters after 65535.';
+        const message = executed === null ? 'Run the program to inspect it.' :
+          changed() ? 'These readings belong to the previous run.' :
+          'Readings from Spectrum RAM. Byte counters wrap after 255; word counters after 65535.';
+        if (reading.textContent !== message) reading.textContent = message;
         root.querySelectorAll<HTMLButtonElement>('[data-break]').forEach(b => b.disabled = !ready || changed());
         root.querySelectorAll<HTMLButtonElement>('[data-step], [data-resume]').forEach(b => b.disabled = !ready || changed() || !paused);
       };
@@ -116,8 +120,15 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       root.querySelector<HTMLButtonElement>('[data-break]')?.addEventListener('click',event => debug({action:'break',attempts:8,label:(event.currentTarget as HTMLElement).dataset.break}));
       root.querySelector('[data-step]')?.addEventListener('click',()=>debug({action:'step'}));
       root.querySelector('[data-resume]')?.addEventListener('click',()=>debug({action:'resume'}));
-      root.addEventListener('sandbox:debug-ready',((event:CustomEvent)=>{ready=true;paused=false;executed=event.detail.source;executedFiles=Object.fromEntries(companions.map(f=>[f.dataset.filename!,f.value]));update();}) as EventListener);
-      root.addEventListener('sandbox:debug-reset',()=>{ready=false;paused=false;executed=null;update();});
+      root.addEventListener('sandbox:debug-ready',((event:CustomEvent)=>{ready=true;paused=false;executed=event.detail.source;executedFiles=event.detail.files;update();}) as EventListener);
+      root.addEventListener('sandbox:debug-reset', () => {
+        release();
+        ready = false;
+        paused = false;
+        executed = null;
+        root.querySelectorAll('[data-value]').forEach(cell => { cell.textContent = '—'; });
+        update();
+      });
       root.addEventListener('sandbox:debug-error',((event:CustomEvent)=>{root.querySelector('.meteor-debug-state')!.textContent=event.detail;}) as EventListener);
       root.addEventListener('sandbox:debug-state',((event:CustomEvent)=>{
         const d=event.detail;paused=d.paused;update();
