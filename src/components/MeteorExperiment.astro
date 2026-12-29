@@ -12,10 +12,12 @@ interface Props {
   shiftRows?: number;
   controls?: 'none' | 'early' | 'course' | 'boost' | 'finished';
   breakpoint?: string;
+  sourceDebugger?: boolean;
   /** On the game's own page. See AssembleAndRun. */
   play?: boolean;
 }
-const {checkpoint, bytes = [], words = [], poolStride = 0, slots = 20, shiftRows = 0, controls = 'none', breakpoint, play = false} = Astro.props;
+const {checkpoint, bytes = [], words = [], poolStride = 0, slots = 20, shiftRows = 0, controls = 'none', breakpoint, sourceDebugger = false, play = false} = Astro.props;
+const DebuggerPanel = sourceDebugger ? 'details' : 'section';
 const base = `sinclair-zx-spectrum/assembly/meteor-storm/checkpoints/${checkpoint}`;
 const samples = process.env.CODE_SAMPLES_PATH || path.resolve(process.cwd(), '../code-samples');
 const liveAssembly = checkpoint === 'loading-screen' && !play;
@@ -35,7 +37,7 @@ const poolText = ({3:'three records',20:'twenty-slot pool'} as Record<number,str
 const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d+i*256]).flat();
 ---
 <section class="meteor-experiment" data-stride={poolStride} data-slots={slots} data-shift-rows={shiftRows} aria-label={play ? 'Play Meteor Storm' : 'Run and inspect this Meteor Storm experiment'}>
-  <AssembleAndRun system="sinclair-zx-spectrum" dialect="pasmonext" src={`${base}/meteor-storm.asm`} includes={hasAssets ? {'assets.inc': `${base}/assets.inc`} : {}} executionHints={false} downloads={true} inspectBytes={addresses} inspectSymbols={bytes} inspectWords={words} inspectRanges={poolStride ? {objects:slots*poolStride} : {}} debuggerControls={Boolean(breakpoint)} visibilityScope=".meteor-experiment" play={play} liveAssembly={liveAssembly}>
+  <AssembleAndRun system="sinclair-zx-spectrum" dialect="pasmonext" src={`${base}/meteor-storm.asm`} includes={hasAssets ? {'assets.inc': `${base}/assets.inc`} : {}} executionHints={false} downloads={true} inspectBytes={addresses} inspectSymbols={bytes} inspectWords={words} inspectRanges={poolStride ? {objects:slots*poolStride} : {}} debuggerControls={Boolean(breakpoint)} sourceDebugger={sourceDebugger} visibilityScope=".meteor-experiment" play={play} liveAssembly={liveAssembly}>
   <Fragment slot="keys">{keys.length > 0 && <>{!play && <p>Focus the Spectrum screen to use the keyboard, or hold these buttons. Assemble again for a fresh machine.</p>}
   {play ? <>
   <div class="meteor-keys">
@@ -50,7 +52,20 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
   </AssembleAndRun>
   {shiftRows > 0 && <figure><canvas class="meteor-bits" width="16" height={shiftRows} aria-label="Magnified bits read from the actual screen bitmap" role="img"></canvas><figcaption>The two bitmap bytes on each row, read from RAM. White is a set bit; black is a cleared bit.</figcaption><pre class="meteor-bit-values" aria-label="Bitmap bytes in hexadecimal">Run to read the bytes.</pre></figure>}
   {poolStride > 0 && <details><summary>Read the active object records</summary><p>These rows read the {poolText}. Empty slots are omitted. The display samples RAM while the program runs, so values can change between observations.</p><div class="meteor-table"><table><thead><tr><th>Slot</th><th>X</th><th>Y</th><th>Kind / active</th><th>Speed</th>{poolStride >=5 && <th>Drift</th>}{poolStride===7 && <><th>Image X</th><th>Image Y</th></>}</tr></thead><tbody class="meteor-pool"></tbody></table></div></details>}
-  {breakpoint && <section class="meteor-debug" aria-label="Collision debugger"><p>Stop before <code>{breakpoint}</code>, predict the next instruction, then step. This pauses the actual CPU; it does not move an object into contact for you. RAM and registers show the paused state; the screen may show its last rendered frame.</p><div class="meteor-controls"><button class="control" type="button" data-break={breakpoint} disabled>Stop at {breakpoint}</button><button class="control" type="button" data-step disabled>Step one instruction</button><button class="control" type="button" data-resume disabled>Resume</button></div><pre class="meteor-debug-state">Assemble before using the debugger.</pre></section>}
+  {breakpoint && <DebuggerPanel class="meteor-debug" aria-label="Collision debugger">
+    {sourceDebugger ? <>
+      <summary>Investigate a collision</summary>
+      <p>Assemble and run, then press Space to launch. Stop at the horizontal collision check. Register A holds the distance between the ship and the object in pixels. In the original build, the object has already passed the vertical check at Y 154 through 171. Predict whether the horizontal distance is less than 16, then step a source line and check the carry flag.</p>
+    </> : <p>Stop before <code>{breakpoint}</code>, predict the next instruction, then step. This pauses the actual CPU; it does not move an object into contact for you. RAM and registers show the paused state; the screen may show its last rendered frame.</p>}
+    <div class="meteor-controls">
+      <button class="control" type="button" data-break={breakpoint} disabled>{sourceDebugger ? 'Stop at collision check' : `Stop at ${breakpoint}`}</button>
+      {sourceDebugger
+        ? <button class="control" type="button" data-step-source disabled>Step source line</button>
+        : <button class="control" type="button" data-step disabled>Step one instruction</button>}
+      <button class="control" type="button" data-resume disabled>Resume</button>
+    </div>
+    <pre class="meteor-debug-state" role={sourceDebugger ? 'status' : undefined}>Assemble before using the debugger.</pre>
+  </DebuggerPanel>}
 </section>
 <script>
   function init() {
@@ -58,10 +73,13 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       if (root.dataset.ready) continue;
       root.dataset.ready = 'true';
       const sandbox = root.querySelector<HTMLElement>('.sandbox')!;
+      const sourceDebugger = sandbox.dataset.sourceDebugger === 'true';
+      const debugOutput = root.querySelector<HTMLElement>('.meteor-debug-state');
       const editor = root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const reading = root.querySelector<HTMLElement>('.meteor-reading')!;
       const companions = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
       let executed: string | null = null, executedFiles: Record<string,string> = {}, ready = false, paused = false;
+      let shipX: number | null = null;
       const changed = () => executed !== editor.value || companions.some(file => file.value !== executedFiles[file.dataset.filename!]);
       const update = () => {
         const message = executed === null ? 'Run the program to inspect it.' :
@@ -69,9 +87,15 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
           'Readings from Spectrum RAM. Byte counters wrap after 255; word counters after 65535.';
         if (reading.textContent !== message) reading.textContent = message;
         root.querySelectorAll<HTMLButtonElement>('[data-break]').forEach(b => b.disabled = !ready || changed());
-        root.querySelectorAll<HTMLButtonElement>('[data-step], [data-resume]').forEach(b => b.disabled = !ready || changed() || !paused);
+        root.querySelectorAll<HTMLButtonElement>('[data-step], [data-step-source]').forEach(b => b.disabled = !ready || changed() || !paused);
+        root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach(b => b.disabled = !paused || (!sourceDebugger && (!ready || changed())));
       };
-      [editor,...companions].forEach(input => input.addEventListener('input', update));
+      [editor,...companions].forEach(input => input.addEventListener('input', () => {
+        update();
+        if (sourceDebugger && debugOutput && executed !== null && changed()) {
+          debugOutput.textContent = 'The draft has changed. Assemble and run to update the source map.';
+        }
+      }));
       function send(button: HTMLButtonElement, down: boolean) {
         if (!down) delete button.dataset.by;
         if ((button.dataset.held === 'true') === down) return;
@@ -95,6 +119,7 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       window.addEventListener('pagehide', release);
       root.addEventListener('sandbox:memory', ((event: CustomEvent) => {
         const d = event.detail; executed = d.source; executedFiles = d.files ?? {}; update();
+        if (sourceDebugger) shipX = d.named.ship_x ?? null;
         for (const [name,value] of Object.entries({...d.named,...d.words})) {
           const cell = root.querySelector(`[data-value="${name}"]`);
           if (cell) cell.textContent = value == null ? 'Unavailable' : String(value);
@@ -119,8 +144,19 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       const debug = (detail: object) => sandbox.dispatchEvent(new CustomEvent('sandbox:debug',{detail}));
       root.querySelector<HTMLButtonElement>('[data-break]')?.addEventListener('click',event => debug({action:'break',attempts:8,label:(event.currentTarget as HTMLElement).dataset.break}));
       root.querySelector('[data-step]')?.addEventListener('click',()=>debug({action:'step'}));
+      root.querySelector('[data-step-source]')?.addEventListener('click',()=>debug({action:'step-source'}));
       root.querySelector('[data-resume]')?.addEventListener('click',()=>debug({action:'resume'}));
-      root.addEventListener('sandbox:debug-ready',((event:CustomEvent)=>{ready=true;paused=false;executed=event.detail.source;executedFiles=event.detail.files;update();}) as EventListener);
+      root.addEventListener('sandbox:debug-ready', ((event: CustomEvent) => {
+        const { source, files, sourceError } = event.detail;
+        ready = !sourceDebugger || !sourceError;
+        paused = false;
+        executed = source;
+        executedFiles = files;
+        if (sourceDebugger && debugOutput) {
+          debugOutput.textContent = sourceError ?? 'Launch the game and stop at the collision check.';
+        }
+        update();
+      }) as EventListener);
       root.addEventListener('sandbox:debug-reset', () => {
         release();
         ready = false;
@@ -129,11 +165,58 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
         root.querySelectorAll('[data-value]').forEach(cell => { cell.textContent = '—'; });
         update();
       });
-      root.addEventListener('sandbox:debug-error',((event:CustomEvent)=>{root.querySelector('.meteor-debug-state')!.textContent=event.detail;}) as EventListener);
+      root.addEventListener('sandbox:debug-error', ((event: CustomEvent) => {
+        if (!debugOutput) return;
+        const detail = event.detail;
+        if (typeof detail === 'string') debugOutput.textContent = detail;
+        else {
+          paused = detail.paused;
+          debugOutput.textContent = detail.message;
+          update();
+        }
+      }) as EventListener);
       root.addEventListener('sandbox:debug-state',((event:CustomEvent)=>{
         const d=event.detail;paused=d.paused;update();
-        const cpu=d.state.cpu;
-        root.querySelector('.meteor-debug-state')!.textContent=d.reached ? `PC ${cpu.pc} · AF ${cpu.af} · HL ${cpu.hl}\nNext: ${d.state.instruction?.text??'—'}\n${paused?'Paused. Predict before stepping.':'Running again.'}` : 'The CPU is paused, but that label was not reached within the limit. Continue towards the label, resume, or reassemble for a fresh attempt.';
+        if (!debugOutput) return;
+        const cpu = d.state.cpu;
+        if (sourceDebugger) {
+          if (!paused) {
+            debugOutput.textContent = 'Running again.';
+            return;
+          }
+          if (!d.reached) {
+            debugOutput.textContent = 'Collision check not reached. Resume to launch the game, or try the breakpoint again.';
+            return;
+          }
+          if (!d.location) {
+            const messages: Record<string, string> = {
+              'stale-build': 'The machine’s instruction bytes differ from the source map.',
+              'unmapped-rom': 'The CPU is in Spectrum ROM.',
+              'instruction-limit': 'The CPU reached the instruction limit before finding a different source line.',
+            };
+            debugOutput.textContent = messages[d.sourceStatus] ?? 'The current instruction has no source line.';
+            return;
+          }
+          const af = Number.parseInt(cpu.af.slice(1), 16);
+          const { file, line, text } = d.location;
+          const lines = [
+            `${file}:${line} · PC ${cpu.pc}`,
+            text?.trim() ?? '',
+            `A ${af >> 8} · Carry ${af & 1} · Zero ${(af >> 6) & 1}`,
+          ];
+          const shipY = d.symbols.SHIP_Y;
+          if (shipX !== null && Number.isInteger(shipY)) {
+            lines.push(`Ship X ${shipX} · Y ${shipY}`);
+          }
+          const slot = (Number.parseInt(cpu.ix.slice(1), 16) - d.symbols.objects) / 7;
+          if (d.indexBytes?.[2] && Number.isInteger(slot) && slot >= 0 && slot < Number(root.dataset.slots)) {
+            const [x, y, kind] = d.indexBytes;
+            lines.push(`${kind === 2 ? 'Star' : 'Meteor'} X ${x} · Y ${y}`);
+          }
+          debugOutput.textContent = lines.join('\n');
+          return;
+        }
+        debugOutput.textContent=d.reached ? `PC ${cpu.pc} · AF ${cpu.af} · HL ${cpu.hl}\nNext: ${d.state.instruction?.text??'—'}\n${paused?'Paused. Predict before stepping.':'Running again.'}` : 'The CPU is paused, but that label was not reached within the limit. Continue towards the label, resume, or reassemble for a fresh attempt.';
       }) as EventListener);
     }
   }

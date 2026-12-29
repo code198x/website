@@ -8,7 +8,7 @@
  * until the page reloads. Here, worker-jobs.ts terminates a worker that takes
  * too long, and this worker asks to be replaced after any trap.
  */
-import init, { assemble, tape } from '@asm198x/z80';
+import init, { assemble, assemble_project, tape } from '@asm198x/z80';
 import type { AssemblerReply, AssemblerRequest } from './z80-assembler-client';
 import { isTrap } from './worker-jobs';
 
@@ -25,7 +25,13 @@ self.onmessage = async ({ data }: MessageEvent<AssemblerRequest>) => {
     }
     await (ready ??= init());
     if (data.kind === 'assemble') {
-      reply = { id: data.id, json: assemble(data.dialect, data.source) ?? null };
+      const json = data.debugFile
+        ? assemble_project(JSON.stringify({
+            dialect: data.dialect, target: 'z80', root: data.debugFile,
+            files: { [data.debugFile]: data.source }, debug198x: true,
+          }))
+        : assemble(data.dialect, data.source);
+      reply = { id: data.id, json: json ?? null };
     } else {
       const bytes = tape(data.dialect, data.source, data.name, data.format);
       reply = { id: data.id, bytes: bytes ? new Uint8Array(bytes) : null };

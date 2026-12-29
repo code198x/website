@@ -35,6 +35,19 @@ const BOOT_FRAMES = 400;
 
 export type MediaKind = 'tape' | 'snapshot';
 
+export type DebugSourcePosition = {
+  pc: number | null;
+  source: { file: string; line: number } | null;
+  status: string;
+};
+
+type SourceDebugger = {
+  loadDebugInfo(sidecar: string, origin: number, image: Uint8Array): void;
+  debugSource(): string;
+  debugRunToLine(file: string, line: number): boolean;
+  debugStepSource(): string;
+};
+
 /** Frames between checks. Half a second — cheap, and faster than a reader reacts. */
 const WATCH_INTERVAL_FRAMES = 25;
 
@@ -253,6 +266,34 @@ export class SpectrumRunner {
     if(!machine.debugRunTo) throw Error('Debugging is unavailable in this emulator build.');
     this.wanted=false;
     return machine.debugRunTo(address);
+  }
+
+  #sourceDebugger(): SourceDebugger {
+    const machine = this.#spectrum as unknown as Partial<SourceDebugger>;
+    if (!machine.loadDebugInfo || !machine.debugRunToLine || !machine.debugSource || !machine.debugStepSource) {
+      throw Error('Source debugging is unavailable in this emulator build.');
+    }
+    return machine as SourceDebugger;
+  }
+
+  loadDebugInfo(sidecar: string, origin: number, image: Uint8Array) {
+    this.#sourceDebugger().loadDebugInfo(sidecar, origin, image);
+  }
+
+  debugSource(): DebugSourcePosition {
+    return JSON.parse(this.#sourceDebugger().debugSource());
+  }
+
+  debugRunToLine(file: string, line: number): boolean {
+    const machine = this.#sourceDebugger();
+    this.wanted = false;
+    return machine.debugRunToLine(file, line);
+  }
+
+  debugStepSource(): DebugSourcePosition {
+    const machine = this.#sourceDebugger();
+    this.wanted = false;
+    return JSON.parse(machine.debugStepSource());
   }
 
   enableRoutineTrace(stop: number) {
