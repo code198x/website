@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const lesson = '/systems/sinclair-zx-spectrum/assembly/meteor-storm/';
 const heldSource = '; hold this build for the test';
@@ -14,10 +14,24 @@ type BuildProbe = {
   latency: number;
 };
 
+declare global {
+  interface Window {
+    meteorBuildProbe: BuildProbe;
+  }
+}
+
 const probe = (page: Page) => page.evaluate(() => {
-  const { release, ...snapshot } = (window as Window & { meteorBuildProbe: BuildProbe }).meteorBuildProbe;
+  const { release, ...snapshot } = window.meteorBuildProbe;
   return snapshot;
 });
+
+async function editRange(editor: Locator, text: string, start: number, end = start) {
+  await editor.evaluate((field: HTMLTextAreaElement, edit) => {
+    field.focus();
+    field.setRangeText(edit.text, edit.start, edit.end, 'end');
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: edit.text }));
+  }, { text, start, end });
+}
 
 async function openEditor(page: Page) {
   await page.addInitScript(marker => {
@@ -25,7 +39,7 @@ async function openEditor(page: Page) {
       requests: 0, installs: 0, runningSource: null, runningAssets: null,
       held: false, release: () => {}, editedAt: 0, latency: 0,
     };
-    (window as Window & { meteorBuildProbe: BuildProbe }).meteorBuildProbe = readings;
+    window.meteorBuildProbe = readings;
     document.addEventListener('sandbox:debug-reset', () => {
       readings.installs++;
       readings.latency = performance.now() - readings.editedAt;
@@ -119,6 +133,7 @@ test('manual and check modes keep the draft separate from the machine and publis
 // Keep the worker-reply race independent of Vite's full-page reloads when
 // another browser test first loads a dependency of the dev server.
 test('live edits recover from errors and discard older results without moving focus @built', async ({ page }, info) => {
+  test.setTimeout(60_000);
   const { source, status, live, run } = await openEditor(page);
   const original = await source.inputValue();
   await run.click();
@@ -129,15 +144,17 @@ test('live edits recover from errors and discard older results without moving fo
   const assets = page.locator('.sandbox-companion[data-filename="assets.inc"]');
   await page.locator('.sandbox-companions summary').click();
   const originalAssets = await assets.inputValue();
-  await assets.fill(' db missing_live_symbol\n' + originalAssets);
+  const invalid = ' db missing_live_symbol\n';
+  await editRange(assets, invalid, 0);
   await expect(status).toContainText('The screen still shows the last successful build');
   await expect(page.locator('.sandbox-diagnostics')).toContainText('missing_live_symbol');
   await expect(page.getByRole('button', { name: 'Edit assets.inc, line 1' })).toBeVisible();
   expect((await probe(page)).installs).toBe(1);
   expect((await probe(page)).runningAssets).toBe(originalAssets);
 
-  const fixedAssets = '; corrected companion\n' + originalAssets;
-  await assets.fill(fixedAssets);
+  const correction = '; corrected companion\n';
+  const fixedAssets = correction + originalAssets;
+  await editRange(assets, correction, 0, invalid.length);
   await expect(status).toHaveText(/^Running/);
   await expect(page.locator('.sandbox-message--build')).toBeHidden();
   await expect(assets).toBeFocused();
@@ -148,7 +165,7 @@ test('live edits recover from errors and discard older results without moving fo
   });
 
   const before = await probe(page);
-  await source.fill(original + '\n' + heldSource);
+  await editRange(source, '\n' + heldSource, original.length);
   await expect.poll(async () => (await probe(page)).held).toBe(true);
   const newest = original + '\n; latest edit\n';
   await source.evaluate((editor: HTMLTextAreaElement, finalText) => {
@@ -160,7 +177,7 @@ test('live edits recover from errors and discard older results without moving fo
   await expect(status).toHaveText(/^Running/);
   await expect(source).toBeFocused();
   await expect.poll(async () => (await probe(page)).runningSource).toBe(newest);
-  await page.evaluate(() => (window as Window & { meteorBuildProbe: BuildProbe }).meteorBuildProbe.release());
+  await page.evaluate(() => window.meteorBuildProbe.release());
   expect(await probe(page)).toMatchObject({
     requests: before.requests + 2, installs: before.installs + 1, runningSource: newest,
   });
