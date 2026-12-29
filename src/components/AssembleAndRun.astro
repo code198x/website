@@ -167,13 +167,22 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       autocomplete="off"
       autocapitalize="off"
       wrap="off">{source}</textarea>
+    {liveAssembly && <button type="button" class="control" data-line-details="">Details for selected line</button>}
   </SourceDrawer>
 
   {companions.length > 0 && <details class="sandbox-companions">
     <summary>{stage ? 'Files this program uses' : 'Companion file'}: {companions.map(file => file.name).join(', ')}</summary>
     <p>{stage ? 'Your program includes these. They are here to read; the challenge is all in your source.' : 'The include line reads this editable data when you assemble. Keep it beside your source for a local build.'}</p>
-    {companions.map(file => <label>{file.name}<textarea class="sandbox-companion" readonly data-filename={file.name} rows="12" spellcheck="false" wrap="off">{file.source}</textarea></label>)}
+    {companions.map(file => <>
+      <label>{file.name}<textarea class="sandbox-companion" readonly data-filename={file.name} rows="12" spellcheck="false" wrap="off">{file.source}</textarea></label>
+      {liveAssembly && <button type="button" class="control" data-line-details={file.name}>Details for selected line in {file.name}</button>}
+    </>)}
   </details>}
+  {liveAssembly && <section class="sandbox-line-details" aria-label="Source line details" hidden>
+    <h3 tabindex="-1"></h3>
+    <div class="sandbox-line-output" aria-live="polite"></div>
+    <p>A T-state is one CPU clock period. These are nominal Z80 timings. When the Spectrum’s display chip shares memory with the CPU, contention can add wait states.</p>
+  </section>}
   {play && <slot name="readings" />}
   </GameTools>
   {play && <slot name="explore" />}
@@ -187,6 +196,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
   import { watchCanvas } from '../lib/screen-canvas';
   import { SoundControl } from '../lib/lesson-audio';
   import { installAssemblyDraft } from '../lib/assembly-draft';
+  import { installLineDetails } from '../lib/z80-line-details';
 
   /**
    * What each verdict means, in the reader's terms rather than the machine's.
@@ -237,8 +247,10 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       const play = root.dataset.play !== undefined;
       const dialect = root.dataset.dialect ?? 'pasmonext';
       const tapeName = root.dataset.tapeName ?? 'program.tap';
+      const sourceName = tapeName.replace(/\.tap$/, '.asm');
       const original = source.defaultValue;
       const companionEditors = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
+      const lineDetails = installLineDetails(root, [source, ...companionEditors], sourceName);
       const originalFiles = companionEditors.map(editor => editor.defaultValue);
       const files = () => Object.fromEntries(companionEditors.map(editor => [editor.dataset.filename!, editor.value]));
       const assembledSource = () => expandAssemblyIncludes(source.value, files());
@@ -434,10 +446,12 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           if (!current()) return;
           const result = resultJson ? JSON.parse(resultJson) : null;
           if (!result || Array.isArray(result)) {
+            lineDetails?.update();
             showDiagnostics(result ?? 'The source did not assemble.', project.locations);
             sayBuild(liveInput ? 'The draft did not assemble.' : 'Nothing to run.', 'error');
             return;
           }
+          lineDetails?.update(result, project.locations);
           if (result.origin == null || result.start == null) {
             showDiagnostics('Set an origin with ORG and an entry point with END label.');
             sayBuild(liveInput ? 'The draft needs an origin and entry point.' : 'Nothing to run.', 'error');
@@ -546,6 +560,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         } catch (error) {
           if (!current()) return;
           if (liveInput) {
+            lineDetails?.update();
             showDiagnostics(String(error));
             sayBuild(mode === 'check' ? 'Could not check assembly.' : 'Could not run the draft.', 'error');
           } else {
@@ -568,6 +583,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
         for (const editor of [source, ...companionEditors]) {
           editor.addEventListener('input', () => {
             cancelBuild();
+            lineDetails?.update();
             showDiagnostics(null);
             if (matchesRun()) {
               say('Running the current source.');
@@ -605,6 +621,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
 </script>
 
 <style>@layer blocks {
+  .sandbox-line-details { border: 1px solid var(--h-line); padding: 1rem; overflow-wrap: anywhere; }
+  .sandbox-line-details code { white-space: pre-wrap; }
   /* One running surface in a column, in reading order: the machine, the
      draft note, the controls and any message, then the source in a drawer
      and the companion files. */
