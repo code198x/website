@@ -10,6 +10,10 @@ declare module '@emu198x/player/modules/acorn-bbc-micro/emu198x_fleet_web.js' {
     width(): number;
     height(): number;
     frame_ms(): number;
+    /** Asks for stereo sound at this many samples a second. */
+    configure_audio(rate: number): void;
+    /** Takes the sound made since the last call: left and right in turn. */
+    audio(): Float32Array;
     readMemory(address: number, length: number): Uint8Array;
     writeMemory(address: number, bytes: Uint8Array): void;
     load(slot: string, bytes: Uint8Array): void;

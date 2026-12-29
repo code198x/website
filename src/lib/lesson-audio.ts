@@ -44,8 +44,10 @@ export class LessonAudio implements AudioSink {
   #node: AudioWorkletNode | null = null;
   #active = false;
   #closed = false;
+  #gain: number;
 
-  constructor() {
+  constructor(gain = SOUND_GAIN) {
+    this.#gain = gain;
     this.#context = new AudioContext();
     // Asked for now, while the reader's gesture still counts.
     this.#context.resume().catch(() => {});
@@ -99,7 +101,7 @@ export class LessonAudio implements AudioSink {
       outputChannelCount: [2],
     });
     const gain = this.#context.createGain();
-    gain.gain.value = SOUND_GAIN;
+    gain.gain.value = this.#gain;
     node.connect(gain).connect(this.#context.destination);
     this.#node = node;
     this.#apply();
@@ -137,9 +139,12 @@ export interface SoundHooks {
 export class SoundControl {
   #input: HTMLInputElement;
   #hooks: SoundHooks;
+  #gain?: number;
   #audio: LessonAudio | null = null;
 
-  constructor(input: HTMLInputElement, hooks: SoundHooks) {
+  /** `gain` is the output level, for a machine that isn't as loud as the Spectrum's beeper. */
+  constructor(input: HTMLInputElement, hooks: SoundHooks, gain?: number) {
+    this.#gain = gain;
     this.#input = input;
     this.#hooks = hooks;
     input.checked = readSoundPreference();
@@ -171,7 +176,7 @@ export class SoundControl {
     if (this.#audio) return this.#audio;
     let audio: LessonAudio;
     try {
-      audio = new LessonAudio();
+      audio = new LessonAudio(this.#gain);
     } catch {
       this.#fail();
       return null;

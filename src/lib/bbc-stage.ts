@@ -11,6 +11,7 @@
 import { ROM_NAMES, addBbcRoms, bbcRoms, forgetBbcRoms, missingBbcRoms, onBbcRoms } from './bbc-firmware';
 import type { BbcSessionView, RecorderPress } from './bbc-session';
 import { BbcKeyboard } from './bbc-keyboard';
+import { SoundControl, type AudioSink } from './lesson-audio';
 import { bbcSnapshots } from './bbc-live';
 import type { BbcMachineReply, BbcMachineRequest } from './bbc-machine-worker';
 import BbcMachineWorker from './bbc-machine-worker.ts?worker';
@@ -21,6 +22,8 @@ const TAP_MS = 80;
 const SETTLE_MS = 700;
 /** Frames a program goes on for before the page says it is running. */
 const BUSY_FRAMES = 50;
+/** The sound chip's notes are much quieter than the Spectrum's beeper, so they are turned up to match. */
+const SOUND_LEVEL = 0.7;
 /** Frames drawn between updates of the screen's text. */
 const TEXT_EVERY = 10;
 
@@ -118,6 +121,16 @@ function initialise() {
     let running = false;
     let visible = false;
     let frame = 0;
+    let sink: AudioSink | null = null;
+    const sound = new SoundControl(root.querySelector<HTMLInputElement>('.basic-stage-sound input')!, {
+      running: () => running,
+      attach: (to) => { sink = to; },
+      unavailable: (text) => say(text),
+    }, SOUND_LEVEL);
+    /** A browser keeps sound off until the learner has used the page, so this waits for them to press something. */
+    const openSound = () => { sink ??= sound.prepare(); };
+    const stage = root.closest<HTMLElement>('.course-stage') ?? root;
+    for (const used of ['pointerdown', 'keydown'] as const) stage.addEventListener(used, openSound, { signal });
     let last = 0;
     let drawn = 0;
     let busyFor = 0;
@@ -214,14 +227,19 @@ function initialise() {
     /** Asks for the next picture only when the last has come, so a slow machine falls behind rather than piling up. */
     async function tick(now: number) {
       frame = 0;
-      if (!running || !visible || document.hidden) return;
+      if (!running || !visible || document.hidden) {
+        if (sink) sink.active = false;
+        return;
+      }
+      if (sink) sink.active = true;
       const asked = runner!;
       try {
-        const reply = await asked.ask({ do: 'frame', elapsed: now - last, text: drawn % TEXT_EVERY === 0 });
+        const reply = await asked.ask({ do: 'frame', elapsed: now - last, text: drawn % TEXT_EVERY === 0, rate: sink?.sampleRate ?? null });
         last = now;
         if (asked !== runner) return;
         if ('frame' in reply && reply.frame) {
-          const { pixels, width, height, text, session, listing } = reply.frame;
+          const { audio, pixels, width, height, text, session, listing } = reply.frame;
+          if (audio) sink?.push(audio);
           if (listing !== undefined) follow(listing);
           if (waiting && text !== undefined) void put();
           if (session) {
@@ -376,6 +394,7 @@ function initialise() {
       controller.abort();
       observer.disconnect();
       cancelAnimationFrame(frame);
+      sound.dispose();
       runner?.dispose();
       runner = null;
       running = false;
