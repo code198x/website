@@ -56,12 +56,14 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
     {sourceDebugger ? <>
       <summary>Investigate a collision</summary>
       <p>Assemble and run, then press Space to launch. Stop at the horizontal collision check. Register A holds the distance between the ship and the object in pixels. In the original build, the object has already passed the vertical check at Y 154 through 171. Predict whether the horizontal distance is less than 16, then step a source line and check the carry flag.</p>
+      <p>Use Rewind and stop again to return to the same decision and test your prediction again.</p>
     </> : <p>Stop before <code>{breakpoint}</code>, predict the next instruction, then step. This pauses the actual CPU; it does not move an object into contact for you. RAM and registers show the paused state; the screen may show its last rendered frame.</p>}
     <div class="meteor-controls">
       <button class="control" type="button" data-break={breakpoint} disabled>{sourceDebugger ? 'Stop at collision check' : `Stop at ${breakpoint}`}</button>
       {sourceDebugger
         ? <button class="control" type="button" data-step-source disabled>Step source line</button>
         : <button class="control" type="button" data-step disabled>Step one instruction</button>}
+      {sourceDebugger && <button class="control" type="button" data-rewind={breakpoint} disabled>Rewind and stop again</button>}
       <button class="control" type="button" data-resume disabled>Resume</button>
     </div>
     <pre class="meteor-debug-state" role={sourceDebugger ? 'status' : undefined}>Assemble before using the debugger.</pre>
@@ -79,6 +81,7 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       const reading = root.querySelector<HTMLElement>('.meteor-reading')!;
       const companions = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
       let executed: string | null = null, executedFiles: Record<string,string> = {}, ready = false, paused = false;
+      let canRewind = false;
       let shipX: number | null = null;
       const changed = () => executed !== editor.value || companions.some(file => file.value !== executedFiles[file.dataset.filename!]);
       const update = () => {
@@ -88,6 +91,7 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
         if (reading.textContent !== message) reading.textContent = message;
         root.querySelectorAll<HTMLButtonElement>('[data-break]').forEach(b => b.disabled = !ready || changed());
         root.querySelectorAll<HTMLButtonElement>('[data-step], [data-step-source]').forEach(b => b.disabled = !ready || changed() || !paused);
+        root.querySelectorAll<HTMLButtonElement>('[data-rewind]').forEach(b => b.disabled = !ready || changed() || !paused || !canRewind);
         root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach(b => b.disabled = !paused || (!sourceDebugger && (!ready || changed())));
       };
       [editor,...companions].forEach(input => input.addEventListener('input', () => {
@@ -145,11 +149,14 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       root.querySelector<HTMLButtonElement>('[data-break]')?.addEventListener('click',event => debug({action:'break',attempts:8,label:(event.currentTarget as HTMLElement).dataset.break}));
       root.querySelector('[data-step]')?.addEventListener('click',()=>debug({action:'step'}));
       root.querySelector('[data-step-source]')?.addEventListener('click',()=>debug({action:'step-source'}));
+      root.querySelector<HTMLButtonElement>('[data-rewind]')?.addEventListener('click', event =>
+        debug({action:'rewind', attempts:8, label:(event.currentTarget as HTMLElement).dataset.rewind}));
       root.querySelector('[data-resume]')?.addEventListener('click',()=>debug({action:'resume'}));
       root.addEventListener('sandbox:debug-ready', ((event: CustomEvent) => {
         const { source, files, sourceError } = event.detail;
         ready = !sourceDebugger || !sourceError;
         paused = false;
+        canRewind = false;
         executed = source;
         executedFiles = files;
         if (sourceDebugger && debugOutput) {
@@ -161,6 +168,7 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
         release();
         ready = false;
         paused = false;
+        canRewind = false;
         executed = null;
         root.querySelectorAll('[data-value]').forEach(cell => { cell.textContent = '—'; });
         update();
@@ -171,12 +179,13 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
         if (typeof detail === 'string') debugOutput.textContent = detail;
         else {
           paused = detail.paused;
+          canRewind = false;
           debugOutput.textContent = detail.message;
           update();
         }
       }) as EventListener);
       root.addEventListener('sandbox:debug-state',((event:CustomEvent)=>{
-        const d=event.detail;paused=d.paused;update();
+        const d=event.detail;paused=d.paused;canRewind=Boolean(d.canRewind);update();
         if (!debugOutput) return;
         const cpu = d.state.cpu;
         if (sourceDebugger) {

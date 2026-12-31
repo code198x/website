@@ -302,6 +302,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
       let debugMap: DebugMap | undefined;
       let debugMapError: string | undefined;
       let debugPaused = false;
+      let debugRewindFrame: number | null = null;
+      let debugBuild = '';
       let emitInspection: (() => void) | null = null;
       root.addEventListener('sandbox:debug', ((event: CustomEvent<{action:string;label?:string;key?:string;attempts?:number}>) => {
         if (root.dataset.debugger !== 'true' || !runner) return;
@@ -315,7 +317,7 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           }
           let reached = true;
           let position: DebugSourcePosition | undefined;
-          if (action === 'break') {
+          if (action === 'break' || action === 'rewind') {
             const name = label ?? '';
             const address = debugSymbols[name];
             if (!Number.isInteger(address)) throw Error('The assembled source needs that breakpoint label.');
@@ -326,6 +328,16 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
                 : 'The breakpoint label has no mapped instruction.'));
             }
             runner.releaseKeys();
+            if (action === 'rewind') {
+              if (!debugPaused || debugRewindFrame === null) throw Error('Stop at a collision check before rewinding.');
+              runner.rewindDebugFrame(debugRewindFrame);
+            } else {
+              debugRewindFrame = null;
+              if (sourceDebugger && !key && !debugPaused) {
+                debugPaused = true;
+                debugRewindFrame = runner.recordDebugFrame(debugBuild);
+              }
+            }
             if (key) runner.setKey(key, true);
             debugPaused = true;
             try {
@@ -336,12 +348,14 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
             } finally {
               runner.releaseKeys();
             }
+            if (!reached) debugRewindFrame = null;
           } else if (action === 'step' || action === 'step-source') {
             if (!debugPaused) throw Error('Reach a breakpoint before stepping.');
             if (action === 'step-source') position = runner.debugStepSource();
             else runner.debugStep();
           } else if (action === 'resume') {
             debugPaused = false;
+            debugRewindFrame = null;
             runner.wanted = true;
           } else return;
 
@@ -356,11 +370,12 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           const text = location && (location.file ? runningDraft?.files[location.file] : debugSource)
             ?.split('\n')[location.line - 1];
           root.dispatchEvent(new CustomEvent('sandbox:debug-state', { bubbles: true, detail: {
-            action, reached, paused: debugPaused, source: debugSource, symbols: debugSymbols, state,
+            action, reached, paused: debugPaused, canRewind: debugRewindFrame !== null,
+            source: debugSource, symbols: debugSymbols, state,
             location: location && { file, line: location.line, text },
             sourceStatus: position?.status,
             position: Number.isInteger(debugSymbols.position) ? runner.readMemory(debugSymbols.position, 1)?.[0] : undefined,
-            indexBytes: sourceDebugger && action === 'break' && reached
+            indexBytes: sourceDebugger && (action === 'break' || action === 'rewind') && reached
               ? Array.from(runner.readMemory(index, Math.min(3, 65536 - index)) ?? []) : undefined,
             pointerBytes: Array.from(runner.readMemory(pointer, Math.min(8, 65536 - pointer)) ?? []),
           } }));
@@ -593,6 +608,8 @@ const draftRevision = createHash('sha256').update(JSON.stringify({ source, compa
           runningDraft = { text, files: executedFiles };
           emitInspection = null;
           debugPaused = false;
+          debugRewindFrame = null;
+          debugBuild = String(id);
           debugSymbols = symbols;
           debugSource = text;
           debugMap = nextDebugMap;
