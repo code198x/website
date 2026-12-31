@@ -296,6 +296,27 @@ export class SpectrumRunner {
     return JSON.parse(machine.debugStepSource());
   }
 
+  /** Deliver queued key edges and retain that completed frame for the debugger. */
+  recordDebugFrame(build: string): number {
+    this.wanted = false;
+    this.#spectrum.startRewind(build);
+    this.#spectrum.step();
+    const range = JSON.parse(this.#spectrum.rewindRange()) as { last: number } | null;
+    if (!range) throw Error('The frame before the collision check could not be recorded.');
+    return range.last;
+  }
+
+  /** Restore the single frame recorded just before the breakpoint search. */
+  rewindDebugFrame(frame: number) {
+    this.#spectrum.beginRewind(frame);
+    try {
+      const progress = JSON.parse(this.#spectrum.advanceRewind()) as { done: boolean };
+      if (!progress.done) throw Error('The frame before the collision check could not be restored.');
+    } finally {
+      this.#spectrum.cancelRewind();
+    }
+  }
+
   enableRoutineTrace(stop: number) {
     const machine = this.#spectrum as unknown as {enableRoutineTrace?: (stop: number) => void};
     if (!machine.enableRoutineTrace) throw Error('Routine recording is unavailable in this emulator build.');
