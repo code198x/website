@@ -68,6 +68,13 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
     </div>
     <pre class="meteor-debug-state" role={sourceDebugger ? 'status' : undefined}>Assemble before using the debugger.</pre>
   </DebuggerPanel>}
+  {sourceDebugger && <details class="meteor-debug" aria-label="Compare a collision rule edit">
+    <summary>Compare a collision rule edit</summary>
+    <p>Find <code>cp 16</code> under <code>advance_meteors_absolute</code> in the source editor and change it to <code>cp 18</code>. At a distance of 17 pixels, which version will register a hit?</p>
+    <p>Compare to start each build fresh and replay the same launch and right-steering inputs. The comparison leaves your game running as it was.</p>
+    <button class="control" type="button" data-compare-collision>Compare original and draft</button>
+    <pre class="meteor-debug-state" data-collision-comparison role="status">Edit the collision rule, then compare the two runs.</pre>
+  </details>}
 </section>
 <script>
   function init() {
@@ -80,6 +87,45 @@ const addresses = Array.from({length:shiftRows}, (_,i) => [0x480c + i*256,0x480d
       const editor = root.querySelector<HTMLTextAreaElement>('.sandbox-source')!;
       const reading = root.querySelector<HTMLElement>('.meteor-reading')!;
       const companions = Array.from(root.querySelectorAll<HTMLTextAreaElement>('.sandbox-companion'));
+      const compare = root.querySelector<HTMLButtonElement>('[data-compare-collision]');
+      const comparison = root.querySelector<HTMLElement>('[data-collision-comparison]');
+      if (compare && comparison) {
+        const snapshot = (original: boolean) => ({
+          source: original ? editor.defaultValue : editor.value,
+          files: Object.fromEntries(companions.map(file => [
+            file.dataset.filename!, original ? file.defaultValue : file.value,
+          ])),
+        });
+        const original = snapshot(true);
+        let revision = 0;
+        [editor, ...companions].forEach(input => input.addEventListener('input', () => {
+          revision++;
+          comparison.textContent = 'The draft changed. Compare to test this version.';
+        }));
+        compare.addEventListener('click', async () => {
+          const draft = snapshot(false);
+          const requested = revision;
+          compare.disabled = true;
+          comparison.textContent = 'Assembling both builds and replaying the same inputs…';
+          try {
+            const { compareMeteorCollision } = await import('../lib/meteor-collision-replay');
+            const result = await compareMeteorCollision(original, draft);
+            if (requested !== revision) return;
+            const before = result.original;
+            const after = result.draft;
+            comparison.textContent = [
+              `Both runs · Ship X ${before.shipX} · Meteor X ${before.meteorX}, Y ${before.meteorY} · A ${before.distance}`,
+              `Original · CP 16 · Carry ${Number(before.carry)} · Miss · Hull ${before.hull}`,
+              `Draft · CP 18 · Carry ${Number(after.carry)} · Hit · Hull ${after.hull}`,
+              'The carry flag changes at CP. With carry set, JP NC falls through to the contact check.',
+            ].join('\n');
+          } catch (error) {
+            if (requested === revision) comparison.textContent = error instanceof Error ? error.message : String(error);
+          } finally {
+            compare.disabled = false;
+          }
+        });
+      }
       let executed: string | null = null, executedFiles: Record<string,string> = {}, ready = false, paused = false;
       let canRewind = false;
       let shipX: number | null = null;

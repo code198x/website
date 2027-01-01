@@ -55,3 +55,28 @@ test('step and replay the running Meteor Storm collision check, then invalidate 
   await resume.click();
   await expect(state).toHaveText('Running again.');
 });
+
+test('compare the same Meteor Storm inputs after widening the collision rule', async ({ page }, testInfo) => {
+  await page.goto('/systems/sinclair-zx-spectrum/assembly/meteor-storm/#build');
+  await page.getByText('Compare a collision rule edit', { exact: true }).click();
+  const panel = page.getByLabel('Compare a collision rule edit');
+  const compare = panel.getByRole('button', { name: 'Compare original and draft' });
+  const state = panel.getByRole('status');
+  await compare.click();
+  await expect(state).toContainText('Change CP 16 under advance_meteors_absolute to CP 18');
+
+  await page.getByText('Source · view and edit', { exact: true }).click();
+  const editor = page.locator('.sandbox-source');
+  const original = await editor.inputValue();
+  const draft = original.replace(/(advance_meteors_absolute:\s+cp )16\b/i, (_, instruction: string) => instruction + '18');
+  expect(draft).not.toBe(original);
+  await editor.fill(draft);
+  if (testInfo.project.use.hasTouch) await compare.tap();
+  else await compare.press('Enter');
+
+  await expect(state).toContainText('Both runs · Ship X 196 · Meteor X 213, Y 156 · A 17');
+  await expect(state).toContainText('Original · CP 16 · Carry 0 · Miss · Hull 1');
+  await expect(state).toContainText('Draft · CP 18 · Carry 1 · Hit · Hull 0');
+  await editor.fill(original);
+  await expect(state).toHaveText('The draft changed. Compare to test this version.');
+});
