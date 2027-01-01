@@ -9,23 +9,10 @@
  * starting program or its files have changed, is dropped with a one-line
  * note and the stage opens fresh.
  */
-interface Draft {
-  version: 1;
-  revision: string;
-  source: string;
-  files: Record<string, string>;
-}
-
-export function parseAssemblyDraft(raw: string): Draft | null {
-  try {
-    const value = JSON.parse(raw);
-    if (value?.version !== 1 || typeof value.revision !== 'string' ||
-        typeof value.source !== 'string' || !value.files || Array.isArray(value.files) ||
-        typeof value.files !== 'object' ||
-        !Object.values(value.files).every(file => typeof file === 'string')) return null;
-    return value;
-  } catch { return null; }
-}
+import {
+  MAX_PROJECT_BYTES, parseAssemblyDraft, readAssemblyProject, writeAssemblyProject,
+  type Draft, type ProjectIdentity,
+} from './assembly-project-file';
 
 const unsavedChecks = new Set<() => boolean>();
 if (typeof window !== 'undefined') {
@@ -148,14 +135,17 @@ export function installAssemblyDraft(
     else status.textContent = 'This browser cannot save drafts. Download your source and companion files before leaving.';
   }
 
-  function restoreDraft() {
-    const draft = pending === null ? null : parseAssemblyDraft(pending);
-    if (!draft || restore.disabled) return;
+  function applyDraft(draft: Draft) {
     source.value = draft.source;
     companions.forEach(editor => { editor.value = draft.files[editor.dataset.filename!]; });
     pending = null;
     lock(false);
     editors.forEach(editor => editor.dispatchEvent(new Event('input', { bubbles: true })));
+  }
+
+  function restoreDraft() {
+    const draft = pending === null ? null : parseAssemblyDraft(pending);
+    if (draft && !restore.disabled) applyDraft(draft);
   }
 
   function discardDraft() {
@@ -172,16 +162,107 @@ export function installAssemblyDraft(
     download(pending ?? JSON.stringify(current(), null, 2), 'assembly-draft.json');
   }
 
+  const project = root.querySelector<HTMLElement>('.sandbox-project');
+  const stopProject = project ? installProjectControls(project, {
+    identity: {
+      sample: root.dataset.draftId!,
+      system: root.dataset.system!,
+      dialect: root.dataset.dialect!,
+      tools: JSON.parse(root.dataset.projectTools!),
+    },
+    current,
+    draftWaiting: () => pending !== null,
+    applyDraft,
+    download,
+  }) : undefined;
   editors.forEach(editor => editor.addEventListener('input', persist));
   restore.addEventListener('click', restoreDraft);
   discard.addEventListener('click', discardDraft);
   exportDraft.addEventListener('click', downloadDraft);
   if (pending === null && dirty()) persist();
   return () => {
+    stopProject?.();
     unsavedChecks.delete(needsGuard);
     editors.forEach(editor => editor.removeEventListener('input', persist));
     restore.removeEventListener('click', restoreDraft);
     discard.removeEventListener('click', discardDraft);
     exportDraft.removeEventListener('click', downloadDraft);
+  };
+}
+
+function installProjectControls(panel: HTMLElement, options: {
+  identity: ProjectIdentity;
+  current: () => Draft;
+  draftWaiting: () => boolean;
+  applyDraft: (draft: Draft) => void;
+  download: (content: string, name: string) => void;
+}) {
+  const picker = panel.querySelector<HTMLInputElement>('.sandbox-project-file')!;
+  const open = panel.querySelector<HTMLButtonElement>('.sandbox-project-open')!;
+  const save = panel.querySelector<HTMLButtonElement>('.sandbox-project-export')!;
+  const status = panel.querySelector<HTMLElement>('.sandbox-project-status')!;
+  const waitingMessage = 'Restore or discard the saved draft before opening or exporting an editable project.';
+  let chosen: Draft | null = null;
+
+  function report(error: unknown) {
+    status.textContent = error instanceof Error ? error.message : String(error);
+  }
+
+  async function select() {
+    const file = picker.files?.[0];
+    chosen = null;
+    open.disabled = true;
+    if (!file) {
+      status.textContent = 'Choose a project file to open.';
+      return;
+    }
+    try {
+      if (file.size > MAX_PROJECT_BYTES) throw Error('Choose a project file no larger than 1 MiB.');
+      const raw = await file.text();
+      if (picker.files?.[0] !== file || !panel.isConnected) return;
+      chosen = readAssemblyProject(raw, options.identity, options.current());
+      open.disabled = false;
+      status.textContent = `Ready to open ${file.name}. Opening replaces the source and companion files in this editor.`;
+    } catch (error) {
+      if (picker.files?.[0] === file) report(error);
+    }
+  }
+
+  function openProject() {
+    if (!chosen) return;
+    if (options.draftWaiting()) {
+      status.textContent = waitingMessage;
+      return;
+    }
+    options.applyDraft(chosen);
+    chosen = null;
+    picker.value = '';
+    open.disabled = true;
+    status.textContent = 'Editable project opened. Assemble and run to try it.';
+  }
+
+  function exportProject() {
+    if (options.draftWaiting()) {
+      status.textContent = waitingMessage;
+      return;
+    }
+    const draft = options.current();
+    try {
+      const file = writeAssemblyProject(options.identity, draft);
+      if (new Blob([file]).size > MAX_PROJECT_BYTES) throw Error('This project exceeds 1 MiB. Download the individual source and companion files to keep a copy.');
+      options.download(file, 'meteor-storm.code198x.json');
+      status.textContent = 'Editable project downloaded with its source and companion files.';
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  picker.addEventListener('change', select);
+  open.addEventListener('click', openProject);
+  save.addEventListener('click', exportProject);
+  return () => {
+    picker.removeEventListener('change', select);
+    open.removeEventListener('click', openProject);
+    save.removeEventListener('click', exportProject);
   };
 }
